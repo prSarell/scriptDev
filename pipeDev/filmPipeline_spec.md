@@ -4360,6 +4360,38 @@ which part yet, so **ask first** before building anything:
 
 **Meanwhile:** a student can take scout rig off SEQ010_120's list with −.
 
+**DECIDED 2026-11-30** (after the user explained the pipe's two concepts:
+"the pipeline facilitates progression of the project and it needs to be
+linear to do that, but good film making happens in a non linear way at all
+stages of production"; full conversation verbatim in
+`pipeDev/pipelinePhilosophy_2026-11-30.md`). Claude's last proposal took the
+stage order "too litterally". Replaces the open points above:
+
+- **A list per department, set by the department picked at Publish.** "a
+  lighting build list is determind by the artist selecting lighting as the
+  deparmtent for the build to be published under. Or animation - which is
+  would trigger the cache process." A department's list is what its newest
+  publish for the shot holds (`_contents.json`, §4m).
+- **Only what that department published.** "if [nothing] has been published
+  by lighting nothing should be listed as from lighting in the build list.
+  If anther assets exists and is published by another department, the
+  artist would need to select that deparment to build from." No upstream
+  "starts from" defaults.
+- **Different departments build things differently** ("Animation needs
+  referenced files, mostly other deparments dont"). Defaults: rigs
+  referenced (Creature may need rig and cache); caches imported, any
+  department, Layout included ("lets not lock them out").
+- **Never prevent making a referenced asset live**, in any department: "as
+  long as the pipe does not prevent any department from importing a
+  referenced rig to make it live this works." To check: Convert to Model
+  refuses in shot scenes; does Publish/Build still know an asset after
+  Maya's Import from Reference?
+- **Every published file type, for every department** (Maya, USD, FBX,
+  OBJ, ABC...): "Artists solve problems creativly and they find unexpected
+  uses for things. We need to support that."
+- Still open: whether the camera stays locked in every department (Layout
+  makes it); what happens to the old lists on H.
+
 ## 5. Context: what the existing tools assume
 
 The repo currently contains two conflicting Maya project models:
