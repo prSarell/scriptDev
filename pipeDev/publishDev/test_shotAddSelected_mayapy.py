@@ -110,6 +110,13 @@ anim.publish_anim = lambda *a, **k: (calls.append((k["publish_for"], sorted(k["o
                                                     k.get("camera_outputs"))), {
     "version": 1, "login": "scout", "sg_error": None, "sg_shot": {"code": "EAP_010_010"},
     "movie_warning": None, "stage": "blocking"})[1]
+# No cache format ticked: Publish asks first (user, 2026-12-01).
+asked, answer = [], [False]
+w._ask_publish_without_caches = lambda: (asked.append(1), answer[0])[1]
+w._publish()
+check("no cache format ticked: Publish asks, and Cancel publishes nothing",
+      asked == [1] and calls == [] and "Not published" in w.status._text)
+answer[0] = True
 w._publish()
 check("ONE animation publish with both items and the camera: no camera publish of its own",
       [c[0] for c in calls] == ["anim"] and calls[0][1] == ["backpack:backpack_model_GRP", "ball"]
@@ -133,6 +140,7 @@ for key in ("abc", "fbx"):
 app.processEvents()
 calls[:] = []
 w._publish()
+check("a cache format ticked: Publish doesn't ask", len(asked) == 3)
 check("ABC and FBX ticked on the row: the publish makes ABC and FBX caches",
       [c[3] for c in calls if c[0] == "anim"] == [["abc", "fbx"]])
 check("no camera format ticked: none asked for", calls[0][4] == [])
@@ -156,6 +164,23 @@ calls[:] = []
 w._publish()
 check("the camera's ticks reach the publish it goes out with",
       [c[4] for c in calls if c[0] == "anim"] == [["usd", "fbx"]])
+
+# Cache all as: one tick for a format on every Animation row (2026-12-01).
+w.table.item([i for i, r in enumerate(w._rows) if r["asset"] == "ball"][0], 0).setCheckState(
+    ui.QtCore.Qt.Checked)
+app.processEvents()
+check("Cache all as: ABC partly ticked (only the backpack has it)",
+      w.cache_all["abc"].checkState() == ui.QtCore.Qt.PartiallyChecked
+      and w.cache_all["usd"].checkState() == ui.QtCore.Qt.Unchecked)
+w.cache_all["usd"].click()
+anim_rows = [r for r in w._rows if ui._is_anim_cache_row(r)]
+check("Cache all as USD: every Animation row gets USD, the camera row doesn't",
+      all("usd" in r["outputs"] for r in anim_rows)
+      and w.cache_all["usd"].checkState() == ui.QtCore.Qt.Checked
+      and [r.get("outputs") for r in w._rows if r["code"] == cam.CAM_CODE] == [["usd", "fbx"]])
+w.cache_all["usd"].click()
+check("... and unticking it takes USD off them all",
+      not any("usd" in r["outputs"] for r in anim_rows))
 
 # Take them off and add them again for Layout: Layout publish.
 w.table.selectAll()

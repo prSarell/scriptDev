@@ -372,6 +372,18 @@ class PublishToolUI(QtWidgets.QDialog):
         list_btns.addWidget(self.objects_btn)
         list_btns.addWidget(self.whole_btn)
         list_btns.addStretch(1)
+        # One tick for a format on every Animation row (user, 2026-12-01: "a
+        # check box option for all of one type so it's not so much of a
+        # fiddle to select all USD"). Partly ticked = some rows have it.
+        list_btns.addWidget(QtWidgets.QLabel("Cache all as:"))
+        self.cache_all = {}
+        for key in anim.CACHE_FORMATS:
+            box = QtWidgets.QCheckBox(outputs.LABELS[key])
+            box.setToolTip("Tick %s on every Animation row (or untick it on all)."
+                           % outputs.LABELS[key])
+            box.clicked.connect(lambda on, key=key: self._cache_all_as(key, on))
+            list_btns.addWidget(box)
+            self.cache_all[key] = box
 
         # shotSub of each publish: 2 frames by default, more if wanted.
         self.frames_spin = QtWidgets.QSpinBox()
@@ -658,6 +670,14 @@ class PublishToolUI(QtWidgets.QDialog):
                     problems.append(str(e))
         self.table.resizeColumnsToContents()
         self.table.blockSignals(False)
+        cache_rows = [row for row in self._rows if _is_anim_cache_row(row)]
+        for key, box in self.cache_all.items():
+            have = sum(key in (row.get("outputs") or ()) for row in cache_rows)
+            box.setEnabled(bool(cache_rows))
+            box.setTristate(False)
+            box.setCheckState(QtCore.Qt.Checked if cache_rows and have == len(cache_rows)
+                              else QtCore.Qt.PartiallyChecked if have
+                              else QtCore.Qt.Unchecked)
         ticked = any(row["checked"] for row in self._rows)
 
         if not scene:
@@ -672,6 +692,39 @@ class PublishToolUI(QtWidgets.QDialog):
         elif not self._rows:
             self.status.show_message("")
         self.publish_btn.setEnabled(ticked and not problems and bool(ctx))
+
+    def _cache_all_as(self, key, on):
+        """Cache all as: tick (or untick) a format on every Animation row."""
+        for row in self._rows:
+            if _is_anim_cache_row(row):
+                wanted = set(row.get("outputs") or ())
+                (wanted.add if on else wanted.discard)(key)
+                row["outputs"] = [k for k in outputs.FORMAT_KEYS if k in wanted]
+        self._render_table()
+
+    def _missing_caches(self):
+        """Ticked Animation rows with no cache format ticked on any of them
+        (they'd publish without caches)."""
+        rows = [row for row in self._rows if row["checked"] and _is_anim_cache_row(row)]
+        if rows and not any(row.get("outputs") for row in rows):
+            return rows
+        return []
+
+    def _ask_publish_without_caches(self):
+        """True to go on. User, 2026-12-01: forgot to pick a cache type and
+        got a publish without caches. Still allowed (iterative Animation
+        publishes go out without caches), but asked."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("No cache format ticked")
+        box.setText("No cache format (ABC, USD or FBX) is ticked on the Animation rows, so "
+                    "this publish makes no caches for Lighting or FX.\n\n"
+                    "Tick a format on the rows (or Cache all as), or publish without caches.")
+        go = box.addButton("Publish Without Caches", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(QtWidgets.QMessageBox.Cancel)
+        box.exec()
+        return box.clickedButton() is go
 
     def _on_item_changed(self, item):
         """A row's tick: only ticked rows are published. A format's tick:
@@ -1040,6 +1093,10 @@ class PublishToolUI(QtWidgets.QDialog):
                 self, api.mismatch_text(mismatch, "Publish"), "Publish"):
             self.status.show_message("Not published: the open scene isn't in your Maya "
                                      "project.", ok=False)
+            return
+        if self._missing_caches() and not self._ask_publish_without_caches():
+            self.status.show_message("Not published: tick ABC, USD or FBX on the Animation "
+                                     "rows (or Cache all as) for caches.", ok=False)
             return
         scene = cmds.file(query=True, sceneName=True)
         if cmds.file(query=True, modified=True):
