@@ -4485,11 +4485,10 @@ case), `publishTool_outputs.texture_files`. Test
 `publishDev/test_udim_mayapy.py`.
 
 OPEN (ask the project lead):
-1. **UV checks at model publish.** The common UDIM mistakes are UVs in
-   negative space (below U or V 0, no tile number), a UV shell crossing a
-   tile border (it renders torn) and UVs on a border. Should Publish
-   refuse these (the pipe refuses rather than warns, but it can't fix UVs
-   for the student), list them, or leave them to LookDev?
+1. ~~UV checks at model publish~~ DECIDED 2026-12-01: none. "The
+   students can check and fix their own UV's I don't want to gate-keep
+   publishes that way." Publish doesn't check UVs (negative space, shells
+   crossing tile borders); that's the student's job.
 2. **Substance Painter's export.** Which preset and naming the pipe
    expects (`$textureSet_$channel(.$udim)`) and where Painter's exports go
    (`substancePainter\assets\<type>\<asset>\<login>\` hand-off folder, rule

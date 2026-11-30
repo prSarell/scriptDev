@@ -16,9 +16,9 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       a model with UDIM textures (Painter export, file node UV Tiling Mode
       UDIM) published with USD ticked; Build it as USD in a shot and in a
       Lighting scene; check every tile shows in the viewport and render.
-- [?] **UDIM questions (spec §4p):** UV checks at model publish (refuse /
-      list / leave to LookDev), Substance Painter export preset and naming,
-      FBX/OBJ/Unreal later.
+- [?] **UDIM questions (spec §4p):** Substance Painter export preset and
+      naming, FBX/OBJ/Unreal later. (UV checks at publish: DECIDED none,
+      2026-12-01, students check their own UVs.)
 
 ## 2026-11-30 (Build lists per department)
 

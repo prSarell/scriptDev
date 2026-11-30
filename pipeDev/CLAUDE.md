@@ -31,6 +31,10 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - Every published file type is available to every department. Any
   department can bring in anything, and any department can make a
   referenced asset live.
+- Publish doesn't gate-keep the craft. It checks what would break the pipe
+  for others (missing files, name clashes, script nodes), not the quality
+  of the work: "The students can check and fix their own UV's I don't
+  want to gate-keep publishes that way." (2026-12-01)
 
 ## 3. Storage: H holds the film, scratch holds your work
 
