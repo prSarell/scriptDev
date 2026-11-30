@@ -80,8 +80,9 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Build lists hand test. Why (user): working off H is "a massive slow
       down at RMIT", and students' scratch is small, so it can't hold a
       whole film. So: empty the temp folder right after the copy to H,
-      check scratch free space before starting, and later offer (never
-      automatic) a cleanup of Build's pulled copies no scene uses.
+      check scratch free space before starting. No cleanup tool for
+      Build's pulled copies (user: "There's no clean up gap the tools
+      show the students what's published and what is not").
 - [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
 - [ ] Step 3: every file type for every department; nothing blocks making
       a reference live in a shot scene (spec §4o).
