@@ -12,11 +12,14 @@ ok = []
 def check(label, cond):
     ok.append(bool(cond)); print("PASS" if cond else "FAIL", label)
 
-project = os.path.join(tempfile.mkdtemp(prefix="pubclean_"), "backpack")
-os.makedirs(os.path.join(project, "images"))
+base = tempfile.mkdtemp(prefix="pubclean_")
+project = os.path.join(base, "backpack")
+H, S = os.path.join(base, "H"), os.path.join(base, "S")
+os.makedirs(os.path.join(project, "images")); os.makedirs(H); os.makedirs(S)
 cmds.polyCube()
 plan = {"asset_project": project, "shot_project": project, "asset": "backpack", "code": "model",
-        "version": 7, "login": "scout", "film": "NWF_SHF", "asset_type": "prop"}
+        "version": 7, "login": "scout", "film": "NWF_SHF", "asset_type": "prop",
+        "dest": os.path.join(H, "NWF_SHF", "backpack_scout_model_v007.ma")}
 publish_root = os.path.join(project, "images", "publish")
 
 def leftovers():
@@ -50,11 +53,13 @@ def fail(*a, **k):
     raise api.PublishError("H drive full")
 api.export_model_to_h_drive = fail
 try:
-    api.publish("x.ma", "H", "S", "model")
+    api.publish("x.ma", H, S, "model")
     check("asset publish failure raised", False)
 except api.PublishError as e:
     check("asset publish failure raised", "H drive full" in str(e))
 check("asset publish failure: no frames left", not leftovers() and not os.path.exists(publish_root))
+check("asset publish failure: nothing on H, no staging folder left on scratch",
+      not os.listdir(H) and not os.path.exists(os.path.join(S, api.STAGING_FOLDER)))
 
 # 4. Camera publish: H-drive write fails after the playblast.
 cam.check_camera = lambda objs: objs[0]
@@ -62,10 +67,12 @@ cam.plan_camera = lambda *a, **k: dict(plan, code="cam")
 cam.find_shotgrid_shot = lambda p, h: {"id": 1}
 cam.export_camera = fail
 try:
-    cam.publish_camera("x.ma", "H", "S", camera="persp")
+    cam.publish_camera("x.ma", H, S, camera="persp")
     check("camera publish failure raised", False)
 except api.PublishError:
     check("camera publish failure raised", True)
 check("camera publish failure: no frames left", not leftovers() and not os.path.exists(publish_root))
+check("camera publish failure: nothing on H, no staging folder left on scratch",
+      not os.listdir(H) and not os.path.exists(os.path.join(S, api.STAGING_FOLDER)))
 
 print("%d/%d passed" % (sum(ok), len(ok)))

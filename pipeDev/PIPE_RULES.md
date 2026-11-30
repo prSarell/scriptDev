@@ -86,12 +86,20 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     - Build copies only the versions a scene uses onto scratch, never
       the whole film, and Maya never reads files live off H.
     - Publish builds the whole publish on scratch (exports, edits,
-      caches, checks) in a temp folder, then copies the finished files
-      to H and locks them. H only ever receives new, complete files:
-      nothing is edited or deleted there. The temp folder is emptied
-      after every publish, failed or not.
-    - Not yet true of Publish (it still exports straight to H); see
-      `pipelineFollowUps.md`.
+      caches, checks) in a staging folder (`<scratch>\_pipePublishing\`,
+      laid out like H), then copies the finished files to H and locks
+      them (`publishTool_api.Staged`). H only ever receives new, complete
+      files, the published scene last; if anything is already there it
+      refuses and copies nothing. The staging folder is removed after
+      every publish, failed or not. The one delete on H: if the copy to
+      H itself breaks halfway, the files that publish just copied are
+      removed again.
+    - New publish code writes to the plan's paths inside `Staged`, never
+      straight to H. To read something already on H from inside (e.g.
+      another asset's textures), use `publishTool_api.on_h(path)`.
+    - Still writing on H directly: an asset's remembered output formats
+      (`publishTool_outputs.remember`), the Studio Library backup
+      (parked), and renderSub finishing a render copy that broke off.
 
 ## Storage targets
 

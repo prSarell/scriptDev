@@ -137,7 +137,12 @@ class _RealTextures(object):
             # <film>/maya/publish/<below maya> -> <h_root>\<film>\maya\<below maya>
             if len(parts) < 4 or parts[1] != "maya" or parts[2] != "publish":
                 continue
-            real = os.path.join(self.h_root, parts[0], "maya", *parts[3:]).replace("\\", "/")
+            real = os.path.join(self.h_root, parts[0], "maya", *parts[3:])
+            if not os.path.exists(real):
+                # Published before this publish (another asset's textures):
+                # on H, not in this publish's staging folder.
+                real = api.on_h(real)
+            real = real.replace("\\", "/")
             locked = cmds.getAttr(plug, lock=True)
             if locked:
                 cmds.setAttr(plug, lock=False)

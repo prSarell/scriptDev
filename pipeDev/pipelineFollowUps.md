@@ -65,7 +65,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       folder yet (`list_h_assets`): decide pre-made folder per asset vs
       Publish creating it from ShotGrid. Check empty folders survive the
       browser upload.
-- [ ] **Publish builds on scratch, H only receives finished files**
+- [x] **Publish builds on scratch, H only receives finished files**
+      BUILT 2026-11-30: `publishTool_api.Staged` wraps the asset, shot
+      (anim/layout + camera) and camera publishes; test
+      `test_publishOnScratch_mayapy.py`. Left on H: remembered output
+      formats, Studio Library backup (parked), renderSub resuming a broken
+      copy. Scratch free-space check before a publish: not built yet.
+      Hand test: publish a model, a rig, an env and an anim with caches on
+      the T7; watch `<scratch>\_pipePublishing\` appear and vanish.
+      Original note:
       (DECIDED 2026-11-30, user: "we don't want any work done on H drive.
       All work gets done on the scratch"). Today Publish exports straight
       to H (`publishTool_api.py:1661-1674`, caches/USD/FBX/keys/looks/

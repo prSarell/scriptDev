@@ -2026,6 +2026,150 @@ def _lock(path):
 
 
 # ---------------------------------------------------------------------------
+# Publish on scratch, then send to H (PIPE_RULES rule 14, 2026-11-30: "we
+# don't want any work done on H drive. All work gets done on the scratch").
+# The exporters write into a staging folder on scratch laid out like H;
+# only when everything has been written are the finished files copied to
+# H (added, never replacing anything) and locked. A failed publish leaves
+# nothing on H, and the staging folder is removed either way, because
+# scratch is small.
+# ---------------------------------------------------------------------------
+
+STAGING_FOLDER = "_pipePublishing"      # in the scratch root, beside the films
+_STAGES = []                            # [(staging root, H root)] while staged
+
+
+def _norm(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _reroot_value(value, old, new):
+    if isinstance(value, str):
+        n = _norm(value)
+        if n == old or n.startswith(old + os.sep):
+            return os.path.join(new, os.path.normpath(value)[len(old):].lstrip("\\/"))
+        return value
+    if isinstance(value, dict):
+        for k in list(value):
+            value[k] = _reroot_value(value[k], old, new)
+        return value
+    if isinstance(value, list):
+        value[:] = [_reroot_value(v, old, new) for v in value]
+        return value
+    if isinstance(value, tuple):
+        return tuple(_reroot_value(v, old, new) for v in value)
+    return value
+
+
+def reroot(plan, old_root, new_root):
+    """Every path in plan (nested dicts and lists included, changed in
+    place) under old_root moved to the same place under new_root."""
+    return _reroot_value(plan, _norm(old_root), os.path.normpath(new_root))
+
+
+def on_h(path):
+    """The H-drive path of a path inside an active staging folder (or the
+    path itself): for reading things that are on H, not in this publish,
+    e.g. another asset's published textures."""
+    for stage, h_root in reversed(_STAGES):
+        n = _norm(path)
+        if n == _norm(stage) or n.startswith(_norm(stage) + os.sep):
+            return os.path.join(h_root, os.path.normpath(path)[len(os.path.normpath(stage)):]
+                                .lstrip("\\/"))
+    return path
+
+
+def _discard(folder):
+    if not os.path.isdir(folder):
+        return
+    for dirpath, _, names in os.walk(folder):
+        for name in names:
+            try:
+                os.chmod(os.path.join(dirpath, name), stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+    shutil.rmtree(folder, ignore_errors=True)
+    parent = os.path.dirname(folder)
+    try:
+        os.rmdir(parent)            # the _pipePublishing folder, once it's empty
+    except OSError:
+        pass
+
+
+def send_to_h(stage, h_root, last=()):
+    """Copy every file in stage to the same place under h_root and lock it.
+    Adds only: if anything is already on H (someone published the same
+    version at the same moment), nothing is copied. Files in last (H paths,
+    e.g. the published scene) go last, so a version only shows up on H once
+    its other files are there. Returns the H paths written."""
+    pairs = []
+    for dirpath, _, names in os.walk(stage):
+        for name in names:
+            src = os.path.join(dirpath, name)
+            pairs.append((src, os.path.join(h_root, os.path.relpath(src, stage))))
+    there = [dst for _, dst in pairs if os.path.exists(dst)]
+    if there:
+        raise PublishError("Already on the H drive, so nothing was published "
+                           "(someone may have published at the same moment; "
+                           "publish again):\n%s" % "\n".join(there[:5]))
+    final = set(_norm(p) for p in last)
+    pairs.sort(key=lambda p: _norm(p[1]) in final)
+    copied = []
+    try:
+        for src, dst in pairs:
+            folder = os.path.dirname(dst)
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            shutil.copy2(src, dst)
+            copied.append(dst)
+            _lock(dst)
+    except Exception as e:
+        # Only this publish's own files, just copied: a half-sent publish
+        # mustn't stay on H.
+        for dst in copied:
+            try:
+                os.chmod(dst, stat.S_IWRITE | stat.S_IREAD)
+                os.remove(dst)
+            except OSError:
+                pass
+        raise PublishError("Copying the publish to the H drive failed, so nothing "
+                           "was published: %s" % e)
+    return copied
+
+
+class Staged(object):
+    """with Staged(plan, h_root, scratch_root, last=[plan["dest"]]): the
+    exporters inside write to a staging folder on scratch (plan's H paths
+    point there while inside); on a clean exit the files go to H and the
+    plan points at H again. plan['sent']: the H paths written."""
+
+    def __init__(self, plan, h_root, scratch_root, last=()):
+        self.plan, self.last = plan, list(last)
+        self.h_root = os.path.normpath(resolve_root(h_root))
+        self.scratch_root = resolve_root(scratch_root)
+        self.stage = None
+
+    def __enter__(self):
+        parent = os.path.join(self.scratch_root, STAGING_FOLDER)
+        if not os.path.isdir(parent):
+            os.makedirs(parent)
+        self.stage = tempfile.mkdtemp(prefix="publish-", dir=parent)
+        reroot(self.plan, self.h_root, self.stage)
+        _STAGES.append((self.stage, self.h_root))
+        return self
+
+    def __exit__(self, kind, value, tb):
+        _STAGES.remove((self.stage, self.h_root))
+        try:
+            if kind is None:
+                self.plan["sent"] = send_to_h(self.stage, self.h_root, self.last)
+        finally:
+            reroot(self.plan, self.stage, self.h_root)
+            _discard(self.stage)
+        return False
+
+
+# ---------------------------------------------------------------------------
 # ShotGrid — film folder -> Project (pipeline.json), asset folder -> Asset
 # ---------------------------------------------------------------------------
 
@@ -2522,22 +2666,25 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
 
     plan["namespaces_removed"] = []
     try:
-        if environment:
-            env.export_environment_to_h_drive(plan, scene_path, environment,
-                                              plan.setdefault("warnings", []))
-        elif code == MODEL_CODE:
-            # Always a clean copy in its pipe group (spec §4 item 6a).
-            export_model_to_h_drive(plan["objects"], plan, scene_path, textures)
-        elif code == RIG_CODE:
-            # Always exported: in its pipe group, with textures and DNA.
-            export_rig_to_h_drive(plan["objects"], plan, scene_path, textures, dna, face_fill)
-        elif plan["objects"] or namespaced_nodes() or unused_shading_nodes():
-            # Selected objects, or a whole scene that needs its namespaces
-            # or unassigned shaders taken off: export. A clean whole scene
-            # is copied as it is.
-            export_to_h_drive(plan["objects"], plan)
-        else:
-            copy_to_h_drive(scene_path, plan)
+        # Made on scratch, then sent to H (PIPE_RULES rule 14).
+        with Staged(plan, h_root, scratch_root, last=[plan["dest"]]):
+            if environment:
+                env.export_environment_to_h_drive(plan, scene_path, environment,
+                                                  plan.setdefault("warnings", []))
+            elif code == MODEL_CODE:
+                # Always a clean copy in its pipe group (spec §4 item 6a).
+                export_model_to_h_drive(plan["objects"], plan, scene_path, textures)
+            elif code == RIG_CODE:
+                # Always exported: in its pipe group, with textures and DNA.
+                export_rig_to_h_drive(plan["objects"], plan, scene_path, textures, dna,
+                                      face_fill)
+            elif plan["objects"] or namespaced_nodes() or unused_shading_nodes():
+                # Selected objects, or a whole scene that needs its namespaces
+                # or unassigned shaders taken off: export. A clean whole scene
+                # is copied as it is.
+                export_to_h_drive(plan["objects"], plan)
+            else:
+                copy_to_h_drive(scene_path, plan)
     except Exception:
         # Nothing was published, so this attempt's frames are no use:
         # don't leave them on scratch.

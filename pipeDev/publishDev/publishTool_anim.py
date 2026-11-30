@@ -1032,17 +1032,19 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     plan["audio"], audio_offset = api.scene_audio(start)
     api.review_before_publish(plan, review, plan["shot_project"], plan["audio"], audio_offset)
 
-    cam_written = []
     try:
-        if cam_plan:
-            plan["warnings"] = list(cam.export_camera(camera, cam_plan, start, end, scene_path,
-                                                      camera_outputs)
-                                    or []) + ([edit_warning] if edit_warning else [])
-            cam_written = list(cam_plan["written"])
-        plan["written"] = cam_written + write_anim(items, plan, start, end, scene_path)
+        # Made on scratch, then sent to H all together, the camera too
+        # (PIPE_RULES rule 14): all or nothing.
+        with api.Staged(plan, h_root, scratch_root,
+                        last=[plan["dest"]] + ([cam_plan["dest"]] if cam_plan else [])):
+            cam_written = []
+            if cam_plan:
+                plan["warnings"] = list(cam.export_camera(camera, cam_plan, start, end,
+                                                          scene_path, camera_outputs)
+                                        or []) + ([edit_warning] if edit_warning else [])
+                cam_written = list(cam_plan["written"])
+            plan["written"] = cam_written + write_anim(items, plan, start, end, scene_path)
     except Exception:
-        for path in cam_written:        # all or nothing, the camera too
-            _writable_remove(path)
         api.remove_frames(plan["frames_folder"], plan["shot_project"])
         raise
 

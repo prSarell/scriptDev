@@ -731,7 +731,9 @@ def publish_camera(scene_path, h_root, scratch_root, camera, frame_count=None, n
     api.review_before_publish(plan, review, plan["shot_project"], plan["audio"], audio_offset)
 
     try:
-        plan["warnings"] = export_camera(camera, plan, start, end, scene_path, outputs)
+        # Made on scratch, then sent to H (PIPE_RULES rule 14).
+        with api.Staged(plan, h_root, scratch_root, last=[plan["dest"]]):
+            plan["warnings"] = export_camera(camera, plan, start, end, scene_path, outputs)
         if edit_warning:
             plan["warnings"] = list(plan["warnings"] or []) + [edit_warning]
     except Exception:
