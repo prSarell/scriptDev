@@ -73,6 +73,13 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - When a student goes off-pipe, tools refuse rather than warn, and give a
   button that fixes it. Never let a problem through Publish (namespace
   clashes, unknown script nodes).
+- Off-pipe files a scene uses are brought on pipe by Publish, not refused:
+  every texture and MetaHuman DNA file, wherever it was assigned from on
+  scratch, is copied into the publish and the published file points at that
+  copy, so whoever Builds it gets them (project lead, 2026-12-01). PROPOSED,
+  not yet confirmed: files
+  already on pipe (Build's copies of published files) are pointed at where
+  they're published, not copied again.
 - Departments and Build's dropdowns are locked: fix things where they were
   made, never reshape the dropdowns.
 
