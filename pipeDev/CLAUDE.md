@@ -50,9 +50,10 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - Build is the only way in, Publish the only way out.
 - Students manage their own scratch; the tools show what's published. No
   cleanup tools.
-- H must work as the T7, a server or SharePoint with no tool changes, and
+- H must work as the T7, a server, SharePoint or Dropbox with no tool changes, and
   must behave like one shared drive: when Publish says done, it's on H for
-  everyone. OneDrive sync as H is rejected.
+  everyone. OneDrive (or Dropbox desktop) sync as H is rejected; online
+  storage is reached directly (upload / download), never through sync.
 
 ## 4. Nobody overwrites anyone else's work
 

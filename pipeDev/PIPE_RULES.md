@@ -111,6 +111,7 @@ must not assume one of them.
 | T7 stand-in (NTFS) | `G:\H` | the reference setup today |
 | Server (SMB share) | `\\server\share\H` or a mapped letter | UNC paths have no drive letter; permissions set by IT, not by read-only flags; many students writing at once |
 | SharePoint | `rmiteduau.sharepoint.com/sites/NotWorthFixing`, `General/NWF_SHF` | OneDrive sync as the pipe's H was REJECTED 2026-11-30 (each machine gets its own copy; done isn't done). For now publishes reach it by a one-way mirror from the T7; a direct (Microsoft Graph) pipe is planned on its own branch. Colleagues have add-only permission there, so Publish must never edit or delete on H (rule 14) |
+| Dropbox | a shared folder on the project lead's Dropbox, reached through the pipe's own Dropbox app | DECIDED 2026-12-01 for colleague testing while the SharePoint app registration waits on IT. Direct upload/download (never Dropbox desktop sync as H). No add-only level: anyone with edit access can delete or overwrite through the Dropbox website or app; accepted ("the staff are mature enough ... Better to get the pipe being tested and developed even if we loose some data"). The pipe itself still only adds (upload refuses an existing name). A shared folder counts against every member's storage |
 
 Code that already depends on storage behaviour:
 - hardlinks for rigs (`buildTool_api.link_version`). These are made on
