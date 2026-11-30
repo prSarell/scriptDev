@@ -32,10 +32,18 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 - [?] **A newest publish without caches** (found 2026-11-30): should
       Lighting/FX take each item's newest cache from an earlier Animation
       publish (v007's) when the newest (v008) made none, or the rig as now?
-- [ ] **Same structure in every software folder** (RULE 2026-11-30, spec
-      §3f): h_sync (desktop tool) lays down `assets\<type>\<asset>\` and
-      `sequences\<SEQ>\<SHOT>\` for every software, not only
-      substancePainter. Only Maya makes Maya projects.
+- [x] **Same structure in every software folder** (RULE 2026-11-30, spec
+      §3f): BUILT 2026-11-30 in h_sync (`663a98c`): every asset/shot in
+      all 11 other software folders, plus each software's assets\<type>\,
+      sequences\ and the edit software's cuts/edl/shotgridMovs. Dry run on
+      the Desktop skeleton matches it exactly (only its left-out assets
+      listed). Also fixed: find_config read Maya 2025's (old-site)
+      ShotGrid settings first. New assets come from h_sync (DECIDED
+      2026-10-19: staff tool builds folders from ShotGrid), not Publish.
+- [ ] **Run h_sync --apply on the T7** (dry run 2026-11-30, needs the
+      project lead's OK): 5 new assets (cabbageMothA-D, canA), 15 working
+      folders, 50 structure + 1,075 other-software folders, 2,432 Studio
+      Library folders. Adds only.
 - [ ] **H storage plan** (DECIDED 2026-11-30): finish the T7 H pipe end to
       end first. Then a separate `pipe/sharepoint` branch, published as
       its own pipe build: the pipe talks to SharePoint through Microsoft
