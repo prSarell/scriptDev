@@ -1233,7 +1233,9 @@ def unused_versions(paths, maya_dir):
     in_scene = set(os.path.normcase(os.path.normpath(r)) for _, _, _, r in scene_references())
     in_scene |= set(os.path.normcase(os.path.normpath(_absolute(w))) for _, _, w in usd_stages())
     # Imported caches (Lighting etc.) read their file from the publish folder too.
-    for node in cmds.ls(type="AlembicNode") or []:
+    # (Only when Alembic is loaded: otherwise ls warns "Unknown object type".)
+    abc = "AlembicNode" in (cmds.allNodeTypes() or [])
+    for node in (cmds.ls(type="AlembicNode") or []) if abc else []:
         in_scene.add(os.path.normcase(os.path.normpath(
             os.path.expandvars(cmds.getAttr(node + ".abc_File") or ""))))
     result, seen = [], set()
