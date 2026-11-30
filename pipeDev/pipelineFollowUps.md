@@ -43,6 +43,13 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       work. Azure Files is the right answer but not available short term.
       Ask RMIT IT for the Graph app registration early (long lead).
       Write-up for IT: Claude Doc "Why SharePoint can't be our H drive".
+      SharePoint H = `rmiteduau.sharepoint.com/sites/NotWorthFixing`,
+      Documents > `General/NWF_SHF` (Teams site; skeleton uploaded).
+      Permissions left at Members = Edit for now: an "add only" level
+      breaks failed-publish cleanup (needs Delete on H) and the Studio
+      Library backup (overwrites on H). Safety net = version history +
+      recycle bin. Design real locking on the SharePoint branch (cleanup
+      in a temp folder, or the pipe app writes and people get Read).
 - [ ] **SharePoint H phase** (2026-11-30, on hold until the T7 pipe is done): clean skeleton made at
       `Desktop\H_clean\NWF_SHF` (no assets; NWF's 75 shots in EAP_010,
       SEQ010, SEQ020: clean Maya shot projects in maya\, empty shot
