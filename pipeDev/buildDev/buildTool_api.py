@@ -399,6 +399,23 @@ def list_shot_caches(h_root, film, seq, shot):
     return found
 
 
+def latest_caches(caches):
+    """Only the newest caches (user, 2026-11-30: "It should only show the
+    latest (otherwise the list will be too long). Artists can use the
+    version menu in the build tool if they want to roll back - we treat each
+    new cache as the latest"; "I am seeing ABC and USD caches instead of just
+    the latest"). Per person: the caches in their newest cache publish, in
+    the format(s) it wrote. An item or format that only older publishes
+    have is left off; its older versions stay in the version menu of the
+    rows that are shown."""
+    newest = {}         # login -> newest version number they cached
+    for c in caches:
+        info = c["info"][c["latest"]]
+        newest[info["login"]] = max(newest.get(info["login"], 0), info["version"])
+    return [c for c in caches
+            if c["info"][c["latest"]]["version"] == newest[c["info"][c["latest"]]["login"]]]
+
+
 def label_caches(caches):
     """What the Item dropdown calls each cache (user, 2026-11-25): the
     cached asset and the format, scout_ABC, with no shot or rig in it; the
@@ -729,6 +746,8 @@ def texture_folder_of(path):
 # Files published beside a version under the same name: an environment's
 # one-frame reference cache (spec §4c). Pulled and cleared with it.
 SIDE_FILES = (".abc",)
+# A USD cache's textures folder, <cache stem>_textures (publishTool_outputs).
+CACHE_TEXTURES = "_textures"
 
 
 def side_files(path):
@@ -742,10 +761,13 @@ def version_files(path):
     versions": its textures go with it). A pulled USD (spec §4h): the .usd
     and the textures\\ folder beside it."""
     if path.lower().endswith(USD_EXTENSIONS):
-        return [path] + _folder_files(os.path.join(os.path.dirname(path), USD_TEXTURES))
+        # A model's .usd: textures\ beside it; a USD cache: <cache>_textures\.
+        return ([path] + _folder_files(os.path.join(os.path.dirname(path), USD_TEXTURES))
+                + _folder_files(os.path.splitext(path)[0] + CACHE_TEXTURES))
     found = [path] + side_files(path)
     for dirpath, _, filenames in os.walk(texture_folder_of(path)):
         found += [os.path.join(dirpath, n) for n in filenames]
+    found += _folder_files(os.path.splitext(path)[0] + CACHE_TEXTURES)
     return found
 
 
@@ -775,6 +797,13 @@ def copy_published(source, maya_dir):
                                                os.path.relpath(src, textures)))
     for side in side_files(source):
         _copy_if_changed(side, os.path.splitext(dest)[0] + os.path.splitext(side)[1])
+    # A USD cache's own textures, beside it (publishTool_outputs.finish_cache_usd).
+    own = os.path.splitext(source)[0] + CACHE_TEXTURES
+    for dirpath, _, filenames in os.walk(own):
+        for name in filenames:
+            src = os.path.join(dirpath, name)
+            _copy_if_changed(src, os.path.join(os.path.splitext(dest)[0] + CACHE_TEXTURES,
+                                               os.path.relpath(src, own)))
     return dest, _copy_if_changed(source, dest)
 
 

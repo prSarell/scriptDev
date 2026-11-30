@@ -4403,6 +4403,13 @@ stage order "too litterally". Replaces the open points above:
   If anther assets exists and is published by another department, the
   artist would need to select that deparment to build from." No upstream
   "starts from" defaults.
+- **Only the latest caches are offered** (user, 2026-11-30): "It should
+  only show the latest (otherwise the list will be too long). Artists can
+  use the version menu in the build tool if they want to roll back - we
+  treat each new cache as the latest"; "I am seeing ABC and USD caches
+  instead of just the latest". Per person: the caches in their newest
+  cache publish, in the formats it wrote (`buildTool_api.latest_caches`).
+  What the scene already has is always listed.
 - **Different departments build things differently** ("Animation needs
   referenced files, mostly other deparments dont"). Defaults: rigs
   referenced (Creature may need rig and cache); caches imported, any

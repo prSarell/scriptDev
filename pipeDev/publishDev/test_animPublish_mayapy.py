@@ -140,6 +140,18 @@ check("all published files read-only", all(not os.access(os.path.join(h_scenes, 
 
 # -- ABC + USD ticked: a cache per item in each, a Final publish -----------
 approvals = {}
+# The ball wears a texture from the animator's scratch drive (2026-11-30: USD
+# caches came in untextured, their textures at the publisher's D:\ paths).
+ball_png = os.path.join(SC, "ball_paint.png")
+open(ball_png, "wb").write(b"png")
+_mat = cmds.shadingNode("lambert", asShader=True, name="ballPaint_MTL")
+_sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="ballPaint_SG")
+cmds.connectAttr(_mat + ".outColor", _sg + ".surfaceShader")
+_file = cmds.shadingNode("file", asTexture=True, name="ballPaint_file")
+cmds.setAttr(_file + ".fileTextureName", ball_png.replace("\\", "/"), type="string")
+cmds.connectAttr(_file + ".outColor", _mat + ".color")
+cmds.sets("ball", edit=True, forceElement=_sg)
+cmds.file(save=True, force=True)
 plan = anim.publish_anim(scene, H, SC, objs, caches=["usd", "abc"])
 check("caches ticked: the publish is final", plan["stage"] == "final" and plan["version"] == 3
       and plan["caches"] == ["abc", "usd"] and plan["final"])
@@ -152,10 +164,26 @@ check("cache .json: the item and the asset version it came from",
       info["item"] == "backpack" and info["kind"] == "model" and info["version"] == 3
       and info["asset"]["sgAssetId"] == 1577 and info["asset"]["version"] == 8
       and info["format"] == "abc")
-check("USD: one per item, each with its .json", listing(usd_caches) == [
+print("    ", listing(usd_caches))
+check("USD: one per item, each with its .json (the textured ball, its textures)",
+      [n for n in listing(usd_caches) if not n.endswith("_textures")] == [
     "EAP_010_010_backpack_anim_v003.json", "EAP_010_010_backpack_anim_v003.usd",
     "EAP_010_010_ball_anim_v003.json", "EAP_010_010_ball_anim_v003.usd",
-    "EAP_010_010_rock_anim_v003.json", "EAP_010_010_rock_anim_v003.usd"])
+    "EAP_010_010_rock_anim_v003.json", "EAP_010_010_rock_anim_v003.usd"]
+      and "EAP_010_010_ball_anim_v003_textures" in listing(usd_caches))
+from pxr import Usd, UsdShade, Sdf
+_ball = Usd.Stage.Open(os.path.join(usd_caches, "EAP_010_010_ball_anim_v003.usd"))
+_paths = [a.Get().path for p in _ball.Traverse() for a in p.GetAttributes()
+          if a.GetTypeName() == Sdf.ValueTypeNames.Asset and a.Get() and a.Get().path]
+check("USD cache: its texture copied beside it and pointed at relatively",
+      _paths == ["./EAP_010_010_ball_anim_v003_textures/ball_paint.png"]
+      and os.path.isfile(os.path.join(usd_caches, "EAP_010_010_ball_anim_v003_textures",
+                                      "ball_paint.png")))
+_mat = [UsdShade.Material(p) for p in _ball.Traverse() if p.IsA(UsdShade.Material)
+        and "ballPaint" in p.GetName()]
+_src = _mat and _mat[0].GetSurfaceOutput().GetConnectedSources()[0]
+check("USD cache: a UsdPreviewSurface the viewport can draw",
+      _src and UsdShade.Shader(_src[0].source.GetPrim()).GetIdAttr().Get() == "UsdPreviewSurface")
 check("USD .json says usd", json.load(open(os.path.join(
     usd_caches, "EAP_010_010_ball_anim_v003.json")))["format"] == "usd")
 from pxr import Usd, UsdGeom

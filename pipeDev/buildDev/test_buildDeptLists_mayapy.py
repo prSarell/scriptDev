@@ -149,9 +149,10 @@ tab.refresh()
 check("Animation scene: Animation's list (rig, model), ticked",
       tab._department == "anim" and [k for k in keys() if not k.endswith("/cache")]
       == [RIG, MODEL] and RIG in ticked() and MODEL in ticked())
-check("... its own Alembic caches listed unticked, to compare",
-      SCOUT_ABC in keys() and PACK_ABC in keys() and SCOUT_ABC not in ticked()
-      and SCOUT_USD not in keys())
+check("... its newest caches listed unticked, to compare, in the formats published "
+      "(user 2026-11-30: only the latest)",
+      SCOUT_ABC in keys() and PACK_ABC in keys() and SCOUT_USD in keys()
+      and not set(ticked()) & {SCOUT_ABC, SCOUT_USD, PACK_ABC})
 check("... the label names the publish", "SEQ010_120_scout_anim_v002" in tab.target_lbl.text())
 
 open_new(scene("lighting"))
@@ -229,6 +230,24 @@ api.build_asset = api_build
 check("saved into Animation: Animation's list joins, Build stops to check the ticks",
       tab._department == "anim" and RIG in keys() and MODEL in keys() and built == []
       and "Animation list joined" in tab.status._text)
+
+# --- untitled scene, Load list of a shot, then saved in that same shot
+# (user, 2026-11-30: "it wipes the list ... except the camera and you have to
+# reselect everything"). Loaded from the shot, the caches were "another
+# shot's"; saved there, they're its own: the list keeps them.
+open_new(None)
+tab.check_target()
+tab.picker.set_current(film=FILM, code="anim", kind=picker.SHOT, group=SEQ, name=SHOT)
+tab._load_list()
+loaded = [r["item"] for r in tab._rows if r.get("kind") == "cache" and r["checked"]]
+tab._ask_save_path = lambda: scene("lighting", "fromList.ma")
+go_on = tab._save_first()       # what Build does first in an untitled scene
+own = [r["item"] for r in tab._rows if r.get("kind") == "cache" and r["checked"]
+       and not r.get("from_shot")]
+check("untitled, Load list, saved in that shot: the loaded caches are kept, ticked",
+      loaded and sorted(own) == sorted(loaded) and tab._department == "lighting")
+check("... nothing new joined, so Build goes straight on (no second click)",
+      go_on is True)
 
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 for root, dirs, fs in os.walk(base):

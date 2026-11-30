@@ -137,6 +137,44 @@ done, warning, _ = api.build_asset(shot_s, caches["box"], caches["box"]["latest"
 check("box: built, no look, no warning", warning is None
       and not any("look" in d for d in done) and cmds.objExists("box_cache:box"))
 
+# --- only the newest caches are offered (user, 2026-11-30: "I am seeing ABC
+# and USD caches instead of just the latest") ---------------------------------
+def fake(item, fmt, *versions):
+    e = {"item": item, "format": fmt, "versions": {}, "info": {}}
+    for login, v, t in versions:
+        vid = api.version_id(login, v)
+        e["versions"][vid] = "%s_%s_v%03d" % (item, fmt, v)
+        e["info"][vid] = {"login": login, "version": v, "time": t}
+    return api._finish(e)
+
+
+offered = api.latest_caches([
+    fake("scout", "abc", ("anna", 6, 6), ("anna", 7, 7)),
+    fake("scout", "usd", ("anna", 10, 10)),
+    fake("group", "abc", ("anna", 4, 4)),
+    fake("pack", "usd", ("anna", 10, 10)),
+    fake("pack", "abc", ("anna", 10, 10)),
+    fake("ball", "abc", ("ben", 3, 11)),
+])
+check("latest caches: only each person's newest cache publish, in the formats it wrote",
+      sorted((c["item"], c["format"]) for c in offered)
+      == [("ball", "abc"), ("pack", "abc"), ("pack", "usd"), ("scout", "usd")])
+
+# --- a USD cache's own textures come down with it (2026-11-30) --------------
+_h = os.path.join(base, "texH", "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_010", "cache",
+                  "usd", "anim", "scout")
+os.makedirs(os.path.join(_h, "SEQ010_010_ball_anim_v002_textures"))
+_src = os.path.join(_h, "SEQ010_010_ball_anim_v002.usd")
+open(_src, "w").write("#usda 1.0\n")
+open(os.path.join(_h, "SEQ010_010_ball_anim_v002_textures", "paint.png"), "wb").write(b"png")
+_maya = os.path.join(base, "texS", "NWF_SHF", "maya")
+_dest, _ = api.copy_published(_src, _maya)
+_tex = os.path.splitext(_dest)[0] + "_textures"
+check("pulling a USD cache brings its <cache>_textures folder",
+      os.path.isfile(os.path.join(_tex, "paint.png")))
+check("... and clearing that version takes the folder too",
+      os.path.join(_tex, "paint.png") in api.version_files(_dest))
+
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 for root, dirs, fs in os.walk(base):
     for f in fs:

@@ -405,6 +405,11 @@ class BuildShotTab(QtWidgets.QWidget):
         if not (h_root and os.path.isdir(h_root)):
             return []
         items = self._shot_items_for(film, seq, shot, code)
+        # Caches: only the newest (api.latest_caches); older ones are in the
+        # version menu of the row.
+        latest = set(id(p) for p in api.latest_caches(
+            [p for p in items if p.get("kind") == "cache"]))
+        items = [p for p in items if p.get("kind") != "cache" or id(p) in latest]
         found = []
         for kind, label in SHOT_ITEM_TYPES:
             of_kind = [p for p in items if p.get("kind") == kind]
@@ -545,17 +550,21 @@ class BuildShotTab(QtWidgets.QWidget):
 
     def _add_shot_caches(self):
         """The shot's own caches in the open scene join the list (ticked when
-        out of date). In an Animation scene its Alembic caches also join
+        out of date). In an Animation scene its newest caches also join
         unticked, to compare: they're Animation's own publishes. Any other
         department takes them from Animation's list (Load list) or with
         Type and Item (spec §4o: only what that department published)."""
         have = set(self._key(r) for r in self._rows) | self._removed
+        latest = set(self._key(p) for p in api.latest_caches(
+            [p for p in self._published if p.get("kind") == "cache" and not p.get("from_shot")]))
         for p in self._published:
             if p.get("kind") != "cache" or self._key(p) in have:
                 continue
             row = self._row(p, p["latest"])
             if row.get("in_scene") is None:
-                if (api.cache_format(p) != "abc"
+                # Not built yet: only the newest caches, to compare (user,
+                # 2026-11-30); what the scene has is always listed.
+                if (self._key(p) not in latest
                         or self._department != api.CACHE_DEPARTMENT):
                     continue
                 row["checked"] = False
@@ -690,12 +699,13 @@ class BuildShotTab(QtWidgets.QWidget):
         built yet stay, and version choices and ticks stay where they
         still exist."""
         kept = [(self._key(r), r.get("chosen"), r["checked"], r.get("keys_chosen"),
-                 r.get("from_shot")) for r in self._rows]
+                 r.get("from_shot"), r) for r in self._rows]
         usd_kept = dict((self._key(r), bool(r.get("usd_chosen"))) for r in self._rows)
         picked = (self.picker.film(), self.picker.department(), self.picker.group(),
                   self.picker.name())
         picked_item = (self.picker.item_type(), self.picker.item())
         removed = self._removed
+        self._renamed = set()       # keys of rows that carried over under the shot's own name
         self._load_shot()
         if not self._published:
             return
@@ -704,7 +714,17 @@ class BuildShotTab(QtWidgets.QWidget):
         self._rows = [r for r in self._rows if self._key(r) not in removed]
         by_key = dict((self._key(p), p) for p in self._published)
         in_list = dict((self._key(r), r) for r in self._rows)
-        for key, chosen, checked, keys, from_shot in kept:
+        for key, chosen, checked, keys, from_shot, old in kept:
+            own = self._own_shot_twin(old, from_shot) if key not in by_key else None
+            if own is not None:
+                # Added from a shot before the scene was saved in that same
+                # shot (Build on an untitled scene saves it first): it's the
+                # shot's own camera or cache now, under its own name
+                # (2026-11-30: the list was wiped down to the camera).
+                usd_kept[self._key(own)] = usd_kept.get(key, False)
+                key = self._key(own)
+                by_key[key] = own
+                self._renamed.add(key)
             if key not in by_key and from_shot and key not in in_list:
                 # Another shot's camera or cache added but not built yet.
                 fresh = [p for p in self._shot_items_for(self._film(), from_shot[0],
@@ -734,6 +754,21 @@ class BuildShotTab(QtWidgets.QWidget):
             "Refreshed. Newer versions available for: %s" % ", ".join(newer)
             if newer else "Refreshed. Everything in this %s is on its latest version."
             % ("shot" if self._target_shot else "asset"))
+
+    def _own_shot_twin(self, row, from_shot):
+        """The open shot's own published entry for a row that was added from
+        that same shot as 'another shot' (before the scene was saved in
+        it): same kind, item and format. None otherwise."""
+        if not (from_shot and self._target_shot
+                and tuple(from_shot[:2]) == tuple(self._target_shot[1:])):
+            return None
+        for p in self._published:
+            if p.get("from_shot") or p.get("kind") != row.get("kind"):
+                continue
+            if row.get("kind") == "camera" or (p.get("item") == row.get("item")
+                                              and p.get("format") == row.get("format")):
+                return p
+        return None
 
     @staticmethod
     def _key(p):
@@ -1049,8 +1084,10 @@ class BuildShotTab(QtWidgets.QWidget):
         before = set(self._key(r) for r in self._rows)
         self._read_target()
         self._refresh_list()
+        renamed = getattr(self, "_renamed", set())
         joined = [r["asset"] for r in self._rows
-                  if self._key(r) not in before and r["checked"]]
+                  if self._key(r) not in before and self._key(r) not in renamed
+                  and r["checked"]]
         if joined:
             self.status.show_message(
                 "Saved as %s. %s's %s list joined yours (%s): check the ticks, then "

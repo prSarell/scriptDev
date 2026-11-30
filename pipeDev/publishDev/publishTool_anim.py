@@ -645,9 +645,12 @@ def export_usd_cache(item, path, start, end):
     if not cmds.pluginInfo("mayaUsdPlugin", query=True, loaded=True):
         cmds.loadPlugin("mayaUsdPlugin", quiet=True)
     last = end if moves(item) else start
+    # UsdPreviewSurface as well as Arnold's: it's what Maya's viewport (and
+    # any USD tool) draws; Arnold alone showed untextured (2026-11-30).
     options = dict(file=path.replace("\\", "/"), selection=True, frameRange=(start, last),
                    defaultUSDFormat="usdc", exportUVs=True, exportVisibility=True,
-                   filterTypes=["nurbsCurve"])
+                   filterTypes=["nurbsCurve"], shadingMode="useRegistry",
+                   convertMaterialsTo=["UsdPreviewSurface"])
     if cmds.pluginInfo("mtoa", query=True, loaded=True):
         options["jobContext"] = ["Arnold"]
     if item["kind"] == STAGE_KIND:
@@ -664,6 +667,9 @@ def export_usd_cache(item, path, start, end):
             cmds.select(selection, replace=True)
         else:
             cmds.select(clear=True)
+    # Its textures beside it, relative, and unlit shaders that USD can draw.
+    import publishTool_outputs as outputs
+    outputs.finish_cache_usd(path)
     api._lock(path)
 
 

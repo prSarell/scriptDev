@@ -246,6 +246,51 @@ def finish_usd(path, textures):
     stage.GetRootLayer().Save()
 
 
+CACHE_TEXTURES = "_textures"        # <cache stem>_textures\ beside a USD cache
+
+
+def finish_cache_usd(path):
+    """A USD cache's textures (2026-11-30: "no textures on any usd
+    caches"): mayaUSDExport writes each texture as the absolute path it had
+    in the animator's scene (their scratch drive's publish copy), which no
+    other machine has. Copy each into <cache stem>_textures\\ beside the
+    cache and point at it relatively, so the cache carries its textures
+    wherever it goes (Build pulls the folder with it). Two different files
+    with the same name get numbered. Then the unlit fix (unlit_materials).
+    Returns the texture files copied."""
+    from pxr import Usd, Sdf
+    stage = Usd.Stage.Open(path.replace("\\", "/"))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    folder = os.path.join(os.path.dirname(path), stem + CACHE_TEXTURES)
+    copied = {}                 # source (normalised) -> name in the folder
+    for prim in stage.Traverse():
+        for attr in prim.GetAttributes():
+            if attr.GetTypeName() != Sdf.ValueTypeNames.Asset:
+                continue
+            value = attr.Get()
+            if not value or not value.path:
+                continue
+            src = value.resolvedPath or os.path.expandvars(value.path)
+            # A texture pattern (UDIM <UDIM>, frame numbers) stays as written.
+            if not src or not os.path.isfile(src):
+                continue
+            key = os.path.normcase(os.path.normpath(src))
+            if key not in copied:
+                name, n = os.path.basename(src), 1
+                while name.lower() in (v.lower() for v in copied.values()):
+                    base, ext = os.path.splitext(os.path.basename(src))
+                    name, n = "%s_%d%s" % (base, n, ext), n + 1
+                if not os.path.isdir(folder):
+                    os.makedirs(folder)
+                shutil.copy2(src, os.path.join(folder, name))
+                api._lock(os.path.join(folder, name))
+                copied[key] = name
+            attr.Set(Sdf.AssetPath("./%s%s/%s" % (stem, CACHE_TEXTURES, copied[key])))
+    unlit_materials(stage)
+    stage.GetRootLayer().Save()
+    return [os.path.join(folder, n) for n in copied.values()]
+
+
 def unlit_materials(stage):
     """Maya's surfaceShader (flat, unlit: the environment's sky, backdrops)
     has no USD translation: mayaUSDExport wires the material's surface

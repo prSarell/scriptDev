@@ -40,6 +40,39 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       listed). Also fixed: find_config read Maya 2025's (old-site)
       ShotGrid settings first. New assets come from h_sync (DECIDED
       2026-10-19: staff tool builds folders from ShotGrid), not Publish.
+- [ ] **Your 2026-11-30 evening test (USD anim publish v010): 3 fixes,
+      overnight.** Hand test each with the reinstalled pipe:
+      1. **USD caches had no textures** (Maya viewport). They carried only
+         Arnold/MaterialX materials (Arnold renders were fine, as you saw)
+         and absolute `D:/...` texture paths only Bean has. Now
+         `export_usd_cache` also writes UsdPreviewSurface, and
+         `publishTool_outputs.finish_cache_usd` copies the textures into
+         `<cache>_textures\` beside each cache with relative paths (plus
+         the unlit/sky fix). Build pulls and clears that folder with the
+         cache. Hand test: publish Animation with USD ticked, Build in
+         Lighting, the caches show their textures in the viewport.
+         DECIDED BY CLAUDE (overrule if wrong): a folder per cache, not
+         one shared `textures\` per person, so two assets' same-named
+         textures (e.g. `diffuse.png`) can't overwrite each other; costs
+         a texture copy per cache version on H.
+      2. **Cache menu listed ABC and USD (and old items).** Now only the
+         newest: per person, the caches in their newest cache publish, in
+         the formats it wrote (`api.latest_caches`). SEQ010_120 goes from
+         16 entries to 7 (v010's USD). Older versions stay in each row's
+         version menu; caches already in the scene always stay listed.
+         Applies to Add to list's Item menu and the caches an Animation
+         scene lists to compare (those now follow the newest format too,
+         not ABC only). OPEN: rolling back to an older *format* (v007 ABC
+         when v010 is USD only) isn't reachable from the menu now; say if
+         you need it (it would mean one row per item with every format's
+         versions in its version menu).
+      3. **Build in an unsaved scene wiped the list (except the camera).**
+         Reproduced on the T7 with today's code: caches loaded from a shot
+         before saving were "another shot's"; saved in that same shot they
+         became its own, under other names, and were dropped. Now they
+         carry over (`_own_shot_twin`), aren't reported as "joined", and
+         Build goes straight on unless something really new joined (the
+         shot's camera in a Lighting scene still asks once).
 - [ ] **Sky and Scout's boots missing textures** (found 2026-11-30):
       - Sky: FIXED in code. hillShed's .ma publish carries the sky
         texture fine; its USD export didn't (Maya's surfaceShader has no
