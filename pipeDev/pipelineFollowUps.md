@@ -32,6 +32,17 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 - [?] **A newest publish without caches** (found 2026-11-30): should
       Lighting/FX take each item's newest cache from an earlier Animation
       publish (v007's) when the newest (v008) made none, or the rig as now?
+- [ ] **Same structure in every software folder** (RULE 2026-11-30, spec
+      §3f): h_sync (desktop tool) lays down `assets\<type>\<asset>\` and
+      `sequences\<SEQ>\<SHOT>\` for every software, not only
+      substancePainter. Only Maya makes Maya projects.
+- [ ] **SharePoint H phase** (2026-11-30): clean skeleton made at
+      `Desktop\H_clean\NWF_SHF` (92 empty folders + pipeline.json with
+      shotgrid_project_id null until the film is on dsc). Assets go over
+      one publish at a time. Publish can't publish to an asset with no H
+      folder yet (`list_h_assets`): decide pre-made folder per asset vs
+      Publish creating it from ShotGrid. Check empty folders survive the
+      browser upload.
 - [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
 - [ ] Step 3: every file type for every department; nothing blocks making
       a reference live in a shot scene (spec §4o).
@@ -70,8 +81,19 @@ Stage 2 started: tidy up and add features, with contributors joining. Read
 - [ ] Ask Autodesk support whether they can migrate or clone the old site's
       (`nfw`) data. If not, Claude scripts it through the API: dry run first,
       then one project, keeping an old → new ID table.
-- [?] Move everything (class projects too) or only NWF? Does the new site
-      replace the old one, or will both run for a while?
+- [x] DECIDED 2026-11-30: the new site is the whole school's site and
+      replaces `nfw.shotgrid.autodesk.com`. Connected 2026-11-30 as script
+      `rmitPipe` (key in `2027\prefs\shotSub_config_dsc.json`); site holds
+      only Autodesk demo/template projects so far.
+- [x] DECIDED 2026-11-30: NWF moves by matching its structure on the new
+      site (created from H) and republishing everything through the pipe,
+      so every stored ShotGrid ID is new-site native. No ID remap. The old
+      site and the T7 stay as a read-only archive.
+- [?] Republish version numbers: keep the current numbers (recommended,
+      traceable to the T7 archive) or restart at v001?
+- [ ] Make a restricted student script on the new site; only its key goes
+      in the GitHub secrets (the release zip is public). `rmitPipe` is
+      API Admin and stays on your machine only.
 - [ ] Admin → Scripts: make a new script (e.g. `mpPipe`) with limited
       permissions, and a **new key** (the old key is inside the public
       mpToolSet zip). Put the key in your local `shotSub_config.json` and

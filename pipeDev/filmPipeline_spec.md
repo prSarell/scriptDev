@@ -174,6 +174,22 @@ NWF_SHF\                                 <- film folder (organising only)
   unreal\                                <- empty, structure TBD
 ```
 
+**RULE (user, 2026-11-30): the same big picture in every software
+folder.** Every software folder (`afterEffects`, `blender`,
+`davinciResolve`, `dragonframe`, `houdini`, `maya`, `photoshop`, `premiere`,
+`substancePainter`, `toonBoom`, `tvPaint`, `unreal`) has
+`assets\<type>\<asset>\` and `sequences\<SEQ>\<SHOT>\`, not just `maya\`.
+"we need the assets sequences folder structure in ever folder not just maya.
+THe only difference is that only maya needs to deal with maya projects all
+the other softwares will have their own requirements but we need the same
+big picture structure for every piece of software". What goes inside an
+asset or shot folder is up to each software (only Maya makes Maya
+projects); the extra folders a software already has (`cuts\`, `edl\`,
+`shotgridMovs\`, `studioLibrary\`) stay beside `assets\` and `sequences\`.
+This supersedes "empty, structure TBD" in the tree below, and the desktop
+tool (h_sync) must lay it down for every software, not only Substance
+Painter.
+
 **Maya:** each **shot and asset is its own Maya project**, with its own
 `workspace.mel` and Maya's default project folders. They're created with
 Maya's File > Project Window > New logic (`sp_createAndSetDefaultProject`
