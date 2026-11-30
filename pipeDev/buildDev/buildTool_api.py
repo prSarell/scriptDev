@@ -614,27 +614,23 @@ def manifest_key(asset_type, asset, code):
     return "%s/%s/%s" % (asset_type, asset, code)
 
 
-# The build list on the H drive: ONE list per shot or asset, the same for
-# every department (user, 2026-11-27, spec §4n: "yes one shared list per
-# shot"), in <shot or asset>\data\build\build_list.json. Just which items
-# (manifest keys): versions start at the latest, keys at the shot's latest.
-# Kept on H as a backup of key data students can't delete or overwrite
-# ("backing up key data in a place where students cant delete or write over
-# it"): only Build writes it, and locks it read-only after every save.
-# The one-list-per-department files from 2026-10-30 (<department>.json),
-# and the one list from before that (an older build_list.json, no "shared"
-# mark), are merged into the first shared list read.
-SHOT_LIST_FOLDER = ("data", "build")
-SHOT_LIST_NAME = "build_list.json"
+# The build lists (spec §4o, DECIDED 2026-11-30): ONE PER DEPARTMENT, set
+# by the department the artist publishes under ("a lighting build list is
+# determind by the artist selecting lighting as the deparmtent for the
+# build to be published under"). A department's list is what its newest
+# publish for the shot holds: the <published>_contents.json Publish writes
+# beside it (§4m). Only what that department published: "If nothing is
+# published by lighting there is nothing to build from lighting." Build
+# writes no list; the scene the artist saves is their record. The old
+# saved lists on H (data\build\build_list.json and <department>.json,
+# 2026-10-23 to 2026-11-27) are no longer read, and are left where they are.
+CONTENTS_SUFFIX = "_contents.json"      # publishTool_anim.CONTENTS_SUFFIX
 
-
-def build_list_path(folder):
-    """The shared build list of a shot or asset folder on H."""
-    return os.path.join(folder, *SHOT_LIST_FOLDER + (SHOT_LIST_NAME,))
-
-
-def shot_list_path(h_root, film, seq, shot):
-    return build_list_path(shot_folder(h_root, film, seq, shot))
+# How a department takes another's list (spec §4o: "Animation needs
+# referenced files, mostly other deparments dont"). Defaults only: + adds
+# anything to any department, and a reference can always be made live.
+REFERENCE_DEPARTMENTS = ("layout", "anim")      # rigs, referenced
+BOTH_DEPARTMENTS = ("creature",)                # "they may need both"
 
 
 def _read_json(path):
@@ -646,63 +642,70 @@ def _read_json(path):
         return None
 
 
-def _list_files(folder):
-    """The shared list's data, or the older lists' merged: {"assets",
-    "usd"} or None."""
-    shared = _read_json(build_list_path(folder))
-    if shared and shared.get("shared"):
-        return shared
-    olds = [shared] if shared else []
-    olds += [_read_json(os.path.join(folder, *SHOT_LIST_FOLDER + ("%s.json" % code,)))
-             for _, code in DEPARTMENTS]
-    olds = [o for o in olds if o]
-    if not olds:
-        return None
-    assets, usd = [], []
-    for old in olds:
-        assets += [k for k in old.get("assets", []) if k not in assets]
-        usd += [k for k in old.get("usd", []) if k not in usd]
-    return {"assets": assets, "usd": usd}
-
-
-def read_build_list(folder):
-    """The shared list of manifest keys for a shot or asset folder on H,
-    or None if it has none yet."""
-    data = _list_files(folder) if folder else None
-    return list(data.get("assets", [])) if data else None
-
-
-def read_shot_list(h_root, film, seq, shot):
-    return read_build_list(shot_folder(h_root, film, seq, shot))
-
-
-def read_build_list_usd(folder):
-    """The keys on the list that load as USD (spec §4h)."""
-    data = _list_files(folder) if folder else None
-    return set(data.get("usd", [])) if data else set()
-
-
-def write_build_list(folder, keys, usd=()):
-    """Save the shared list (manifest keys, in list order) for a shot or
-    asset folder on H, read-only. usd: the keys loaded as USD stages."""
-    path = build_list_path(folder)
-    if not os.path.isdir(os.path.dirname(path)):
-        os.makedirs(os.path.dirname(path))
-    if os.path.exists(path):
-        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+def scene_department(scene_path):
+    """The department whose folder the scene is saved in
+    (scenes\\<department>\\<login>\\, spec §4g): any of the pipe's
+    departments, or None (untitled, a file name only, outside the pipe).
+    Unlike department_of_scene, never swapped for a live one."""
     try:
-        login = pub.who()
+        _, rel = pub.find_film_folder(scene_path)
     except BuildError:
-        login = ""
-    with open(path, "w") as f:
-        json.dump({"shared": True, "assets": list(keys),
-                   "usd": [k for k in keys if k in set(usd)], "saved_by": login,
-                   "saved": datetime.now().isoformat(timespec="seconds")}, f, indent=2)
-    os.chmod(path, stat.S_IREAD)
+        return None
+    if (len(rel) > 7 and rel[1] == "maya" and rel[2] in ("sequences", "assets")
+            and rel[5] == "scenes"):
+        return next((c for _, c in DEPARTMENTS if c.lower() == rel[6].lower()), None)
+    return None
 
 
-def write_shot_list(h_root, film, seq, shot, keys, usd=()):
-    write_build_list(shot_folder(h_root, film, seq, shot), keys, usd)
+def department_publish(h_root, film, seq, shot, department):
+    """The newest publish a department made for a shot (everyone's, by
+    publish time), as its _contents.json data plus 'path', or None if that
+    department hasn't published the shot (or published before
+    2026-11-25, when publishes started recording their contents)."""
+    folder = os.path.join(shot_folder(h_root, film, seq, shot), "scenes", department)
+    found = []
+    if os.path.isdir(folder):
+        for login in os.listdir(folder):
+            person = os.path.join(folder, login)
+            if not os.path.isdir(person):
+                continue
+            for name in os.listdir(person):
+                if name.lower().endswith(CONTENTS_SUFFIX):
+                    path = os.path.join(person, name)
+                    found.append((publish_time(path), path))
+    for _, path in sorted(found, reverse=True):
+        data = _read_json(path)
+        if data and data.get("department") == department:
+            data["path"] = path
+            return data
+    return None
+
+
+def department_items(contents):
+    """What a department's list holds, from its publish's contents:
+    [{"key": manifest key, or None for something made in the shot,
+      "name", "usd": loaded as a USD stage, "caches": {format: path
+      relative to the shot}}], in the publish's order."""
+    items = []
+    for entry in (contents or {}).get("contents") or []:
+        published = entry.get("published") or {}
+        items.append({"key": entry.get("key"), "name": entry.get("name"),
+                      "usd": entry.get("load") == "usd",
+                      "caches": dict(published.get("caches") or {})})
+    return items
+
+
+def takes_asset(department, has_caches):
+    """True if a scene of this department takes the asset itself (rig,
+    model, USD stage) from a list entry: always in Layout, Animation and
+    Creature, elsewhere only when the publish made no cache of it."""
+    return (department in REFERENCE_DEPARTMENTS + BOTH_DEPARTMENTS
+            or not has_caches)
+
+
+def takes_caches(department):
+    """True if a scene of this department takes an entry's caches."""
+    return department not in REFERENCE_DEPARTMENTS
 
 
 def texture_folder_of(path):

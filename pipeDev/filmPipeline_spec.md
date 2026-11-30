@@ -4372,8 +4372,8 @@ stage order "too litterally". Replaces the open points above:
   deparmtent for the build to be published under. Or animation - which is
   would trigger the cache process." A department's list is what its newest
   publish for the shot holds (`_contents.json`, §4m).
-- **Only what that department published.** "if [nothing] has been published
-  by lighting nothing should be listed as from lighting in the build list.
+- **Only what that department published.** "if notion [nothing, confirmed]
+  has been published by lighting nothing should be listed as from lighting in the build list.
   If anther assets exists and is published by another department, the
   artist would need to select that deparment to build from." No upstream
   "starts from" defaults.
@@ -4389,8 +4389,42 @@ stage order "too litterally". Replaces the open points above:
 - **Every published file type, for every department** (Maya, USD, FBX,
   OBJ, ABC...): "Artists solve problems creativly and they find unexpected
   uses for things. We need to support that."
-- Still open: whether the camera stays locked in every department (Layout
-  makes it); what happens to the old lists on H.
+- **Camera unchanged:** "The camera publish and build is working fine as it
+  currently stands. Layout and animation can publish a camera on pipe for
+  from a standard camera. That's all it needs."
+- **Old lists on H** (`build_list.json`, `<dept>.json`): "the pipe can stop
+  reading the old list on h after this rebuild." Left on H, not deleted.
+  Build writes no list to H any more (§4n's rule 3 exception goes).
+- **Who publishes what for a shot** (user, same day): "Everyone outside of
+  animation and layout would be working on specific assets for a shot.
+  Layout and animation should keep shots as their domain". Layout and
+  Animation publish the shot (the whole scene + `_contents.json`, their
+  list). Lighting, FX and Creature publish their own items for a shot
+  (light rigs; sims; cloth / hair caches), and their list is those items.
+  "testing will resolve the 'I think...'".
+
+**The plan (agreed 2026-11-30), three steps, each usable on its own:**
+
+1. **BUILT 2026-11-30: Build reads department lists from publishes.**
+   `buildTool_api.scene_department`, `department_publish` (newest
+   `_contents.json` in the shot's `scenes\<dept>\<login>\` on H, by
+   publish time), `department_items`, `takes_asset` / `takes_caches`
+   (`REFERENCE_DEPARTMENTS` layout + anim, `BOTH_DEPARTMENTS` creature).
+   The UI's list = what the open scene has + the shot camera + the
+   scene's department's list; in Animation, its own Alembic caches
+   unticked; nothing from any other department unless added. Load list
+   = the picked department's list for the picked shot. The saved-list
+   functions are removed; `build_list.json` / `<dept>.json` stay on H
+   unread. Test `test_buildDeptLists_mayapy.py` (replaces
+   `test_buildSharedList`).
+2. **To do: Lighting, FX and Creature publish items for a shot** (light
+   rigs already publish as a row of the shot publish; sims and cloth /
+   hair caches to follow the same way), so those departments get lists.
+   Until then their lists are empty and they use Load list Animation.
+3. **To do: every file type for every department** (FBX, OBJ beside Maya
+   and USD), and check nothing stops a reference being made live in a
+   shot scene (Convert to Model refuses there today; Maya's Import from
+   Reference vs Publish's and Build's stamps).
 
 ## 5. Context: what the existing tools assume
 

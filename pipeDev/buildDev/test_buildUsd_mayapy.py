@@ -253,12 +253,18 @@ check("replace: the reference goes, the stage is placed where the group was",
                                            translation=True)] == [1, 2, 3]
       and "Maya reference removed" in done)
 
-# -- the shot's list remembers USD ----------------------------------------
+# -- Animation's list remembers USD (spec 4o: its publish's contents) -----
 h_shot = api.shot_folder(H, FILM, "SEQ010", "SEQ010_120")
 key = api.manifest_key("environment", "grassB", "model")
-api.write_build_list(h_shot, [key], usd=[key])
-check("the build list saves which rows load as USD",
-      api.read_build_list(h_shot) == [key] and api.read_build_list_usd(h_shot) == {key})
+_anim = os.path.join(h_shot, "scenes", "anim", "e131988")
+if not os.path.isdir(_anim):
+    os.makedirs(_anim)
+json.dump({"format": 1, "department": "anim", "published": "SEQ010_120_e131988_anim_v001.ma",
+           "contents": [{"key": key, "name": "grassB", "load": "usd", "published": None}]},
+          open(os.path.join(_anim, "SEQ010_120_e131988_anim_v001_contents.json"), "w"))
+check("Animation's list says which rows load as USD",
+      [i["usd"] for i in api.department_items(
+          api.department_publish(H, FILM, "SEQ010", "SEQ010_120", "anim"))] == [True])
 
 # -- the UI: a USD column ---------------------------------------------------------
 cmds.file(save=True, type="mayaAscii")

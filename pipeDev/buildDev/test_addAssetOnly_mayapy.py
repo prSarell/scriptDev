@@ -181,8 +181,11 @@ tab._add_asset()
 check("adding it again puts it back, and the filter shows it",
       "backpack" in names() and "backpack" in shown())
 tab._load_shot()
-check("re-added but not built: '-' still holds after a reload (user, 2026-10-23)",
-      "backpack" not in names())
+# Since spec 4o (2026-11-30) no list is saved: after a reload the list is
+# what the scene has (+ its department's list), so the backpack, still in
+# the scene, is listed again, unticked (nothing to do).
+check("reloaded: the backpack in the scene is listed again, unticked",
+      [r["checked"] for r in tab._rows if r["asset"] == "backpack"] == [False])
 p.set_current(code="model", group="prop", name="backpack")
 tab._add_asset()
 tab._build_shot()

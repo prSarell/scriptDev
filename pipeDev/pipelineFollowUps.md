@@ -8,14 +8,33 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
-## PICK UP HERE: left 2026-11-27 (Build lists per stage)
+## PICK UP HERE: 2026-11-30 (Build lists per department)
 
-- [?] **Lists per production stage** (spec §4o, OPEN). The user said
-      "not quite" to Claude's last proposal without saying which part:
-      start tomorrow by asking. Nothing built yet; §4n's shared list is
-      what's live on branch `pipe/build-shot-item-menus` (commit 1560027).
-- [ ] Then record the decision in §4o, `build_brief.md`, `PIPE_RULES.md`
-      (locked item 2, rule 3 exception), and build it.
+- [x] **Lists per department** (spec §4o): DECIDED 2026-11-30 after the
+      user explained the pipe's two concepts (verbatim:
+      `pipelinePhilosophy_2026-11-30.md`). Step 1 BUILT the same day;
+      `build_brief.md` and `PIPE_RULES.md` updated.
+- [ ] **Hand test step 1** (reinstall the pipe first):
+      - SEQ010_120, open (or Save As) a scene in `scenes\anim\e131988\`:
+        Build's label says "Animation list: SEQ010_120_e131988_anim_v008";
+        scout's rig, hillShed (USD ticked) and the camera are listed; the
+        shot's Alembic caches listed unticked.
+      - Save a scene in `scenes\lighting\e131988\`: the list is empty apart
+        from the camera ("Lighting hasn't published SEQ010_120 yet"); the
+        old stray scout rig does NOT come back.
+      - In that Lighting scene: Add to list > Shot > Animation > SEQ010 >
+        SEQ010_120 > Load list. NOTE: anim_v008 (the newest) was published
+        without caches (v007 had ABC), so today this gives scout's RIG and
+        hillShed's USD, not caches. Publish Animation with ABC ticked first
+        (v009), then Load list: scout's and the props' caches come in place
+        of the rig, ABC ticked, USD/FBX unticked. Build, save, reopen: the
+        list is what the scene has.
+- [?] **A newest publish without caches** (found 2026-11-30): should
+      Lighting/FX take each item's newest cache from an earlier Animation
+      publish (v007's) when the newest (v008) made none, or the rig as now?
+- [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
+- [ ] Step 3: every file type for every department; nothing blocks making
+      a reference live in a shot scene (spec §4o).
 - [ ] Write `PIPE_DESIGN.md` (the living design doc for the Houdini
       teachers, `build_brief.md` folded in). Postponed from 2026-11-27.
 - [ ] Hand test of §4n Build in Maya still pending (scout rig loaded

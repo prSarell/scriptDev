@@ -4,7 +4,7 @@
 # never touches the project and never refuses over it; Keys come from the
 # scene's own shot. department_of_scene and builds_for are still the API's.
 # Run: mayapy test_buildNoTarget_mayapy.py
-import sys, os, shutil, tempfile
+import sys, os, json, shutil, tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), "publishDev")]
@@ -112,8 +112,14 @@ for folder in (shot_s, other_s):
     if not os.path.isdir(folder):
         os.makedirs(folder)
     open(os.path.join(folder, "workspace.mel"), "w").write("")
-# The other shot already has a saved list: Scout's rig.
-api.write_shot_list(H, FILM, SEQ, OTHER, [api.manifest_key("character", "scout", "rig")])
+# The other shot has a Lighting publish with Scout's rig in it: Lighting's
+# list for that shot (spec 4o).
+_light = os.path.join(api.shot_folder(H, FILM, SEQ, OTHER), "scenes", "lighting", LOGIN)
+os.makedirs(_light)
+json.dump({"format": 1, "department": "lighting", "published": "SEQ010_130_light_v001.ma",
+           "contents": [{"key": api.manifest_key("character", "scout", "rig"),
+                         "name": "scout_rig", "load": "maya", "published": None}]},
+          open(os.path.join(_light, "SEQ010_130_%s_lighting_v001_contents.json" % LOGIN), "w"))
 
 # --- no Build into (user, 2026-11-27, spec §4n): one row of dropdowns
 parent = QtWidgets.QWidget()
@@ -174,7 +180,7 @@ check("... and the Maya project is left as it was",
 # Another scene opened, in another shot: Build follows the scene.
 open_new(scene_in(other_s, "lighting", LOGIN, "light_work.ma"))
 tab.check_target()
-check("a scene in SEQ010_130 opened: its shot and its list (Scout's rig)",
+check("a Lighting scene in SEQ010_130 opened: its shot and its Lighting list (Scout's rig)",
       tab._target_shot == (FILM, SEQ, OTHER)
       and [(r["asset"], r["code"]) for r in tab._rows if r.get("kind") != "camera"]
       == [("scout", "rig")])

@@ -77,9 +77,10 @@ Build has **one list** and one button.
   department that **published** it, then the item) and press **+**. Press
   **−** to take rows off. The list is exactly what the student wants
   loaded.
-- **Load list:** pick a shot (or asset) in Add to list and press **Load
-  list**: its whole saved list joins this one, the way + adds one row.
-  Nothing already in the list is taken off.
+- **Load list:** pick a department and a shot in Add to list and press
+  **Load list**: that department's list for the shot (its newest
+  publish's contents) joins this one, the way + adds one row. Nothing
+  already in the list is taken off.
 - **Build** loads the ticked rows into the **open scene**.
 
 There is **no "where am I building / which department am I" step.** That
@@ -99,8 +100,8 @@ was the old "Build into" row, now removed.
    SEQ010_120. **An untitled scene has no shot**: its list starts empty
    (fill it with + or Load list), and **Build saves it first**. It opens
    the program's Save As, the student picks where, and that shot or asset
-   is the one built. If the shot's own saved list adds rows when the
-   scene is saved, Build stops so the student can check the ticks, then
+   is the one built. If the department's list for the shot adds rows
+   when the scene is saved, Build stops so the student can check the ticks, then
    Build again. Saved outside a shot or asset folder: Build refuses and
    says where to save. *Why save first:* rig links, the shot camera,
    keys, USD layers and the record of what's used all live in the shot,
@@ -112,20 +113,27 @@ was the old "Build into" row, now removed.
    **rig** versus scout's **model**, or a shot's **camera** versus its
    **cache**. It never limits what you can load.
 
-4. **One shared list per shot (or asset), the same for every
-   department.** It's saved on H with the shot, so everyone who opens a
-   new scene in that shot starts from the same list. + and − change it. An
-   untitled scene starts with an empty list.
-   *Stored at:* `<shot or asset>\data\build\build_list.json`, holding the
-   list of items, each written `<type>/<asset>/<department code>`, e.g.
-   `character/scout/rig`, `character/scoutrig/cache`,
-   `camera/SEQ010_120/cam`. *Maya today* still has one list per
-   department (`anim.json`, `lighting.json`...). These are merged into the
-   shared list the first time a shot is opened, so nothing is lost.
-   *Why on H (decided 2026-11-27):* it's key data backed up "in a place
-   where students can't delete or write over it". It's the one thing
-   Build writes to H, and only Build writes it. It's locked read-only
-   after every save, like a publish.
+4. **One list per department, defined by its publishes** (spec §4o,
+   decided 2026-11-30, replacing 2026-11-27's one shared list per shot).
+   The department the artist **publishes under** sets the list: a
+   department's list for a shot is what its **newest publish** of that
+   shot holds. A scene saved in `scenes\<department>\<login>\` starts
+   with that department's list, and only that. If the department hasn't
+   published the shot, its list is empty: "If nothing is published by
+   lighting there is nothing to build from lighting." To use what another
+   department published, pick that department in Add to list (+, or Load
+   list for its whole list).
+   *Departments take things differently:* Layout and Animation take
+   rigs (referenced); Lighting, FX and the others take an asset's caches
+   in its place when the publish made them; Creature takes both. Defaults
+   only: + adds anything, and any department can make a reference live.
+   *Stored at:* nowhere new. Each publish writes
+   `<published name>_contents.json` beside it, listing every item
+   (`<type>/<asset>/<department code>`, e.g. `character/scout/rig`), how
+   it was loaded (reference, import, USD) and the caches the publish
+   made. Build writes nothing to H; the scene the artist saves is their
+   record. The old saved lists (`data\build\build_list.json`,
+   `<department>.json`) are no longer read.
 
 5. **Publishes are copied to scratch before they're used, never read live
    off H.** H may be a slow network share. Build copies each version once
@@ -200,12 +208,12 @@ the project lead.
 
 - **Publish:** a versioned, read-only file on H made by the Publish tool.
 - **Pull:** copying a publish from H to scratch's publish mirror.
-- **Build list:** the rows in Build. The shared list per shot is the saved
-  starting point.
+- **Build list:** the rows in Build. A department's list (its newest
+  publish of the shot) is the starting point.
 - **Manifest:** a shot's record of which versions it has pulled.
 - **Look:** a published set of materials and assignments for an asset.
 - **Iterative / Final:** two states of the same publish. Final also writes
   that department's caches and outputs.
 
 Background and the history of each decision: `filmPipeline_spec.md`
-(§4n for this brief). Standing rules: `PIPE_RULES.md`.
+(§4n and §4o for this brief). Standing rules: `PIPE_RULES.md`.

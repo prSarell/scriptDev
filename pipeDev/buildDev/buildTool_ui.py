@@ -3,11 +3,14 @@ Build Tool — UI
 Two tabs:
   Build Shot  — the list for the shot (or asset) the open scene is saved
                 in (spec §4n: no Build into; an untitled scene starts
-                empty and Build saves it first). One row of dropdowns,
+                empty and Build saves it first). In a shot it starts with
+                the department list of the department the scene is saved
+                under: that department's newest publish of the shot
+                (spec §4o). One row of dropdowns,
                 Add to list: Film, Asset or Shot, Department, Type or
                 Sequence, Asset or Shot, and on the Shot side Type and
-                Item (e.g. Cache, scout_ABC); then Load list (a shot's
-                whole saved list), - and +. One click pulls every ticked
+                Item (e.g. Cache, scout_ABC); then Load list (the picked
+                department's list for the picked shot), - and +. One click pulls every ticked
                 row from the H drive and loads it into the open scene.
                 Each rig's Keys dropdown puts one of the scene's shot's
                 Layout/Animation keys back on it (roll back).
@@ -156,11 +159,11 @@ class BuildShotTab(QtWidgets.QWidget):
         self._other_films = {}   # film -> list_published, for the picker
         self._shot_keys = {}     # (film, seq, shot) -> api.list_shot_keys
         self._shot_items = {}    # (film, seq, shot, department) -> api.shot_items
-        self._lists_seen = {}    # H folder -> has a saved list (see _has_list)
+        self._dept_lists = {}    # (film, seq, shot, department) -> api.department_publish
+        self._department = None  # the department the open scene is saved under (spec §4o)
         self._keys_src = None    # the shot the Keys dropdowns list: the scene's
         self._rows = []          # the list: published entries shown in the table
         self._removed = set()    # keys taken off the list (kept until the shot changes)
-        self._saved_usd = set()  # keys the shot's saved list loads as USD (spec §4h)
 
         self.target_lbl = QtWidgets.QLabel()
         self.target_lbl.setWordWrap(True)
@@ -174,11 +177,13 @@ class BuildShotTab(QtWidgets.QWidget):
                                           "Every department can build everything.")
         self.picker.add_clicked.connect(self._add_asset)
         self.picker.remove_clicked.connect(self._remove_rows)
-        # Load list (user, 2026-11-27): the picked shot's (or asset's) whole
-        # saved list joins this one, the way + adds one row.
+        # Load list (user, 2026-11-27): the picked department's list for the
+        # picked shot (its newest publish, spec §4o) joins this one, the way
+        # + adds one row.
         self.load_btn = QtWidgets.QPushButton("Load list")
-        self.load_btn.setToolTip("Add everything on the picked shot's (or asset's) saved "
-                                 "list to this list. Nothing already here is taken off.")
+        self.load_btn.setToolTip("Add the picked department's list for the picked shot (what "
+                                 "its newest publish of the shot holds) to this list. Nothing "
+                                 "already here is taken off.")
         self.load_btn.clicked.connect(self._load_list)
         row = self.picker.layout()
         row.insertWidget(row.indexOf(self.picker.remove_btn), self.load_btn)
@@ -265,6 +270,7 @@ class BuildShotTab(QtWidgets.QWidget):
         target = (place["film"], place["group"], place["name"]) if place else None
         self._target_shot = target if place and place["kind"] == "shot" else None
         self._target_asset = target if place and place["kind"] == "asset" else None
+        self._department = api.scene_department(self._scene) if place else None
 
     def film(self):
         """The list's film (for the My Scratch tab)."""
@@ -292,17 +298,6 @@ class BuildShotTab(QtWidgets.QWidget):
             return api.shot_folder(scratch_root, *self._target_shot)
         return self._asset_dir()
 
-    def _h_target_dir(self):
-        """The shot's or asset's folder on H: where its shared list lives."""
-        h_root = self._get_roots()[0]
-        if not h_root:
-            return None
-        if self._target_shot:
-            return api.shot_folder(h_root, *self._target_shot)
-        if self._target_asset:
-            return api.asset_folder(h_root, *self._target_asset)
-        return None
-
     def _items_for(self, film, code, kind):
         """Add to list's last two dropdowns: the assets with a publish for
         that department (environments, for Environment), or on the Shot
@@ -313,10 +308,10 @@ class BuildShotTab(QtWidgets.QWidget):
         if not (h_root and os.path.isdir(h_root)):
             return []
         if kind == picker.SHOT:
-            # Also the shots with a saved list, for Load list (2026-11-27).
+            # Also the shots the department has published, for Load list.
             return [(seq, shot) for seq, shot in api.list_shots(h_root, film)
                     if self._shot_items_for(film, seq, shot, code)
-                    or self._has_list(api.shot_folder(h_root, film, seq, shot))]
+                    or self._dept_list(film, seq, shot, code)]
         found = []
         for p in self._published_in(film):
             item = (p["asset_type"], p["asset"])
@@ -326,12 +321,64 @@ class BuildShotTab(QtWidgets.QWidget):
                 found.append(item)
         return found
 
-    def _has_list(self, folder):
-        """True if a shot or asset folder on H has a saved list (read once
-        per load of the list)."""
-        if folder not in self._lists_seen:
-            self._lists_seen[folder] = api.read_build_list(folder) is not None
-        return self._lists_seen[folder]
+    def _dept_list(self, film, seq, shot, code):
+        """A department's list for a shot (spec §4o): its newest publish's
+        contents, or None (read once per load of the list)."""
+        key = (film, seq, shot, code)
+        if key not in self._dept_lists:
+            h_root = self._get_roots()[0]
+            self._dept_lists[key] = (api.department_publish(h_root, film, seq, shot, code)
+                                     if code and h_root else None)
+        return self._dept_lists[key]
+
+    def _list_rows(self, film, seq, shot, contents):
+        """Rows for a department's list, taken the way the open scene's
+        department takes them (spec §4o): Layout and Animation get rigs
+        (referenced) and the rest as published; Lighting, FX and the others
+        get an asset's caches in its place when the publish made them (the
+        Alembic ticked, other formats listed unticked); Creature gets both.
+        Returns ([new row], [name not on H any more])."""
+        h_root = self._get_roots()[0]
+        shot_h = api.shot_folder(h_root, film, seq, shot)
+        by_key = dict((self._key(p), p) for p in self._published_in(film)
+                      if p.get("kind") not in SHOT_ITEMS)
+        caches = [p for p in self._shot_items_for(film, seq, shot, None)
+                  if p.get("kind") == "cache"]
+
+        def cache_entry(rel):
+            want = os.path.normcase(os.path.normpath(os.path.join(shot_h, rel)))
+            return next((p for p in caches if any(
+                os.path.normcase(os.path.normpath(path)) == want
+                for path in p["versions"].values())), None)
+
+        have = set(self._key(r) for r in self._rows)
+        dept = self._department
+        rows, missing = [], []
+        for item in api.department_items(contents):
+            found = [(fmt, cache_entry(rel)) for fmt, rel in sorted(
+                item["caches"].items(), key=lambda kv: api.CACHE_FORMATS.index(kv[0])
+                if kv[0] in api.CACHE_FORMATS else 99)]
+            if item["key"] and api.takes_asset(dept, bool(found)):
+                p = by_key.get(item["key"])
+                if not p:
+                    missing.append(item["name"] or item["key"].split("/")[1])
+                elif item["key"] not in have:
+                    row = self._row(p, p["latest"], usd=item["usd"])
+                    row["checked"] = row["checked"] or row.get("in_scene") is None
+                    rows.append(row)
+                    have.add(item["key"])
+            if found and api.takes_caches(dept):
+                first = next((p for _, p in found if p), None)
+                for fmt, p in found:
+                    if not p:
+                        missing.append("%s (%s cache)" % (item["name"], fmt.upper()))
+                    elif self._key(p) not in have:
+                        row = self._row(p, p["latest"])
+                        if row.get("in_scene") is None:
+                            row["checked"] = p is first
+                        rows.append(row)
+                        have.add(self._key(p))
+        return rows, missing
 
     def _shot_items_for(self, film, seq, shot, code):
         """What a shot published for a department, to build here (camera,
@@ -385,11 +432,12 @@ class BuildShotTab(QtWidgets.QWidget):
         return next((p for p in self._shot_items_for(film, from_shot[0], from_shot[1], None)
                      if self._key(p) == key), None)
 
-    def _add_other_shot_rows(self, wanted, manifest):
-        """Rows for other shots' cameras and caches this place has: on its
-        saved list, or built here (the manifest says from which shot)."""
+    def _add_other_shot_rows(self, manifest):
+        """Rows for other shots' cameras and caches in the open scene (the
+        shot's manifest says from which shot)."""
         have = set(self._key(r) for r in self._rows)
-        for key in sorted(set(wanted) | set(manifest)):
+        shot_dir = self._shot_dir()
+        for key in sorted(manifest):
             if key in have:
                 continue
             if (key.startswith(api.CAMERA_TYPE + "/") and self._target_shot
@@ -397,7 +445,7 @@ class BuildShotTab(QtWidgets.QWidget):
                 continue        # the shot's own camera
             from_shot = (manifest.get(key) or {}).get("from_shot")
             p = self._shot_entry(self._film(), key, from_shot)
-            if p:
+            if p and api.scene_version(shot_dir, p) is not None:
                 self._rows.append(self._row(p, p["latest"]))
                 have.add(key)
 
@@ -410,13 +458,13 @@ class BuildShotTab(QtWidgets.QWidget):
 
     def _load_shot(self, *args):
         """Re-read the H drive and start the list: in a scene saved in a
-        shot or asset, with its shared list and whatever is already there;
-        in an untitled scene, empty."""
+        shot, with its department's list and whatever is already there; in
+        an asset, with what's there; in an untitled scene, empty."""
         h_root, scratch_root = self._get_roots()
         list_film = self._published_film if self._rows else None
         self._published, self._published_film, self._rows, self._removed = [], None, [], set()
         self._other_films, self._shot_keys, self._keys_src = {}, {}, None
-        self._shot_items, self._lists_seen = {}, {}
+        self._shot_items, self._dept_lists = {}, {}
         self._render_table()
         try:
             pub.check_roots(pub.resolve_root(h_root), pub.resolve_root(scratch_root))
@@ -435,7 +483,7 @@ class BuildShotTab(QtWidgets.QWidget):
                 "<b>Untitled scene</b>: the list starts empty." if not self._scene else
                 "<b>%s</b> isn't saved in a shot or asset folder." % os.path.basename(self._scene))
             self.status.show_message(
-                "Add what you need with +, or a whole shot's list with Load list. Build "
+                "Add what you need with +, or a department's list for a shot with Load list. Build "
                 "asks where to save the scene first: the shot or asset you save it in is "
                 "the one built.", ok=True)
             return
@@ -454,63 +502,70 @@ class BuildShotTab(QtWidgets.QWidget):
 
         shot_dir = self._shot_dir()
         manifest = api.read_manifest(shot_dir) if shot_dir else {}
-        # The list always starts with everything that belongs to this shot:
-        # its shared list on the H drive (so it comes back on any machine,
-        # user 2026-10-23), or for a shot without one yet what's in its
-        # assets folder on scratch, plus anything published for the shot
-        # itself, e.g. its camera, ready to build.
-        saved = api.read_build_list(self._h_target_dir())
-        self._saved_usd = api.read_build_list_usd(self._h_target_dir()) \
-            if saved is not None else set()
-        wanted = set(saved) if saved is not None else set(manifest)
+        # The list (spec §4o): what the open scene already has, the shot's
+        # own camera, and in a shot the list of the department the scene is
+        # saved under: that department's newest publish of the shot.
+        # Nothing from any other department's (Add to list, Load list). New
+        # rows start at the latest versions (user, 2026-10-19); rows in the
+        # scene at the version it has.
         self._rows = []
-        # Building into a blank scene (nothing referenced yet): always start
-        # from the latest published versions, whatever the shot used before
-        # (user, 2026-10-19). In a scene that already has the shot's assets,
-        # each row starts at the version the shot has.
-        blank = not api.scene_references()
         for p in self._published:
             if p.get("kind") == "cache":
-                continue        # never from the shot's list: see _add_shot_caches
-            if self._key(p) in wanted and self._key(p) not in manifest:
-                self._rows.append(self._row(p, p["latest"]))    # e.g. a new scratch drive
-            elif self._key(p) in wanted:
-                # A version from before personal publishes isn't on the H
-                # drive any more: start the choice at the latest instead.
-                current = api.entry_version_id(manifest[self._key(p)])
-                self._rows.append(self._row(p, current if current in p["versions"]
-                                            and not blank else p["latest"]))
-            elif p.get("kind") == "camera":
+                continue        # see _add_shot_caches
+            if p.get("kind") == "camera" or (
+                    shot_dir and api.scene_version(shot_dir, p) is not None):
                 self._rows.append(self._row(p, p["latest"]))
-        self._add_other_shot_rows(wanted, manifest)
+        self._add_other_shot_rows(manifest)
+        missing = []
+        dept = api.DEPT_LABELS.get(self._department, self._department)
+        if self._target_shot:
+            contents = self._dept_list(film, group, name, self._department)
+            if contents:
+                rows, missing = self._list_rows(film, group, name, contents)
+                self._rows += rows
+                list_line = "%s list: <b>%s</b> (%s's newest publish of the shot)" % (
+                    dept, os.path.splitext(contents.get("published") or "")[0], dept)
+            elif self._department:
+                list_line = ("%s list: empty. %s hasn't published %s yet: pick another "
+                             "department in Add to list for its list or items." % (
+                                 dept, dept, name))
+            else:
+                list_line = ("No department list: this scene isn't saved in a department's "
+                             "folder (scenes\\&lt;department&gt;\\&lt;login&gt;\\).")
+            self.target_lbl.setText(self.target_lbl.text() + "<br>" + list_line)
         self._add_shot_caches()
         self._render_table()
-        self.status.show_message(
-            "" if self._published else "Nothing has been published for %s yet." % film,
-            ok=bool(self._published))
+        if not self._published:
+            self.status.show_message("Nothing has been published for %s yet." % film, ok=False)
+        elif missing:
+            self.status.show_message("On the %s list but not on the H drive any more: %s"
+                                     % (dept, ", ".join(missing)), ok=False)
+        else:
+            self.status.show_message("")
 
     def _add_shot_caches(self):
-        """The shot's own Alembic caches join the list unticked (every
-        department builds them), or ticked when the open scene's is out of
-        date. They're per scene, never on the shot's saved list, so a cache
-        built once doesn't come back ticked in every new scene of the shot.
-        A USD or FBX cache is listed once it's in the scene, or added with
-        Type and Item (user, 2026-11-25)."""
+        """The shot's own caches in the open scene join the list (ticked when
+        out of date). In an Animation scene its Alembic caches also join
+        unticked, to compare: they're Animation's own publishes. Any other
+        department takes them from Animation's list (Load list) or with
+        Type and Item (spec §4o: only what that department published)."""
         have = set(self._key(r) for r in self._rows) | self._removed
         for p in self._published:
             if p.get("kind") != "cache" or self._key(p) in have:
                 continue
             row = self._row(p, p["latest"])
             if row.get("in_scene") is None:
-                if api.cache_format(p) != "abc":
+                if (api.cache_format(p) != "abc"
+                        or self._department != api.CACHE_DEPARTMENT):
                     continue
                 row["checked"] = False
             self._rows.append(row)
 
-    def _row(self, p, chosen):
+    def _row(self, p, chosen, usd=False):
         """A list row. 'in_scene' is what the open scene already has (see
         api.scene_version); such a row starts at that version and is only
-        built if the student picks another one ('start' remembers it)."""
+        built if the student picks another one ('start' remembers it).
+        usd: the department's list loads it as a USD stage (spec §4o)."""
         shot_dir = self._shot_dir()
         in_scene = api.scene_version(shot_dir, p) if shot_dir else None
         if in_scene in p["versions"]:
@@ -522,7 +577,7 @@ class BuildShotTab(QtWidgets.QWidget):
             usd = bool(api.stage_of(p))
         else:
             entry = api.read_manifest(shot_dir).get(self._key(p)) if shot_dir else None
-            usd = self._key(p) in self._saved_usd or bool(entry and entry.get("usd"))
+            usd = usd or bool(entry and entry.get("usd"))
         usd = usd and api.has_usd(p, chosen)
         row.update(usd_chosen=usd, usd_start=usd if in_scene is not None else False)
         # Keys: an asset already in the scene starts at the keys Build put
@@ -909,72 +964,45 @@ class BuildShotTab(QtWidgets.QWidget):
                 self._rows[r]["code"], self._rows[r]["code"])))
             del self._rows[r]
         self._render_table()
-        failed = self._save_shot_list()
         self.status.show_message("Taken off the list: %s\n(Anything already in your "
-                                 "scene stays there.)%s" % (", ".join(gone), failed),
-                                 ok=not failed)
-
-    def _save_shot_list(self):
-        """Save the list as the shot's (or asset's) shared list on the H
-        drive, read-only (spec §4n). Returns '' or a line saying why it
-        couldn't be saved (never stops a build). An untitled scene has no
-        shot: nothing is saved."""
-        folder = self._h_target_dir()
-        if not folder:
-            return ""
-        # Caches are per scene, never the shot's (see _add_shot_caches).
-        keys = [self._key(r) for r in self._rows if r.get("kind") != "cache"]
-        usd = [self._key(r) for r in self._rows if r.get("usd_chosen")]
-        try:
-            api.write_build_list(folder, keys, usd)
-        except Exception as e:
-            return "\nThis %s's list couldn't be saved to the H drive: %s" % (
-                "shot" if self._target_shot else "asset", e)
-        return ""
+                                 "scene stays there.)" % ", ".join(gone))
 
     def _load_list(self):
-        """Load list (user, 2026-11-27): everything on the picked shot's (or
-        asset's) saved list joins this one, ticked, the way + adds a row.
-        Rows already here stay as they are."""
-        film, kind = self.picker.film(), self.picker.kind()
-        group, name = self.picker.group(), self.picker.name()
-        if not (film and group and name):
-            self.status.show_message("Pick a shot (or asset) in Add to list first, then "
-                                     "Load list adds its saved list.", ok=False)
+        """Load list: the department and shot picked in Add to list give
+        that department's list (its newest publish of the shot, spec §4o),
+        which joins this one the way + adds a row, taken the way the open
+        scene's department takes it (see _list_rows). Rows already here
+        stay as they are."""
+        film, kind, code = self.picker.film(), self.picker.kind(), self.picker.department()
+        seq, shot = self.picker.group(), self.picker.name()
+        label = api.DEPT_LABELS.get(code, code)
+        if kind == picker.SHOT and film and code and not shot:
+            self.status.show_message("%s hasn't published a shot in %s yet, so it has no "
+                                     "lists." % (label, film), ok=False)
+            return
+        if kind != picker.SHOT or not (film and code and seq and shot):
+            self.status.show_message("Pick Shot, a department and a shot in Add to list "
+                                     "first: Load list adds that department's list for "
+                                     "the shot.", ok=False)
             return
         if not self._same_film(film):
             return
-        h_root = self._get_roots()[0]
-        folder = (api.shot_folder(h_root, film, group, name) if kind == picker.SHOT
-                  else api.asset_folder(h_root, film, group, name))
-        keys = api.read_build_list(folder)
-        if not keys:
-            self.status.show_message("%s has no saved list yet." % name, ok=False)
+        contents = self._dept_list(film, seq, shot, code)
+        if not contents:
+            self.status.show_message("%s hasn't published %s, so it has no list for it."
+                                     % (label, shot), ok=False)
             return
-        usd = api.read_build_list_usd(folder)
-        have = set(self._key(r) for r in self._rows)
-        by_key = dict((self._key(p), p) for p in self._published_in(film)
-                      if p.get("kind") not in SHOT_ITEMS)
-        added, missing = [], []
-        for key in keys:
-            if key in have:
-                continue
-            p = by_key.get(key) or self._shot_entry(film, key)
-            if not p:
-                missing.append(key.split("/")[1])
-                continue
-            self._removed.discard(key)
-            row = self._row(p, p["latest"])
-            if key in usd and api.has_usd(row, row["chosen"]) and not row.get("in_scene"):
-                row["usd_chosen"] = True
-            row["checked"] = row["checked"] or row.get("in_scene") is None
-            self._rows.append(row)
-            added.append(row["asset"])
+        rows, missing = self._list_rows(film, seq, shot, contents)
+        for row in rows:
+            self._removed.discard(self._key(row))
+        self._rows += rows
         if self.filter_combo.currentIndex() != 0:
             self.filter_combo.setCurrentIndex(0)
         self._render_table()
-        text = ("Added from %s's list: %s." % (name, ", ".join(added)) if added
-                else "Everything on %s's list is already here." % name)
+        published = os.path.splitext(contents.get("published") or "")[0]
+        text = ("Added from %s's %s list (%s): %s." % (
+            shot, label, published, ", ".join(r["asset"] for r in rows)) if rows
+            else "Everything on %s's %s list is already here." % (shot, label))
         if missing:
             text += "\nNot on the H drive any more: %s" % ", ".join(missing)
         self.status.show_message(text, ok=not missing)
@@ -997,9 +1025,9 @@ class BuildShotTab(QtWidgets.QWidget):
         """An untitled scene (or one saved outside the pipe's folders) is
         saved before building (user, 2026-11-27): the student picks where,
         and that shot or asset is the one built. The list keeps what was
-        added, and the shot's saved list joins it. Returns True if the scene
-        is now in a shot or asset and the build can go on at once (nothing
-        new joined the list)."""
+        added, and the department's list for the shot (spec §4o) joins it.
+        Returns True if the scene is now in a shot or asset and the build
+        can go on at once (nothing new joined the list)."""
         path = self._ask_save_path()
         if not path:
             self.status.show_message("Nothing built: the scene wasn't saved.", ok=False)
@@ -1025,8 +1053,10 @@ class BuildShotTab(QtWidgets.QWidget):
                   if self._key(r) not in before and r["checked"]]
         if joined:
             self.status.show_message(
-                "Saved as %s. %s's list joined yours (%s): check the ticks, then Build "
-                "again." % (os.path.basename(path), place["name"], ", ".join(joined)))
+                "Saved as %s. %s's %s list joined yours (%s): check the ticks, then "
+                "Build again." % (os.path.basename(path), place["name"],
+                                  api.DEPT_LABELS.get(self._department, self._department),
+                                  ", ".join(joined)))
             return False
         return True
 
@@ -1043,12 +1073,7 @@ class BuildShotTab(QtWidgets.QWidget):
             self.status.show_message("Set the scratch drive first.", ok=False)
             return
         if not any(p["checked"] for p in self._rows):
-            # Nothing to build (e.g. an asset re-added that's already in the
-            # scene), but the list is still the shot's list from now on.
-            failed = self._save_shot_list()
-            self.status.show_message("Nothing ticked to build. This %s's list is saved."
-                                     % ("shot" if self._target_shot else "asset")
-                                     if not failed else failed.strip(), ok=not failed)
+            self.status.show_message("Nothing ticked to build.", ok=False)
             return
 
         # Switching an asset between a Maya reference and a USD stage removes
@@ -1112,9 +1137,6 @@ class BuildShotTab(QtWidgets.QWidget):
         finally:
             QtWidgets.QApplication.restoreOverrideCursor()
         self._render_table()
-        failed = self._save_shot_list()
-        if failed:
-            warnings.append(failed.strip())
         text = "\n".join(lines)
         if warnings:
             text += "\n\n" + "\n".join(warnings)

@@ -237,8 +237,7 @@ check("caches aren't offered by the picker",
 tab.refresh()
 check("no doubles on a refresh", len([r for r in tab._rows if r.get("kind") == "cache"]) == 1)
 
-# A fresh scene in the shot: the cache joins unticked and stays off the
-# shot's saved list until it's built.
+# A fresh Animation scene in the shot: Animation's own cache joins unticked.
 cmds.file(new=True, force=True)
 fresh = os.path.join(shot_s, "scenes", "anim", LOGIN, "fresh.ma")
 cmds.file(rename=fresh); cmds.file(save=True, type="mayaAscii")
@@ -246,17 +245,16 @@ tab.refresh()
 rows = [r for r in tab._rows if r.get("kind") == "cache"]
 check("fresh scene: cache in the list, unticked", len(rows) == 1 and not rows[0]["checked"]
       and rows[0]["in_scene"] is None)
-tab._save_shot_list()
-check("an unbuilt cache isn't saved to the shot's list",
-      not any(k.endswith("/cache") for k in api.read_shot_list(H, FILM, SEQ, SHOT) or []))
+check("Build writes no list to H (spec 4o)",
+      not os.path.exists(os.path.join(api.shot_folder(H, FILM, SEQ, SHOT), "data")))
 cmds.file(new=True, force=True)
 light_scene = os.path.join(shot_s, "scenes", "lighting", LOGIN, "light.ma")
 os.makedirs(os.path.dirname(light_scene))
 cmds.file(rename=light_scene); cmds.file(save=True, type="mayaAscii")
 tab.refresh()
 rows = [r for r in tab._rows if r.get("kind") == "cache"]
-check("a Lighting scene's list has the shot's cache too, unticked",
-      len(rows) == 1 and not rows[0]["checked"])
+check("a Lighting scene: Animation's cache isn't on Lighting's list (spec 4o)",
+      rows == [])
 
 # --- Lighting imports caches (user, 2026-11-26), from scratch, selectable
 api.reference_cache(api.pipeEnv.to_var_path(api.entry_path(

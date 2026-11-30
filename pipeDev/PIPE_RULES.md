@@ -42,14 +42,21 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
    list** (with its Shot-side Type and Item, then **Load list**, - and
    +) is now the only row of dropdowns, and that layout is the locked
    one. Built 2026-11-27.
+   *Changed by the project lead, 2026-11-30* (spec §4o): **one list per
+   department**, and a department's list is what its newest publish of
+   the shot holds (`_contents.json`). The open scene gets the list of the
+   department whose folder it's saved in, and only that: "If nothing is
+   published by lighting there is nothing to build from lighting." **Load
+   list** adds the picked department's list for the picked shot. Build
+   writes no list to H; the shared list is gone. The dropdowns themselves
+   are unchanged.
 
 ## Design rules (the pipe's backbone)
 
 3. **H holds only publishes** and is the source of truth. Nothing saves to
-   H except Publish. *One exception* (project lead, 2026-11-27): Build's
-   shared list per shot or asset (`data\build\build_list.json`), kept on
-   H as a backup of key data that students can't delete or overwrite.
-   Only Build writes it, and it's locked read-only after every save.
+   H except Publish. (Build's shared list on H, the 2026-11-27
+   exception, went with spec §4o on 2026-11-30: a department's list is
+   now its publish's contents, so H holds publishes only again.)
 4. **Build is the only way in, Publish is the only way out.**
 5. **The ShotGrid entity defines the thing; the folder decides where it
    goes.** Working file names are free; Publish names the output.
