@@ -37,7 +37,10 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       `sequences\<SEQ>\<SHOT>\` for every software, not only
       substancePainter. Only Maya makes Maya projects.
 - [ ] **SharePoint H phase** (2026-11-30): clean skeleton made at
-      `Desktop\H_clean\NWF_SHF` (92 empty folders + pipeline.json with
+      `Desktop\H_clean\NWF_SHF` (no assets; NWF's 75 shots in EAP_010,
+      SEQ010, SEQ020: clean Maya shot projects in maya\, empty shot
+      folders in every other software; 3,503 folders, 75 workspace.mel
+      + pipeline.json with
       shotgrid_project_id null until the film is on dsc). Assets go over
       one publish at a time. Publish can't publish to an asset with no H
       folder yet (`list_h_assets`): decide pre-made folder per asset vs
