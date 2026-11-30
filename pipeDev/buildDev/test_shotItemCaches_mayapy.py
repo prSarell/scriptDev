@@ -165,8 +165,14 @@ _h = os.path.join(base, "texH", "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ01
                   "usd", "anim", "scout")
 os.makedirs(os.path.join(_h, "SEQ010_010_ball_anim_v002_textures"))
 _src = os.path.join(_h, "SEQ010_010_ball_anim_v002.usd")
-open(_src, "w").write("#usda 1.0\n")
+_rock = "../../../../../../../assets/prop/rock/sourceimages/scout/rock_model_v001/rock.png"
+open(_src, "w").write('#usda 1.0\ndef Shader "own"\n{\n    asset inputs:file = '
+                      '@./SEQ010_010_ball_anim_v002_textures/paint.png@\n}\n'
+                      'def Shader "rock"\n{\n    asset inputs:file = @%s@\n}\n' % _rock)
 open(os.path.join(_h, "SEQ010_010_ball_anim_v002_textures", "paint.png"), "wb").write(b"png")
+_rock_h = os.path.normpath(os.path.join(_h, _rock))
+os.makedirs(os.path.dirname(_rock_h))
+open(_rock_h, "wb").write(b"png")
 _maya = os.path.join(base, "texS", "NWF_SHF", "maya")
 _dest, _ = api.copy_published(_src, _maya)
 _tex = os.path.splitext(_dest)[0] + "_textures"
@@ -174,6 +180,12 @@ check("pulling a USD cache brings its <cache>_textures folder",
       os.path.isfile(os.path.join(_tex, "paint.png")))
 check("... and clearing that version takes the folder too",
       os.path.join(_tex, "paint.png") in api.version_files(_dest))
+_rock_s = os.path.normpath(os.path.join(os.path.dirname(_dest), _rock))
+check("pulling a USD cache brings the published textures it points at, to their own place "
+      "in the publish folder", os.path.isfile(_rock_s)
+      and _rock_s.startswith(os.path.join(_maya, "publish", "assets")))
+check("... which clearing the cache leaves (they're the asset's)",
+      _rock_s not in api.version_files(_dest))
 
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 for root, dirs, fs in os.walk(base):

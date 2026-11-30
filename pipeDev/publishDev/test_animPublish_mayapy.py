@@ -151,6 +151,20 @@ _file = cmds.shadingNode("file", asTexture=True, name="ballPaint_file")
 cmds.setAttr(_file + ".fileTextureName", ball_png.replace("\\", "/"), type="string")
 cmds.connectAttr(_file + ".outColor", _mat + ".color")
 cmds.sets("ball", edit=True, forceElement=_sg)
+# The rock wears a published asset's texture, through Build's scratch copy
+# (on pipe: the cache points at the published one, nothing copied again).
+_rel = ["NWF_SHF", "maya", "assets", "prop", "rock", "sourceimages", "scout", "rock_model_v001"]
+for _root in (os.path.join(H, *_rel), os.path.join(SC, *(_rel[:2] + ["publish"] + _rel[2:]))):
+    os.makedirs(_root)
+    open(os.path.join(_root, "rock.png"), "wb").write(b"png")
+_rmat = cmds.shadingNode("lambert", asShader=True, name="rockPaint_MTL")
+_rsg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="rockPaint_SG")
+cmds.connectAttr(_rmat + ".outColor", _rsg + ".surfaceShader")
+_rfile = cmds.shadingNode("file", asTexture=True, name="rockPaint_file")
+cmds.setAttr(_rfile + ".fileTextureName", os.path.join(_root, "rock.png").replace("\\", "/"),
+             type="string")
+cmds.connectAttr(_rfile + ".outColor", _rmat + ".color")
+cmds.sets("rock", edit=True, forceElement=_rsg)
 cmds.file(save=True, force=True)
 plan = anim.publish_anim(scene, H, SC, objs, caches=["usd", "abc"])
 check("caches ticked: the publish is final", plan["stage"] == "final" and plan["version"] == 3
@@ -179,6 +193,14 @@ check("USD cache: its texture copied beside it and pointed at relatively",
       _paths == ["./EAP_010_010_ball_anim_v003_textures/ball_paint.png"]
       and os.path.isfile(os.path.join(usd_caches, "EAP_010_010_ball_anim_v003_textures",
                                       "ball_paint.png")))
+_rock = Usd.Stage.Open(os.path.join(usd_caches, "EAP_010_010_rock_anim_v003.usd"))
+_rpaths = [a.Get().path for p in _rock.Traverse() for a in p.GetAttributes()
+           if a.GetTypeName() == Sdf.ValueTypeNames.Asset and a.Get() and a.Get().path]
+check("USD cache: an already-published texture is pointed at where it's published, "
+      "not copied again", _rpaths == ["../../../../../../../assets/prop/rock/sourceimages/"
+                                      "scout/rock_model_v001/rock.png"]
+      and "EAP_010_010_rock_anim_v003_textures" not in listing(usd_caches)
+      and os.path.isfile(os.path.normpath(os.path.join(usd_caches, _rpaths[0]))))
 _mat = [UsdShade.Material(p) for p in _ball.Traverse() if p.IsA(UsdShade.Material)
         and "ballPaint" in p.GetName()]
 _src = _mat and _mat[0].GetSurfaceOutput().GetConnectedSources()[0]

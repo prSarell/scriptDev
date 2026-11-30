@@ -29,6 +29,7 @@ No UI, so it can be tested under mayapy.
 """
 
 import os
+import posixpath
 import re
 import json
 import shutil
@@ -249,15 +250,37 @@ def finish_usd(path, textures):
 CACHE_TEXTURES = "_textures"        # <cache stem>_textures\ beside a USD cache
 
 
+def published_texture(src, cache_path):
+    """The path a cache at cache_path (H drive, or this publish's staging
+    copy of it) uses for a texture that's already on pipe, or None. On pipe
+    (project lead, 2026-12-01: Publish brings off-pipe textures on pipe,
+    once): Build's scratch copy of a published file,
+    <scratch>\\<film>\\maya\\publish\\<x>, or the file on H itself, when
+    <H>\\<film>\\maya\\<x> is on H. The answer is relative to the cache, so
+    it reads the same on H and in anyone's scratch publish folder."""
+    try:
+        _, rel = api.find_film_folder(src)
+        h_root, cache_rel = api.find_film_folder(api.on_h(cache_path))
+    except api.PublishError:
+        return None
+    if len(rel) < 3 or rel[0].lower() != cache_rel[0].lower() or rel[1].lower() != "maya":
+        return None
+    inside = rel[3:] if rel[2].lower() == "publish" else rel[2:]
+    if not inside or not os.path.isfile(os.path.join(h_root, cache_rel[0], "maya", *inside)):
+        return None
+    return posixpath.relpath("/".join(inside), "/".join(cache_rel[2:-1]))
+
+
 def finish_cache_usd(path):
     """A USD cache's textures (2026-11-30: "no textures on any usd
     caches"): mayaUSDExport writes each texture as the absolute path it had
-    in the animator's scene (their scratch drive's publish copy), which no
-    other machine has. Copy each into <cache stem>_textures\\ beside the
-    cache and point at it relatively, so the cache carries its textures
-    wherever it goes (Build pulls the folder with it). Two different files
-    with the same name get numbered. Then the unlit fix (unlit_materials).
-    Returns the texture files copied."""
+    in the animator's scene, which no other machine has. A texture already
+    on pipe (a published asset's, through Build's scratch copy) is pointed
+    at where it's published, relatively; Build pulls it with the cache. An
+    off-pipe one is brought on pipe: copied into <cache stem>_textures\\
+    beside the cache and pointed at there. Two different files with the
+    same name get numbered. Then the unlit fix (unlit_materials). Returns
+    the texture files copied."""
     from pxr import Usd, Sdf
     stage = Usd.Stage.Open(path.replace("\\", "/"))
     stem = os.path.splitext(os.path.basename(path))[0]
@@ -273,6 +296,10 @@ def finish_cache_usd(path):
             src = value.resolvedPath or os.path.expandvars(value.path)
             # A texture pattern (UDIM <UDIM>, frame numbers) stays as written.
             if not src or not os.path.isfile(src):
+                continue
+            published = published_texture(src, path)
+            if published:
+                attr.Set(Sdf.AssetPath(published))
                 continue
             key = os.path.normcase(os.path.normpath(src))
             if key not in copied:

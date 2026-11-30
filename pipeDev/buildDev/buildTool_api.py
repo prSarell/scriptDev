@@ -804,6 +804,12 @@ def copy_published(source, maya_dir):
             src = os.path.join(dirpath, name)
             _copy_if_changed(src, os.path.join(os.path.splitext(dest)[0] + CACHE_TEXTURES,
                                                os.path.relpath(src, own)))
+    # ...and the published textures it points at (an asset's, relatively),
+    # each to its own place in the publish folder.
+    if source.lower().endswith(USD_EXTENSIONS):
+        for path in usd_files(source)[0][1:]:
+            _copy_if_changed(path, os.path.join(publish_dir(maya_dir),
+                                                *_maya_rel(path).split("/")))
     return dest, _copy_if_changed(source, dest)
 
 

@@ -46,15 +46,18 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
          Arnold/MaterialX materials (Arnold renders were fine, as you saw)
          and absolute `D:/...` texture paths only Bean has. Now
          `export_usd_cache` also writes UsdPreviewSurface, and
-         `publishTool_outputs.finish_cache_usd` copies the textures into
-         `<cache>_textures\` beside each cache with relative paths (plus
-         the unlit/sky fix). Build pulls and clears that folder with the
+         `publishTool_outputs.finish_cache_usd` fixes the paths (plus the
+         unlit/sky fix). REWORKED 2026-12-01 to your rule (Publish brings
+         off-pipe textures on pipe, once; pipeDev/CLAUDE.md §6): a texture
+         already published (all of v010's: Scout rig v001, hillShed model
+         v002, through Build's scratch copies) is pointed at its published
+         copy relatively, nothing copied again; Build pulls it with the
+         cache and clearing the cache leaves it (it's the asset's). Only an
+         off-pipe texture is copied, into `<cache>_textures\` beside the
          cache. Hand test: publish Animation with USD ticked, Build in
          Lighting, the caches show their textures in the viewport.
-         DECIDED BY CLAUDE (overrule if wrong): a folder per cache, not
-         one shared `textures\` per person, so two assets' same-named
-         textures (e.g. `diffuse.png`) can't overwrite each other; costs
-         a texture copy per cache version on H.
+         Known gap: clearing an old rig version from scratch can take
+         textures a pulled cache points at; the next Build pulls them back.
       2. **Cache menu listed ABC and USD (and old items).** Now only the
          newest: per person, the caches in their newest cache publish, in
          the formats it wrote (`api.latest_caches`). SEQ010_120 goes from
