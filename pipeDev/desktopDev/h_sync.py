@@ -23,15 +23,16 @@ can turn up in any shot.
     <H>/<FILM>/maya/studioLibrary/show/scout/keyframe/face/pose/
     <H>/<FILM>/maya/studioLibrary/sequences/EAP_010/EAP_010_010/scout/mocap/body/motion/
 
-And every asset's and shot's Substance Painter folder (spec §3f, DECIDED
-2026-11-19), mirroring maya/assets and maya/sequences. They stay empty on
-the H drive: they're
-there so the Project Tool's Update Scratch copies them down. Painter work
-lives on scratch only; its textures reach the H drive through the Maya
-model publish.
+And every asset's and shot's folder in every other software folder
+(spec §3f: Substance Painter DECIDED 2026-11-19, every software
+2026-11-30), mirroring maya/assets and maya/sequences, plus each software's
+fixed folders (assets/<type>/, sequences/, and cuts/edl/shotgridMovs for
+the edit software). They stay empty on the H drive: they're there so the
+Project Tool's Update Scratch copies them down. Only Maya gets Maya
+projects.
 
     <H>/<FILM>/substancePainter/assets/environment/hillShed/
-    <H>/<FILM>/substancePainter/sequences/SEQ010/SEQ010_120/
+    <H>/<FILM>/houdini/sequences/SEQ010/SEQ010_120/
 
 Run (dry run first; --apply to build):
     python h_sync.py --h-root "G:/H" --film NWF_SHF
@@ -74,11 +75,33 @@ WORK_FOLDERS = ("model", "rig", "lookDev")
 # And every shot's scenes\layout\, anim\, fx\ and lighting\ (user, 2026-10-28).
 # Same as publishTool_api.SHOT_WORK_FOLDERS.
 SHOT_WORK_FOLDERS = ("layout", "anim", "fx", "lighting")
-# <film>/substancePainter/assets/<type>/<asset>/ and
-# sequences/<SEQ>/<SHOT>/ for every asset and shot with a Maya folder (user,
-# 2026-11-19: "we do need shot folders for substance not just assets"). The
-# per-artist folder inside is left to the desktop tool, later.
+# Every software folder gets the same big picture as maya: <film>/<app>/
+# assets/<type>/<asset>/ and sequences/<SEQ>/<SHOT>/ for every asset and shot
+# with a Maya folder (user, 2026-11-30: "we need the assets sequences folder
+# structure in ever folder not just maya ... the same big picture structure
+# for every piece of software"; spec §3f). Only Maya makes Maya projects; the
+# others' folders stay empty, their contents up to each software. The
+# approved reference is the clean NWF_SHF skeleton made 2026-11-30.
 SUBSTANCE = "substancePainter"
+APPS = ("afterEffects", "blender", "davinciResolve", "dragonframe", "houdini", "photoshop",
+        "premiere", "substancePainter", "toonBoom", "tvPaint", "unreal")
+# Asset type folders every software has, even before an asset of that type.
+ASSET_TYPES = ("character", "environment", "prop", "vehicle")
+# Folders some software has beside assets/ and sequences/ (spec §3f).
+APP_EXTRAS = {"davinciResolve": ("cuts", "edl", "shotgridMovs"),
+              "premiere": ("cuts", "edl", "shotgridMovs")}
+
+
+def film_skeleton(h_root, film):
+    """The film's fixed folders in every software folder (and maya's
+    assets/<type>/, sequences/): those that don't exist yet."""
+    want = [os.path.join(h_root, film, "maya", "assets", t) for t in ASSET_TYPES]
+    want.append(os.path.join(h_root, film, "maya", "sequences"))
+    for app in APPS:
+        want += [os.path.join(h_root, film, app, "assets", t) for t in ASSET_TYPES]
+        want.append(os.path.join(h_root, film, app, "sequences"))
+        want += [os.path.join(h_root, film, app, x) for x in APP_EXTRAS.get(app, ())]
+    return [f for f in want if not os.path.isdir(f)]
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +142,9 @@ def find_config(explicit=None):
                    os.path.join(home, ".mpPipe", CONFIG_NAMES[0])]
     for maya_dir in (os.path.join(home, "Documents", "maya"),                      # Windows
                      os.path.join(home, "Library", "Preferences", "Autodesk", "maya")):  # macOS
-        for version in ("2026", "2025", "2027"):
+        # Newest Maya first: Maya 2027 only from 2026-11-23, and older
+        # versions' prefs can still point at the old ShotGrid site.
+        for version in ("2027", "2026", "2025"):
             candidates.append(os.path.join(maya_dir, version, "prefs", CONFIG_NAMES[1]))
     for path in candidates:
         if path and os.path.isfile(path):
@@ -191,13 +216,14 @@ def library_folders(maya_dir, shots, characters):
 def plan_sync(h_root, film, shots, assets):
     """{"build": [(kind, label, folder)], "skipped": [(label, why)],
         "not_in_shotgrid": [folder], "library": [folder],
-        "characters": [name], "work": [folder], "substance": [folder]}.
+        "characters": [name], "work": [folder], "apps": [folder],
+        "skeleton": [folder]}.
     Only folders that don't exist yet are ever in "build", "library",
-    "work" or "substance"."""
+    "work", "apps" or "skeleton"."""
     maya_dir = os.path.join(h_root, film, "maya")
     build, skipped, expected = [], [], set()
     work = []           # working folders of every asset/shot that has/gets a folder
-    substance = []      # Substance Painter folders of every asset/shot that has/gets one
+    apps = []           # every other software's folder for each asset/shot that has/gets one
     worked_on = []      # (sequence, shot) of every shot that has/gets a folder
     for shot in sorted(shots, key=lambda s: s["code"]):
         if REFERENCE_SHOT.search(shot["code"]):
@@ -213,9 +239,9 @@ def plan_sync(h_root, film, shots, assets):
             build.append(("shot", shot["code"], folder))
         work += [os.path.join(folder, "scenes", w) for w in SHOT_WORK_FOLDERS
                  if not os.path.isdir(os.path.join(folder, "scenes", w))]
-        painter = os.path.join(h_root, film, SUBSTANCE, "sequences", shot["sequence"], shot["code"])
-        if not os.path.isdir(painter):
-            substance.append(painter)
+        apps += [f for f in (os.path.join(h_root, film, app, "sequences", shot["sequence"],
+                                          shot["code"]) for app in APPS)
+                 if not os.path.isdir(f)]
     for asset in sorted(assets, key=lambda a: a["code"].lower()):
         if not asset["type"]:
             # Can't tell which type folder it belongs in, so nothing is
@@ -240,9 +266,9 @@ def plan_sync(h_root, film, shots, assets):
             build.append(("asset", "%s (%s)" % (asset["code"], asset["type"]), folder))
         work += [os.path.join(folder, "scenes", w) for w in WORK_FOLDERS
                  if not os.path.isdir(os.path.join(folder, "scenes", w))]
-        painter = os.path.join(h_root, film, SUBSTANCE, "assets", type_folder_name(asset["type"]), name)
-        if not os.path.isdir(painter):
-            substance.append(painter)
+        apps += [f for f in (os.path.join(h_root, film, app, "assets",
+                                          type_folder_name(asset["type"]), name) for app in APPS)
+                 if not os.path.isdir(f)]
     # Folders on the H drive that ShotGrid doesn't have (renamed/removed, or
     # made by hand): reported, never touched.
     not_in_shotgrid = []
@@ -264,7 +290,7 @@ def plan_sync(h_root, film, shots, assets):
                if not os.path.isdir(f)]
     return {"build": build, "skipped": skipped, "not_in_shotgrid": not_in_shotgrid,
             "library": library, "characters": characters, "work": work,
-            "substance": substance}
+            "apps": apps, "skeleton": film_skeleton(h_root, film)}
 
 
 # ---------------------------------------------------------------------------
@@ -340,10 +366,20 @@ def apply_sync(h_root, film, plan, log=print):
     if made:
         log("  built  %d working folder(s)" % made)
     made = 0
-    for folder in plan.get("substance") or []:
-        # Only for an asset/shot whose Maya folder exists (built above or before).
-        maya_folder = os.path.join(h_root, film, "maya", os.path.relpath(
-            folder, os.path.join(h_root, film, SUBSTANCE)))
+    for folder in plan.get("skeleton") or []:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            made += 1
+        except OSError as e:
+            log("  skipped %s: %s" % (folder, e))
+    if made:
+        log("  built  %d film structure folder(s)" % made)
+    made = 0
+    for folder in plan.get("apps") or []:
+        # Only for an asset/shot whose Maya folder exists (built above or
+        # before). <film>/<app>/<rest> -> <film>/maya/<rest>.
+        rel = os.path.relpath(folder, os.path.join(h_root, film)).split(os.sep)
+        maya_folder = os.path.join(h_root, film, "maya", *rel[1:])
         if not os.path.isdir(maya_folder):
             continue
         try:
@@ -352,7 +388,7 @@ def apply_sync(h_root, film, plan, log=print):
         except OSError as e:
             log("  skipped %s: %s" % (folder, e))
     if made:
-        log("  built  %d Substance Painter folder(s)" % made)
+        log("  built  %d folder(s) for the other software" % made)
     return built
 
 
@@ -374,9 +410,14 @@ def report(plan, log=print):
     if plan.get("work"):
         log("Working folders to add (%d): assets' scenes\\%s; shots' scenes\\%s"
             % (len(plan["work"]), ", ".join(WORK_FOLDERS), ", ".join(SHOT_WORK_FOLDERS)))
-    if plan.get("substance"):
-        log("Substance Painter folders to add (%d): %s\\assets\\<type>\\<asset>, "
-            "%s\\sequences\\<SEQ>\\<SHOT>" % (len(plan["substance"]), SUBSTANCE, SUBSTANCE))
+    if plan.get("skeleton"):
+        log("Film structure folders to add (%d): assets\\<type>, sequences (and cuts, edl, "
+            "shotgridMovs for the edit software) in every software folder"
+            % len(plan["skeleton"]))
+    if plan.get("apps"):
+        log("Other software's asset and shot folders to add (%d): <app>\\assets\\<type>\\"
+            "<asset>, <app>\\sequences\\<SEQ>\\<SHOT> for %s"
+            % (len(plan["apps"]), ", ".join(APPS)))
 
 
 def films_on(h_root):
@@ -409,7 +450,7 @@ def main(argv=None):
         report(plan)
         plans.append((film, plan))
     total = sum(len(p["build"]) + len(p.get("library") or []) + len(p.get("work") or [])
-                for _, p in plans)
+                + len(p.get("apps") or []) + len(p.get("skeleton") or []) for _, p in plans)
     print("")
     if not total:
         print("Nothing new: the H drive already has a folder for everything in ShotGrid.")
