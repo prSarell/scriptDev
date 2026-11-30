@@ -65,6 +65,19 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       folder yet (`list_h_assets`): decide pre-made folder per asset vs
       Publish creating it from ShotGrid. Check empty folders survive the
       browser upload.
+- [ ] **Publish builds on scratch, H only receives finished files**
+      (DECIDED 2026-11-30, user: "we don't want any work done on H drive.
+      All work gets done on the scratch"). Today Publish exports straight
+      to H (`publishTool_api.py:1661-1674`, caches/USD/FBX/keys/looks/
+      contents in `publishTool_anim.py`, `publishTool_env.py`), edits the
+      .ma on H (`drop_unknown_requires`), and deletes from H on failure.
+      No recorded reason; it was just built that way. Change: build the
+      whole publish in a temp folder in scratch's pipe-only
+      `maya\publish\` area (never `scenes\<login>`), check it, then copy
+      the finished files to H (add only) and lock them. Failure = delete
+      the temp folder; H untouched. Also fixes the failed-publish item and
+      fits SharePoint's add-only permissions. Next T7 task after the
+      Build lists hand test.
 - [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
 - [ ] Step 3: every file type for every department; nothing blocks making
       a reference live in a shot scene (spec §4o).
