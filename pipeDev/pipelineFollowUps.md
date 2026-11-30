@@ -40,6 +40,19 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       listed). Also fixed: find_config read Maya 2025's (old-site)
       ShotGrid settings first. New assets come from h_sync (DECIDED
       2026-10-19: staff tool builds folders from ShotGrid), not Publish.
+- [ ] **Sky and Scout's boots missing textures** (found 2026-11-30):
+      - Sky: FIXED in code. hillShed's .ma publish carries the sky
+        texture fine; its USD export didn't (Maya's surfaceShader has no
+        USD translation, so the material wired the texture straight to
+        surface: grey). `publishTool_outputs.unlit_materials` now puts an
+        unlit UsdPreviewSurface in between. Hand test: **republish
+        hillShed with USD ticked**, Build SEQ010_120, the sky shows its
+        texture.
+      - Boots: nothing to fix in code. Scout's newest rig (v001,
+        2026-10-30) predates the 2026-11-25 look fix (two `lambert3SG`s
+        overwrote each other: 7 shading groups saved, 14 now, boots
+        included). Build uses the newest look, so **republish Scout's
+        rig**, then Build the caches again in Lighting. No recache.
 - [ ] **Run h_sync --apply on the T7** (dry run 2026-11-30, needs the
       project lead's OK): 5 new assets (cabbageMothA-D, canA), 15 working
       folders, 50 structure + 1,075 other-software folders, 2,432 Studio

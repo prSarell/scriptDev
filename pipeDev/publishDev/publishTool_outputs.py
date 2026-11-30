@@ -242,7 +242,46 @@ def finish_usd(path, textures):
             if not os.path.isfile(target):
                 shutil.copy2(src, target)
             attr.Set(Sdf.AssetPath("./textures/" + name))
+    unlit_materials(stage)
     stage.GetRootLayer().Save()
+
+
+def unlit_materials(stage):
+    """Maya's surfaceShader (flat, unlit: the environment's sky, backdrops)
+    has no USD translation: mayaUSDExport wires the material's surface
+    straight to the texture behind it, which no renderer can draw, so the
+    sky came into shots grey (2026-11-30). Put a UsdPreviewSurface in
+    between that shows the texture unlit: black, no reflection, the texture
+    as its emission. Returns the materials fixed."""
+    from pxr import UsdShade, Sdf
+    fixed = []
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdShade.Material):
+            continue
+        material = UsdShade.Material(prim)
+        surface = material.GetSurfaceOutput()
+        sources = surface.GetConnectedSources()[0] if surface else []
+        if not sources:
+            continue
+        source = UsdShade.Shader(sources[0].source.GetPrim())
+        if source.GetIdAttr().Get() != "UsdUVTexture":
+            continue
+        unlit = UsdShade.Shader.Define(stage, prim.GetPath().AppendChild("unlit"))
+        unlit.CreateIdAttr("UsdPreviewSurface")
+        unlit.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set((0.0, 0.0, 0.0))
+        unlit.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(1.0)
+        unlit.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+        unlit.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set((0.0, 0.0, 0.0))
+        unlit.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
+        rgb = source.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        unlit.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(rgb)
+        surface.ClearSources()
+        surface.ConnectToSource(unlit.CreateOutput("surface", Sdf.ValueTypeNames.Token))
+        stale = source.GetOutput("surface")
+        if stale:
+            source.GetPrim().RemoveProperty(stale.GetAttr().GetName())
+        fixed.append(prim.GetPath().pathString)
+    return fixed
 
 
 def _fbx(roots, path, textures):

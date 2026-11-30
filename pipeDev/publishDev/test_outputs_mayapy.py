@@ -79,6 +79,42 @@ check("all read-only, like the publish",
 check("working scene's texture path put back",
       cmds.getAttr("moss_file.fileTextureName") == png.replace("\\", "/"))
 
+# --- an unlit surfaceShader (the environment's sky, 2026-11-30: grey in USD) -
+scene = rock_scene()
+sky = cmds.parent(cmds.polyPlane(name="sky_geo")[0], "rock_grp")[0]
+ss = cmds.shadingNode("surfaceShader", asShader=True, name="sky_SS")
+ssg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="sky_SG")
+cmds.connectAttr(ss + ".outColor", ssg + ".surfaceShader")
+cmds.sets(sky, edit=True, forceElement=ssg)
+sf = cmds.shadingNode("file", asTexture=True, name="sky_file")
+cmds.setAttr(sf + ".fileTextureName", png.replace("\\", "/"), type="string")
+cmds.connectAttr(sf + ".outColor", ss + ".outColor")
+cmds.file(save=True, type="mayaAscii")
+plan = plan_for(5, ["usd"])
+api.export_model_to_h_drive(["rock_grp"], plan, scene, tex.collect(["rock_grp"]))
+from pxr import Usd, UsdShade
+stage = Usd.Stage.Open(os.path.join(out.folder_of(plan["dest"]), "rock_scout_model_v005.usd"))
+
+
+def surface_of(name):
+    mat = [UsdShade.Material(p) for p in stage.Traverse()
+           if p.IsA(UsdShade.Material) and p.GetName() == name][0]
+    src = mat.GetSurfaceOutput().GetConnectedSources()[0][0].source
+    return UsdShade.Shader(src.GetPrim())
+
+
+sky_surface = surface_of("sky_SG")
+emit = sky_surface.GetInput("emissiveColor").GetConnectedSources()[0]
+check("USD: the unlit sky's surface is a UsdPreviewSurface, not the bare texture",
+      sky_surface.GetIdAttr().Get() == "UsdPreviewSurface")
+check("USD: ... its texture drives the emission, black diffuse (unlit)",
+      emit and UsdShade.Shader(emit[0].source.GetPrim()).GetIdAttr().Get() == "UsdUVTexture"
+      and emit[0].sourceName == "rgb"
+      and tuple(sky_surface.GetInput("diffuseColor").Get()) == (0.0, 0.0, 0.0))
+check("USD: a lit material is left as the exporter made it",
+      surface_of("rockMatSG").GetIdAttr().Get() == "UsdPreviewSurface"
+      and not surface_of("rockMatSG").GetInput("emissiveColor"))
+
 cmds.file(new=True, force=True)
 cmds.loadPlugin("AbcImport", quiet=True)
 cmds.AbcImport(os.path.join(folder, stem + ".abc").replace("\\", "/"), mode="import")
