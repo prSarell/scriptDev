@@ -190,6 +190,16 @@ This supersedes "empty, structure TBD" in the tree below, and the desktop
 tool (h_sync) must lay it down for every software, not only Substance
 Painter.
 
+**Reference build (approved 2026-11-30, "this is how it needs to be going
+forward for the desktop tool"):** the clean NWF_SHF skeleton made for the
+SharePoint H. Every software folder has `assets\<type>\` (character,
+environment, prop, vehicle) and `sequences\<SEQ>\<SHOT>\` for every
+ShotGrid shot. Under `maya\` each shot is a clean Maya project
+(`workspace.mel` and Maya's default folders, including
+`scenes\anim|edits|fx|layout|lighting`, no login folders); under every
+other software the shot folder is empty. `pipeline.json` is the only other
+file. Studio Library's per-shot folders are added with the assets.
+
 **Maya:** each **shot and asset is its own Maya project**, with its own
 `workspace.mel` and Maya's default project folders. They're created with
 Maya's File > Project Window > New logic (`sp_createAndSetDefaultProject`
