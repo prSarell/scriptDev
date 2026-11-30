@@ -36,7 +36,14 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       §3f): h_sync (desktop tool) lays down `assets\<type>\<asset>\` and
       `sequences\<SEQ>\<SHOT>\` for every software, not only
       substancePainter. Only Maya makes Maya projects.
-- [ ] **SharePoint H phase** (2026-11-30): clean skeleton made at
+- [ ] **H storage plan** (DECIDED 2026-11-30): finish the T7 H pipe end to
+      end first. Then a separate `pipe/sharepoint` branch, published as
+      its own pipe build: the pipe talks to SharePoint through Microsoft
+      Graph (no OneDrive sync, rejected), even if only to prove it can't
+      work. Azure Files is the right answer but not available short term.
+      Ask RMIT IT for the Graph app registration early (long lead).
+      Write-up for IT: Claude Doc "Why SharePoint can't be our H drive".
+- [ ] **SharePoint H phase** (2026-11-30, on hold until the T7 pipe is done): clean skeleton made at
       `Desktop\H_clean\NWF_SHF` (no assets; NWF's 75 shots in EAP_010,
       SEQ010, SEQ020: clean Maya shot projects in maya\, empty shot
       folders in every other software; 3,503 folders, 75 workspace.mel
