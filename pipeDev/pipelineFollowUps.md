@@ -77,7 +77,11 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       the finished files to H (add only) and lock them. Failure = delete
       the temp folder; H untouched. Also fixes the failed-publish item and
       fits SharePoint's add-only permissions. Next T7 task after the
-      Build lists hand test.
+      Build lists hand test. Why (user): working off H is "a massive slow
+      down at RMIT", and students' scratch is small, so it can't hold a
+      whole film. So: empty the temp folder right after the copy to H,
+      check scratch free space before starting, and later offer (never
+      automatic) a cleanup of Build's pulled copies no scene uses.
 - [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
 - [ ] Step 3: every file type for every department; nothing blocks making
       a reference live in a shot scene (spec §4o).
