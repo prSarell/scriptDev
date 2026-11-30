@@ -8,7 +8,19 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
-## PICK UP HERE: 2026-11-30 (Build lists per department)
+## PICK UP HERE: 2026-12-01 (UDIMs)
+
+- [ ] **UDIMs (spec §4p): first pass built, hand test.** Fixed: Arnold
+      `aiImage` with `<udim>` was refused as missing; model `.usd`/`.usdz`
+      and USD caches dropped the tiles and kept scratch paths. Hand test:
+      a model with UDIM textures (Painter export, file node UV Tiling Mode
+      UDIM) published with USD ticked; Build it as USD in a shot and in a
+      Lighting scene; check every tile shows in the viewport and render.
+- [?] **UDIM questions (spec §4p):** UV checks at model publish (refuse /
+      list / leave to LookDev), Substance Painter export preset and naming,
+      FBX/OBJ/Unreal later.
+
+## 2026-11-30 (Build lists per department)
 
 - [x] **Lists per department** (spec §4o): DECIDED 2026-11-30 after the
       user explained the pipe's two concepts (verbatim:

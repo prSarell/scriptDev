@@ -21,6 +21,7 @@ tiles, image sequences and Arnold .tx files beside a texture all travel.
 """
 
 import os
+import re
 import stat
 import shutil
 
@@ -91,6 +92,31 @@ def _resolve(path):
     return os.path.normpath(path)
 
 
+# Tile tokens a texture path can hold (user, 2026-12-01: "account for UDIM
+# workflows"): Arnold's <udim>, <tile> (_u1_v1) and <u>/<v> (aiImage), and
+# Maya's / USD's <UDIM>. Case doesn't matter.
+TILE_TOKENS = {"<udim>": r"\d{4}", "<tile>": r"_u\d+_v\d+", "<u>": r"\d+", "<v>": r"\d+"}
+_TOKEN_SPLIT = re.compile(r"(<udim>|<tile>|<u>|<v>)", re.IGNORECASE)
+
+
+def token_files(path):
+    """The files a tile pattern (body.<udim>.png) stands for, sorted, or
+    None if the path holds no tile token."""
+    folder, name = os.path.split(path)
+    pieces = _TOKEN_SPLIT.split(name)
+    if len(pieces) == 1:
+        return None
+    match = re.compile("^%s$" % "".join(TILE_TOKENS[p.lower()] if i % 2 else re.escape(p)
+                                        for i, p in enumerate(pieces)), re.IGNORECASE)
+    names = os.listdir(folder) if os.path.isdir(folder) else []
+    return sorted(os.path.join(folder, n) for n in names if match.match(n))
+
+
+def exists(path):
+    """A file, or a tile pattern with at least one tile on disk."""
+    return os.path.isfile(path) or bool(token_files(path))
+
+
 def node_files(node):
     """(path as the node stores it, [files on disk]) for one texture node.
     UDIM tiles and image sequences give every matching file; an Arnold .tx
@@ -108,6 +134,9 @@ def node_files(node):
             from maya.app.general import fileTexturePathResolver as ftr
             pattern = ftr.getFilePatternString(path, frames, tiling)
             files = [os.path.normpath(f) for f in ftr.findAllFilesForPattern(pattern, None)]
+    if not files:
+        # A tile token typed into the path (aiImage's <udim>, <tile>).
+        files = token_files(path) or []
     if not files and os.path.isfile(path):
         files = [path]
     for f in list(files):

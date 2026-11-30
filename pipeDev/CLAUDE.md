@@ -79,6 +79,8 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
   copy, so whoever Builds it gets them (project lead, 2026-12-01). Files
   already on pipe (Build's copies of published files) are pointed at where
   they're published, not copied again (confirmed 2026-12-01).
+  A UDIM set is one texture: every tile travels, in every format the pipe
+  writes (project lead, 2026-12-01: "account for UDIM workflows").
 - Departments and Build's dropdowns are locked: fix things where they were
   made, never reshape the dropdowns.
 

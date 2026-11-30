@@ -139,7 +139,7 @@ class _RealTextures(object):
             if len(parts) < 4 or parts[1] != "maya" or parts[2] != "publish":
                 continue
             real = os.path.join(self.h_root, parts[0], "maya", *parts[3:])
-            if not os.path.exists(real):
+            if not tex.exists(real):
                 # Published before this publish (another asset's textures):
                 # on H, not in this publish's staging folder.
                 real = api.on_h(real)
@@ -234,20 +234,40 @@ def finish_usd(path, textures):
             if not value or not value.path:
                 continue
             name = os.path.basename(value.path.replace("\\", "/"))
-            src = textures.get(name) or value.resolvedPath or value.path
-            if not src or not os.path.isfile(src):
+            if textures.get(name) and os.path.isfile(textures[name]):
+                files = [textures[name]]
+            else:
+                src, files = texture_files(value, path)
+                name = os.path.basename(src)
+            if not files:
                 continue
             if not os.path.isdir(folder):
                 os.makedirs(folder)
-            target = os.path.join(folder, name)
-            if not os.path.isfile(target):
-                shutil.copy2(src, target)
+            for f in files:             # every UDIM tile of a pattern
+                target = os.path.join(folder, os.path.basename(f))
+                if not os.path.isfile(target):
+                    shutil.copy2(f, target)
             attr.Set(Sdf.AssetPath("./textures/" + name))
     unlit_materials(stage)
     stage.GetRootLayer().Save()
 
 
 CACHE_TEXTURES = "_textures"        # <cache stem>_textures\ beside a USD cache
+
+
+def texture_files(value, layer_path):
+    """(path, [files on disk]) for one of a USD layer's asset paths. A
+    UDIM pattern (<UDIM>, user 2026-12-01: "account for UDIM workflows")
+    gives every tile; [] = nothing on disk."""
+    raw = os.path.expandvars(value.path)
+    if not os.path.isabs(raw):
+        raw = os.path.join(os.path.dirname(layer_path), raw)
+    raw = os.path.normpath(raw)
+    tiles = tex.token_files(raw)
+    if tiles is not None:
+        return raw, tiles
+    src = value.resolvedPath or raw
+    return src, ([src] if os.path.isfile(src) else [])
 
 
 def published_texture(src, cache_path):
@@ -280,12 +300,13 @@ def finish_cache_usd(path):
     off-pipe one is brought on pipe: copied into <cache stem>_textures\\
     beside the cache and pointed at there. Two different files with the
     same name get numbered. Then the unlit fix (unlit_materials). Returns
-    the texture files copied."""
+    the texture files copied. A UDIM pattern travels whole: every tile."""
     from pxr import Usd, Sdf
     stage = Usd.Stage.Open(path.replace("\\", "/"))
     stem = os.path.splitext(os.path.basename(path))[0]
     folder = os.path.join(os.path.dirname(path), stem + CACHE_TEXTURES)
     copied = {}                 # source (normalised) -> name in the folder
+    written = []
     for prim in stage.Traverse():
         for attr in prim.GetAttributes():
             if attr.GetTypeName() != Sdf.ValueTypeNames.Asset:
@@ -293,29 +314,36 @@ def finish_cache_usd(path):
             value = attr.Get()
             if not value or not value.path:
                 continue
-            src = value.resolvedPath or os.path.expandvars(value.path)
-            # A texture pattern (UDIM <UDIM>, frame numbers) stays as written.
-            if not src or not os.path.isfile(src):
+            src, files = texture_files(value, path)
+            if not files:
                 continue
-            published = published_texture(src, path)
+            published = published_texture(files[0], path)
             if published:
-                attr.Set(Sdf.AssetPath(published))
+                # A pattern: the tile's folder, the pattern's name.
+                attr.Set(Sdf.AssetPath(posixpath.join(posixpath.dirname(published),
+                                                      os.path.basename(src))))
                 continue
             key = os.path.normcase(os.path.normpath(src))
             if key not in copied:
-                name, n = os.path.basename(src), 1
+                # Two different textures with the same name: the second in
+                # its own numbered subfolder (tiles stay together).
+                name, n = os.path.basename(src), 0
                 while name.lower() in (v.lower() for v in copied.values()):
-                    base, ext = os.path.splitext(os.path.basename(src))
-                    name, n = "%s_%d%s" % (base, n, ext), n + 1
-                if not os.path.isdir(folder):
-                    os.makedirs(folder)
-                shutil.copy2(src, os.path.join(folder, name))
-                api._lock(os.path.join(folder, name))
+                    n += 1
+                    name = "%d/%s" % (n, os.path.basename(src))
+                sub = os.path.join(folder, *name.split("/")[:-1])
+                if not os.path.isdir(sub):
+                    os.makedirs(sub)
+                for f in files:
+                    target = os.path.join(sub, os.path.basename(f))
+                    shutil.copy2(f, target)
+                    api._lock(target)
+                    written.append(target)
                 copied[key] = name
             attr.Set(Sdf.AssetPath("./%s%s/%s" % (stem, CACHE_TEXTURES, copied[key])))
     unlit_materials(stage)
     stage.GetRootLayer().Save()
-    return [os.path.join(folder, n) for n in copied.values()]
+    return written
 
 
 def unlit_materials(stage):

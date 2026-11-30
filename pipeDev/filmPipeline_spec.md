@@ -4459,6 +4459,49 @@ stage order "too litterally". Replaces the open points above:
    shot scene (Convert to Model refuses there today; Maya's Import from
    Reference vs Publish's and Build's stamps).
 
+### 4p. UDIMs — first pass BUILT (2026-12-01), questions OPEN
+
+User, 2026-12-01: "can you look into UDIM's for uv's in maya. We need to
+account for UDIM workflows in our model publishing and generally in the
+pipe." A UDIM texture is a set of tiles (`body_BaseColor.1001.png`,
+`.1002.png` ...), one per 0-1 square of UV space (tile 1001 = U 0-1,
+1002 = U 1-2, 1011 = V 1-2). Maya's file node reads them with UV Tiling
+Mode "UDIM (Mari)" (`uvTilingMode` 3); Arnold's `aiImage` with `<udim>`
+(or `<tile>`, Mudbox's `_u1_v1`) in its path; USD with `<UDIM>`.
+Substance Painter exports them when the project uses UV tiles.
+
+Tested 2026-12-01 with a plane across tiles 1001 and 1002:
+
+| Where | Before | Now |
+|---|---|---|
+| `.ma` publish, file node | every tile copied (since 2026-10-20) | same |
+| `.ma` publish, `aiImage` `<udim>` | refused as "missing" | every tile copied, token kept |
+| model `.usd` / `.usdz` | tiles not copied, scratch path left in | tiles in `textures\`, `./textures/x.<UDIM>.png`; `.usdz` holds them |
+| USD cache | scratch path left in | off pipe: tiles in `<cache>_textures\`; published: relative path to them |
+| Build pulling a USD | finds every tile | same |
+
+Code: `publishTool_textures.token_files` / `exists` (tile tokens, any
+case), `publishTool_outputs.texture_files`. Test
+`publishDev/test_udim_mayapy.py`.
+
+OPEN (ask the project lead):
+1. **UV checks at model publish.** The common UDIM mistakes are UVs in
+   negative space (below U or V 0, no tile number), a UV shell crossing a
+   tile border (it renders torn) and UVs on a border. Should Publish
+   refuse these (the pipe refuses rather than warns, but it can't fix UVs
+   for the student), list them, or leave them to LookDev?
+2. **Substance Painter's export.** Which preset and naming the pipe
+   expects (`$textureSet_$channel(.$udim)`) and where Painter's exports go
+   (`substancePainter\assets\<type>\<asset>\<login>\` hand-off folder, rule
+   2026-11-24), then into the model / LookDev file node with UDIM mode on.
+   Ties to the open Painter questions in §3i.
+3. **FBX / OBJ / game engines.** FBX and OBJ hold one texture path, not a
+   tile set; Unreal imports UDIMs as virtual textures separately. Not
+   handled; decide when Unreal comes in (roadmap: after Houdini).
+4. **Not yet tested:** Maya's viewport drawing UDIMs on a USD stage (hand
+   test), the Mudbox `_u1_v1` file-node modes through USD export (USD only
+   knows `<UDIM>`), and Houdini / Gaffer reading the published patterns.
+
 ## 5. Context: what the existing tools assume
 
 The repo currently contains two conflicting Maya project models:
