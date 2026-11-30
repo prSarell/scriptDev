@@ -346,6 +346,73 @@ def finish_cache_usd(path):
     return written
 
 
+PREVIEW_SCOPE = "preview"
+
+
+def add_preview_materials(path, preview_path):
+    """Give each material in the cache at path its own UsdPreviewSurface
+    network, taken from preview_path (the same items exported with
+    UsdPreviewSurface only). With Arnold's export (jobContext Arnold) in
+    the same pass, mayaUSDExport writes both onto the same shader prims and
+    Arnold's wins, so the material's surface (what Maya's viewport and USD
+    tools draw) pointed at an Arnold lambert: no textures on screen
+    (2026-12-01). The preview network goes into <material>/preview/,
+    outputs:surface points at it; Arnold's outputs are untouched. The
+    preview material is found at the same path, or (the two exports can
+    name a material differently: Scout's lambert3SG2 vs lambert3SG1) as
+    the one the same mesh is bound to in the preview export. Returns the
+    materials fixed."""
+    from pxr import Usd, Sdf, UsdShade
+    stage = Usd.Stage.Open(path.replace("\\", "/"))
+    preview_stage = Usd.Stage.Open(preview_path.replace("\\", "/"))
+    preview = preview_stage.GetRootLayer()
+    layer = stage.GetRootLayer()
+
+    def preview_surface(material):
+        sources = material.GetSurfaceOutput().GetConnectedSources()[0]
+        return sources and UsdShade.Shader(sources[0].source.GetPrim()).GetIdAttr().Get() \
+            == "UsdPreviewSurface"
+
+    bound = {}          # material path -> prims bound to it
+    for prim in stage.Traverse():
+        target = UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterialPath()
+        if target:
+            bound.setdefault(target, []).append(prim.GetPath())
+    fixed = []
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdShade.Material) or preview_surface(UsdShade.Material(prim)):
+            continue        # already right (no collision)
+        candidates = [prim.GetPath()] + [
+            UsdShade.MaterialBindingAPI(preview_stage.GetPrimAtPath(p)).GetDirectBinding()
+            .GetMaterialPath() for p in bound.get(prim.GetPath(), [])
+            if preview_stage.GetPrimAtPath(p)]
+        found = next((c for c in candidates if c and preview_stage.GetPrimAtPath(c)
+                      and preview_stage.GetPrimAtPath(c).IsA(UsdShade.Material)
+                      and preview_surface(UsdShade.Material(preview_stage.GetPrimAtPath(c)))),
+                     None)
+        if not found:
+            continue
+        out = preview.GetPrimAtPath(found).attributes.get("outputs:surface")
+        targets = out.connectionPathList.GetAddedOrExplicitItems() if out else []
+        if not targets:
+            continue
+        scope = prim.GetPath().AppendChild(PREVIEW_SCOPE)
+        # Only the shaders: CopySpec moves connections inside the copied
+        # prim along with it.
+        Sdf.CopySpec(preview, found, layer, scope)
+        spec = layer.GetPrimAtPath(scope)
+        spec.typeName = "NodeGraph"
+        for prop in [p for p in spec.properties if p.name.startswith("outputs:")
+                     or isinstance(p, Sdf.RelationshipSpec)]:
+            spec.RemoveProperty(prop)
+        target = scope.AppendPath(targets[0].MakeRelativePath(found))
+        surface = UsdShade.Material(prim).CreateSurfaceOutput()
+        surface.GetAttr().SetConnections([target])
+        fixed.append(prim.GetName())
+    layer.Save()
+    return fixed
+
+
 def unlit_materials(stage):
     """Maya's surfaceShader (flat, unlit: the environment's sky, backdrops)
     has no USD translation: mayaUSDExport wires the material's surface

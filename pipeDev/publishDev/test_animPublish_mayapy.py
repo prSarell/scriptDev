@@ -317,6 +317,34 @@ check("camera + anim: the anim files too", any(n.endswith("_ball_anim_v%03d.ma" 
                                                for n in listing(h_scenes)))
 check("camera + anim: the Version's notes list the camera",
       "Camera v%03d" % cp["version"] in (uploads[0].get("notes") or str(uploads[0])))
+# -- preroll / post-roll (user, 2026-12-01): only the caches get the frames --
+check("roll: preroll back to frame 1 is fine, before it refused",
+      anim.check_roll((1000, 0), 1001) == (1000, 0))
+try:
+    anim.check_roll((1001, 0), 1001)
+    check("roll: preroll before frame 1 refused", False)
+except api.PublishError as e:
+    check("roll: preroll before frame 1 refused", "1000 frames at most" in str(e))
+cmds.playbackOptions(minTime=5, maxTime=10)
+cmds.file(save=True, force=True)
+plan = anim.publish_anim(scene, H, SC, objs, caches=["abc"], roll=(3, 2))
+_info = json.load(open(os.path.join(caches, "EAP_010_010_ball_anim_v%03d.json" % plan["version"])))
+check("roll: the cache covers the preroll and post-roll, its .json says which is the shot",
+      (_info["start"], _info["end"], _info["shot_start"], _info["shot_end"],
+       _info["preroll"], _info["postroll"]) == (2, 12, 5, 10, 3, 2))
+_abc = os.path.join(caches, "EAP_010_010_ball_anim_v%03d.abc" % plan["version"])
+cmds.loadPlugin("AbcImport", quiet=True)
+cmds.file(new=True, force=True)
+cmds.AbcImport(_abc.replace("\\", "/"), mode="import")
+_node = cmds.ls(type="AlembicNode")[0]
+check("roll: the Alembic's frames are 2-12",
+      (round(cmds.getAttr(_node + ".startFrame")), round(cmds.getAttr(_node + ".endFrame"))) == (2, 12))
+check("roll: the ShotGrid note says so", "Caches 2-12: shot 5-10, preroll 3, post-roll 2"
+      in (uploads[-1].get("notes") or str(uploads[-1])))
+cmds.file(scene, open=True, force=True)
+cmds.playbackOptions(minTime=1, maxTime=10)
+cmds.file(save=True, force=True)
+
 real_write = anim.write_anim
 def broken(*a):
     raise RuntimeError("disk full")

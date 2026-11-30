@@ -384,6 +384,29 @@ class PublishToolUI(QtWidgets.QDialog):
             box.clicked.connect(lambda on, key=key: self._cache_all_as(key, on))
             list_btns.addWidget(box)
             self.cache_all[key] = box
+        # Preroll / post-roll for the caches (user, 2026-12-01: "a check box
+        # on the publish tool for pre and post roll with definable number of
+        # frames - the artist needs the freedom to use from 1001 to 1").
+        self.roll_row = QtWidgets.QHBoxLayout()
+        self.roll_chk, self.roll_spin = {}, {}
+        for key, label, default, tip in (
+                ("pre", "Preroll", 30, "Frames the caches start before the shot (the "
+                                       "timeline), e.g. for cloth and hair to settle. "
+                                       "Back to frame 1 at most."),
+                ("post", "Post-roll", 10, "Frames the caches carry on after the shot.")):
+            chk = QtWidgets.QCheckBox(label)
+            chk.setToolTip(tip + "\nOnly the caches: the shot file, keys and movie stay "
+                                 "on the timeline.")
+            spin = QtWidgets.QSpinBox()
+            spin.setRange(1, 100000)
+            spin.setValue(default)
+            spin.setSuffix(" frames")
+            spin.setEnabled(False)
+            chk.toggled.connect(spin.setEnabled)
+            self.roll_row.addWidget(chk)
+            self.roll_row.addWidget(spin)
+            self.roll_chk[key], self.roll_spin[key] = chk, spin
+        self.roll_row.addStretch(1)
 
         # shotSub of each publish: 2 frames by default, more if wanted.
         self.frames_spin = QtWidgets.QSpinBox()
@@ -425,6 +448,7 @@ class PublishToolUI(QtWidgets.QDialog):
         layout.addWidget(self.picker)
         layout.addWidget(self.table, 1)
         layout.addLayout(list_btns)
+        layout.addLayout(self.roll_row)
         layout.addLayout(frames_row)
         layout.addWidget(QtWidgets.QLabel("Notes (sent to ShotGrid with this publish):"))
         layout.addWidget(self.notes_edit)
@@ -671,6 +695,12 @@ class PublishToolUI(QtWidgets.QDialog):
         self.table.resizeColumnsToContents()
         self.table.blockSignals(False)
         cache_rows = [row for row in self._rows if _is_anim_cache_row(row)]
+        # Preroll reaches back to frame 1 at most.
+        first = int(cmds.playbackOptions(query=True, minTime=True))
+        self.roll_spin["pre"].setMaximum(max(first - 1, 1))
+        for key in self.roll_chk:
+            self.roll_chk[key].setEnabled(bool(cache_rows))
+            self.roll_spin[key].setEnabled(bool(cache_rows) and self.roll_chk[key].isChecked())
         for key, box in self.cache_all.items():
             have = sum(key in (row.get("outputs") or ()) for row in cache_rows)
             box.setEnabled(bool(cache_rows))
@@ -701,6 +731,11 @@ class PublishToolUI(QtWidgets.QDialog):
                 (wanted.add if on else wanted.discard)(key)
                 row["outputs"] = [k for k in outputs.FORMAT_KEYS if k in wanted]
         self._render_table()
+
+    def _roll(self):
+        """(preroll, post-roll) frames ticked for the caches."""
+        return tuple(self.roll_spin[k].value() if self.roll_chk[k].isChecked() else 0
+                     for k in ("pre", "post"))
 
     def _missing_caches(self):
         """Ticked Animation rows with no cache format ticked on any of them
@@ -1171,7 +1206,8 @@ class PublishToolUI(QtWidgets.QDialog):
                        # tick caches every item (2026-11-25: the job
                        # dropped them, so no cache was ever written).
                        "outputs": [k for k in outputs.FORMAT_KEYS
-                                   if any(k in (r.get("outputs") or ()) for r in items)]}
+                                   if any(k in (r.get("outputs") or ()) for r in items)],
+                       "roll": self._roll()}
                 # The shot camera for the same stage goes in the same publish:
                 # one movie, one ShotGrid Version (user, 2026-10-28).
                 camera = next((r for r in jobs if r["code"] == cam.CAM_CODE
@@ -1210,7 +1246,8 @@ class PublishToolUI(QtWidgets.QDialog):
                                                  publish_for=row["publish_for"],
                                                  review=review, camera=row.get("camera"),
                                                  caches=row.get("outputs"),
-                                                 camera_outputs=row.get("camera_outputs"))
+                                                 camera_outputs=row.get("camera_outputs"),
+                                                 roll=row.get("roll") or (0, 0))
                         if plan.get("caches"):
                             label += " (Final: %s caches)" % " + ".join(
                                 f.upper() for f in plan.get("caches"))

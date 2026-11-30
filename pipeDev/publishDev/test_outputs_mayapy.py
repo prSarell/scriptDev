@@ -182,5 +182,101 @@ check("a Rigging row has no ticks", w.table.item(1, ui.OUTPUT_COLUMN).text() == 
 w.table.item(0, ui.OUTPUT_COLUMN + 1).setCheckState(QtCore.Qt.Checked)
 check("ticking USD adds it to the row", w._rows[0]["outputs"] == ["abc", "usd", "fbx"])
 
+# --- a USD cache whose preview and Arnold materials collided (2026-12-01) ---
+# GUI Maya with Arnold writes both onto the same shader prims, Arnold's wins:
+# the material's surface pointed at an Arnold lambert (no viewport textures).
+_d = tempfile.mkdtemp(prefix="collide_")
+_cache, _prev = os.path.join(_d, "c.usda"), os.path.join(_d, "p.usda")
+open(_cache, "w").write("""#usda 1.0
+def Mesh "ball" {}
+def Scope "mtl" {
+    def Material "paintSG" {
+        token outputs:arnold:surface.connect = </mtl/paintSG/paint.outputs:out>
+        token outputs:surface.connect = </mtl/paintSG/paint.outputs:surface>
+        def Shader "paint" {
+            uniform token info:id = "arnold:lambert"
+            color3f inputs:Kd_color.connect = </mtl/paintSG/paintFile.outputs:rgb>
+            token outputs:out
+            token outputs:surface
+        }
+        def Shader "paintFile" {
+            uniform token info:id = "arnold:image"
+            float3 outputs:rgb
+        }
+    }
+}
+""")
+open(_prev, "w").write("""#usda 1.0
+def Scope "mtl" {
+    def Material "paintSG" {
+        token outputs:surface.connect = </mtl/paintSG/paint.outputs:surface>
+        def Shader "paint" {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </mtl/paintSG/paintFile.outputs:rgb>
+            token outputs:surface
+        }
+        def Shader "paintFile" {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @paint.png@
+            float3 outputs:rgb
+        }
+    }
+}
+""")
+check("collided materials: the preview network is merged in",
+      out.add_preview_materials(_cache, _prev) == ["paintSG"])
+_st = Usd.Stage.Open(_cache)
+_m = UsdShade.Material(_st.GetPrimAtPath("/mtl/paintSG"))
+_surf = _m.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPrim()
+_tex = UsdShade.Shader(_surf).GetInput("diffuseColor").GetConnectedSources()[0][0].source.GetPrim()
+check("... surface -> its own UsdPreviewSurface, texture wired inside preview/",
+      str(_surf.GetPath()) == "/mtl/paintSG/preview/paint"
+      and UsdShade.Shader(_surf).GetIdAttr().Get() == "UsdPreviewSurface"
+      and str(_tex.GetPath()) == "/mtl/paintSG/preview/paintFile")
+_ai = _m.GetOutput("arnold:surface").GetConnectedSources()[0][0].source.GetPrim()
+check("... and Arnold's material is untouched",
+      str(_ai.GetPath()) == "/mtl/paintSG/paint"
+      and UsdShade.Shader(_ai).GetIdAttr().Get() == "arnold:lambert")
+check("... a second run changes nothing (already a preview surface)",
+      out.add_preview_materials(_cache, _prev) == [])
+# The two exports can name a material differently (Scout's lambert3SG2 in the
+# Arnold pass is lambert3SG1 in the preview pass): matched by the mesh.
+_cache2, _prev2 = os.path.join(_d, "c2.usda"), os.path.join(_d, "p2.usda")
+open(_cache2, "w").write("""#usda 1.0
+def Mesh "boot" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/bootSG2>
+}
+def Scope "mtl" {
+    def Material "bootSG2" {
+        token outputs:arnold:surface.connect = </mtl/bootSG2/boot.outputs:out>
+        def Shader "boot" {
+            uniform token info:id = "arnold:lambert"
+            token outputs:out
+        }
+    }
+}
+""")
+open(_prev2, "w").write("""#usda 1.0
+def Mesh "boot" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/bootSG1>
+}
+def Scope "mtl" {
+    def Material "bootSG1" {
+        token outputs:surface.connect = </mtl/bootSG1/boot.outputs:surface>
+        def Shader "boot" {
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+        }
+    }
+}
+""")
+check("a material named differently in the preview pass: found through its mesh",
+      out.add_preview_materials(_cache2, _prev2) == ["bootSG2"])
+_st2 = Usd.Stage.Open(_cache2)
+_m2 = UsdShade.Material(_st2.GetPrimAtPath("/mtl/bootSG2"))
+check("... its surface -> the preview network under it",
+      str(_m2.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPath())
+      == "/mtl/bootSG2/preview/boot")
+
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 shutil.rmtree(base, ignore_errors=True)

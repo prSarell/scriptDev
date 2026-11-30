@@ -46,6 +46,7 @@ import json
 import glob
 import shutil
 import stat
+import tempfile
 
 import maya.cmds as cmds
 
@@ -658,17 +659,31 @@ def export_usd_cache(item, path, start, end):
         # the constraints that make it follow the stage), nor its namespace.
         options.update(stripNamespaces=True, worldspace=True,
                        exportRoots=cache_roots(item))
+    import publishTool_outputs as outputs
     selection = cmds.ls(selection=True)
+    preview_dir = None
     try:
         cmds.select(cache_roots(item), replace=True)
         cmds.mayaUSDExport(**options)
+        if "jobContext" in options:
+            # Arnold's materials overwrite the preview ones in the same
+            # pass (2026-12-01: "still no textures on screen"): one frame
+            # again with preview materials only, merged in beside Arnold's.
+            preview_dir = tempfile.mkdtemp(prefix="pipePreview_")
+            preview = os.path.join(preview_dir, "preview.usdc").replace("\\", "/")
+            again = dict(options, file=preview, frameRange=(start, start))
+            again.pop("jobContext")
+            cmds.select(cache_roots(item), replace=True)    # the export dropped it
+            cmds.mayaUSDExport(**again)
+            outputs.add_preview_materials(path, preview)
     finally:
         if selection:
             cmds.select(selection, replace=True)
         else:
             cmds.select(clear=True)
+        if preview_dir:
+            shutil.rmtree(preview_dir, ignore_errors=True)
     # Its textures beside it, relative, and unlit shaders that USD can draw.
-    import publishTool_outputs as outputs
     outputs.finish_cache_usd(path)
     api._lock(path)
 
@@ -731,9 +746,34 @@ CACHE_EXPORTERS = {"abc": "export_cache", "usd": "export_usd_cache",
                    "fbx": "export_fbx_cache"}
 
 
+def cache_range(plan, start, end):
+    """The frames an Animation publish caches: the shot's (the timeline)
+    plus its preroll and post-roll (user, 2026-12-01: "a check box on the
+    publish tool for pre and post roll with definable number of frames -
+    the artist needs the freedom to use from 1001 to 1 if required for
+    preroll")."""
+    pre, post = plan.get("roll") or (0, 0)
+    return start - pre, end + post
+
+
+def check_roll(roll, start):
+    """(preroll, post-roll) as whole frames, or PublishError. Preroll can
+    reach back to frame 1, no further."""
+    pre, post = (int(n or 0) for n in (roll or (0, 0)))
+    if pre < 0 or post < 0:
+        raise PublishError("Preroll and post-roll are frame counts: 0 or more.")
+    if start - pre < 1:
+        raise PublishError("A preroll of %d frames starts before frame 1 (the shot starts "
+                           "at %d): %d frames at most." % (pre, start, max(start - 1, 0)))
+    return pre, post
+
+
 def write_cache_info(item, files, plan, start, end, scene_path):
     """The .json beside a cache: which item and asset version it is, and
-    its frames. Build lists caches by it (spec "Shaders on caches")."""
+    its frames. Build lists caches by it (spec "Shaders on caches").
+    start/end: the cache's own frames; shot_start/shot_end the shot's
+    (the timeline), preroll/postroll the frames either side."""
+    pre, post = plan.get("roll") or (0, 0)
     info = {
         "item": item["name"],
         "kind": item["kind"],
@@ -743,6 +783,10 @@ def write_cache_info(item, files, plan, start, end, scene_path):
         "version": plan["version"],
         "start": start,
         "end": end if moves(item) else start,
+        "shot_start": start + pre,
+        "shot_end": end - post,
+        "preroll": pre,
+        "postroll": post,
         "fps": api._scene_fps(),
         "source_scene": os.path.basename(scene_path),
         "roots": [r.split("|")[-1].split(":")[-1] for r in cache_roots(item)],
@@ -942,14 +986,15 @@ def write_anim(items, plan, start, end, scene_path):
                 if item["kind"] == "shot" and plan.get("caches"):
                     shot_look, look_files = export_shot_look(item, files, plan)
                     written += look_files
+                first, last = cache_range(plan, start, end)
                 with _StageAsMaya(item) if plan.get("caches") else _Nothing():
                     for fmt in plan.get("caches") or ():
                         cache, cache_info = files["caches"][fmt]
-                        globals()[CACHE_EXPORTERS[fmt]](item, cache, start, end)
+                        globals()[CACHE_EXPORTERS[fmt]](item, cache, first, last)
                         written.append(cache)
                         write_cache_info(item, {"cache_info": cache_info, "format": fmt,
                                                 "look": shot_look},
-                                         plan, start, end, scene_path)
+                                         plan, first, last, scene_path)
                         written.append(cache_info)
         write_contents(items, plan, scene_path)
         written.append(contents_path(plan))
@@ -984,7 +1029,7 @@ def copy_movie_for_edit(plan):
 # ---------------------------------------------------------------------------
 
 def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_for=ANIM_CODE,
-                 review=None, camera=None, caches=(), camera_outputs=()):
+                 review=None, camera=None, caches=(), camera_outputs=(), roll=(0, 0)):
     """Playblast through the shot camera -> keys, full file (and the
     ticked caches) to the H drive -> ShotGrid Version on the Shot, linked
     to its task -> movie copy for the edit.
@@ -998,6 +1043,9 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     written with its own camera version (plan["camera_plan"]), but there's
     one movie and one ShotGrid Version for everything. camera_outputs: the
     formats ticked on its row ("abc", "usd", "fbx": for other software).
+
+    roll: (preroll, post-roll) frames the caches add either side of the
+    timeline (the shot file, keys and movie stay on the timeline).
 
     Everything that can refuse (what's selected, RV) happens
     before the playblast and any H-drive write."""
@@ -1018,6 +1066,7 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     cam_plan = edit_warning = None
     start = int(cmds.playbackOptions(query=True, minTime=True))
     end = int(cmds.playbackOptions(query=True, maxTime=True))
+    plan["roll"] = check_roll(roll, start) if plan["caches"] else (0, 0)
     if camera:
         camera = cam.check_camera([camera])
         cam_plan = cam.plan_camera(scene_path, h_root, scratch_root, department=publish_for)
@@ -1059,6 +1108,10 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
         " (Final: %s caches)" % " + ".join(f.upper() for f in plan["caches"])
         if plan["caches"] else "",
         ", ".join(i["label"] for i in items))]
+    if any(plan["roll"]):
+        first, last = cache_range(plan, start, end)
+        lines.append("Caches %d-%d: shot %d-%d, preroll %d, post-roll %d"
+                     % (first, last, start, end, plan["roll"][0], plan["roll"][1]))
     if cam_plan:
         lines.append("Camera v%03d (%s, keys baked %d-%d)%s" % (
             cam_plan["version"], cam_plan["objects"][0], start, end,

@@ -107,7 +107,7 @@ cam.publish_camera = lambda *a, **k: (calls.append(("cam", k["camera"])), {
     "movie_warning": None})[1]
 anim.publish_anim = lambda *a, **k: (calls.append((k["publish_for"], sorted(k["objects"]),
                                                     k.get("camera"), k.get("caches"),
-                                                    k.get("camera_outputs"))), {
+                                                    k.get("camera_outputs"), k.get("roll"))), {
     "version": 1, "login": "scout", "sg_error": None, "sg_shot": {"code": "EAP_010_010"},
     "movie_warning": None, "stage": "blocking"})[1]
 # No cache format ticked: Publish asks first (user, 2026-12-01).
@@ -181,6 +181,27 @@ check("Cache all as USD: every Animation row gets USD, the camera row doesn't",
 w.cache_all["usd"].click()
 check("... and unticking it takes USD off them all",
       not any("usd" in r["outputs"] for r in anim_rows))
+
+# Preroll / post-roll (2026-12-01): off by default, frames when ticked.
+calls[:] = []
+w._publish()
+check("preroll / post-roll off: (0, 0)", [c[5] for c in calls if c[0] == "anim"] == [(0, 0)])
+cmds.playbackOptions(minTime=1001, maxTime=1100)
+w._render_table()
+check("preroll can reach back to frame 1 (1000 frames from 1001)",
+      w.roll_spin["pre"].maximum() == 1000 and w.roll_chk["pre"].isEnabled()
+      and not w.roll_spin["pre"].isEnabled())
+w.roll_chk["pre"].setChecked(True)
+w.roll_spin["pre"].setValue(1000)
+w.roll_chk["post"].setChecked(True)
+w.roll_spin["post"].setValue(12)
+calls[:] = []
+w._publish()
+check("preroll 1000 and post-roll 12 reach the publish",
+      [c[5] for c in calls if c[0] == "anim"] == [(1000, 12)])
+w.roll_chk["pre"].setChecked(False)
+w.roll_chk["post"].setChecked(False)
+cmds.playbackOptions(minTime=1, maxTime=10)
 
 # Take them off and add them again for Layout: Layout publish.
 w.table.selectAll()

@@ -10,6 +10,35 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **USD caches: no textures on screen (found 2026-12-01 on v013).** In
+      GUI Maya with Arnold, mayaUSDExport writes the preview and Arnold
+      materials onto the same shader prims and Arnold's wins, so the
+      viewport had nothing to draw (Arnold renders were fine; mayapy can't
+      reproduce it). Fixed: a one-frame preview-only second export merged
+      into `<material>/preview/` (`publishTool_outputs.add_preview_materials`),
+      checked in GUI Maya. No MaterialX needed (user asked): preview surface
+      for viewports, Arnold's own for render. Hand test: reinstall, restart
+      Maya, publish Animation with USD (Cache all as USD), Build in
+      Lighting: textures on screen. v013's caches stay broken; use v014.
+- [ ] **v014 result (2026-12-01):** Scout's MetaHuman textures show. Boots,
+      hair, dress stayed Arnold-only: the preview pass names those materials
+      differently, now matched through the mesh they're bound to (fixed,
+      needs a v015 publish). Sky card grey: hillShed on H is still model v002
+      (before the sky fix): republish hillShed with USD, Build it into the
+      anim scene, publish Animation again.
+- [ ] **Preroll / post-roll (user, 2026-12-01: "a check box on the publish
+      tool for pre and post roll with definable number of frames - the
+      artist needs the freedom to use from 1001 to 1 if required for
+      preroll"). BUILT:** Publish window Preroll / Post-roll ticks + frame
+      counts (off by default; preroll back to frame 1). Only the caches get
+      the frames; the shot file, keys and movie stay on the timeline. The
+      cache .json records start/end plus shot_start/shot_end, preroll,
+      postroll; the ShotGrid note says so. OPEN: should Build / Lighting
+      trim to the shot range or use shot_start (today they just get the
+      whole cache)? Hand test: tick Preroll 30, publish, check the cache.
+- [x] **Publish: Cache all as ABC/USD/FBX + a question before an Animation
+      publish with no cache format** (user, 2026-12-01, `70504e9`).
+
 - [ ] **UDIMs (spec §4p): first pass built, hand test.** Fixed: Arnold
       `aiImage` with `<udim>` was refused as missing; model `.usd`/`.usdz`
       and USD caches dropped the tiles and kept scratch paths. Hand test:
