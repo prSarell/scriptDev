@@ -50,6 +50,11 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Library backup (overwrites on H). Safety net = version history +
       recycle bin. Design real locking on the SharePoint branch (cleanup
       in a temp folder, or the pipe app writes and people get Read).
+      2026-11-30: Studio Library on SharePoint parked ("don't worry about
+      it for now"). Failed-publish cleanup on SharePoint: OPEN, solve as
+      we work. Workflow now: Patrick publishes on the T7 only; Claude
+      mirrors new publishes one way to SharePoint (never deletes there)
+      and pulls colleagues' work back down on request.
 - [ ] **SharePoint H phase** (2026-11-30, on hold until the T7 pipe is done): clean skeleton made at
       `Desktop\H_clean\NWF_SHF` (no assets; NWF's 75 shots in EAP_010,
       SEQ010, SEQ020: clean Maya shot projects in maya\, empty shot
