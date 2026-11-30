@@ -79,6 +79,19 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     stamped pipe group, read-only.
 13. **Publish refuses scenes with unknown script nodes**, so an infected
     student scene can't reach the shared H.
+14. **No work happens on H, including the pipe's own.** (Project lead,
+    2026-11-30, restating spec §1.) H holds the whole film; a student's
+    scratch is small and holds only what they're working on, and working
+    off H "is a massive slow down at RMIT". So:
+    - Build copies only the versions a scene uses onto scratch, never
+      the whole film, and Maya never reads files live off H.
+    - Publish builds the whole publish on scratch (exports, edits,
+      caches, checks) in a temp folder, then copies the finished files
+      to H and locks them. H only ever receives new, complete files:
+      nothing is edited or deleted there. The temp folder is emptied
+      after every publish, failed or not.
+    - Not yet true of Publish (it still exports straight to H); see
+      `pipelineFollowUps.md`.
 
 ## Storage targets
 
@@ -89,7 +102,7 @@ must not assume one of them.
 |---|---|---|
 | T7 stand-in (NTFS) | `G:\H` | the reference setup today |
 | Server (SMB share) | `\\server\share\H` or a mapped letter | UNC paths have no drive letter; permissions set by IT, not by read-only flags; many students writing at once |
-| SharePoint (OneDrive sync) | `C:\Users\<you>\<Org>\<Site> - Documents\H` | sync lag (two people taking the same `v###`); files-on-demand placeholders; read-only flags and creation times may not survive sync; path length limits; Studio Library's shared `database.json` |
+| SharePoint | `rmiteduau.sharepoint.com/sites/NotWorthFixing`, `General/NWF_SHF` | OneDrive sync as the pipe's H was REJECTED 2026-11-30 (each machine gets its own copy; done isn't done). For now publishes reach it by a one-way mirror from the T7; a direct (Microsoft Graph) pipe is planned on its own branch. Colleagues have add-only permission there, so Publish must never edit or delete on H (rule 14) |
 
 Code that already depends on storage behaviour:
 - hardlinks for rigs (`buildTool_api.link_version`). These are made on
