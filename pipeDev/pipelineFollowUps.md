@@ -10,6 +10,22 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **shotSub on the pipe (user, 2026-12-01: "bring shotsub inline with how
+      our publish tool is working... define the department the shot sub is
+      coming from"; pipe-only, "our pipe will completely replace what they
+      are currently using").** BUILT: Shot / Asset from where the scene is
+      saved (pipeline.json's project, as Publish finds it); Department
+      dropdown (Publish/Build's list, starts on scenes\<dept>\); its Task as
+      Publish uses it (`publishTool_api.department_task`: Layout, Final,
+      Lighting, VFX; Model, Rig, LookDev, Creature; none -> Version on the
+      shot/asset only). No Link button / Project / Shot menus / Task menu.
+      Versions named `<shot>_<login>_<dept>_sub_v###` (was `<shot>_v###`,
+      so two people's v003 shared one Version). Checked in GUI Maya on
+      SEQ010_120 and hillShed (no upload). Student # field kept: it's the
+      ShotGrid sign-in Publish uses. Hand test: reinstall, playblast,
+      Publish Selected Version, check the Version on ShotGrid. mpToolSet /
+      studio4Anim copies NOT synced (next year's release).
+
 - [x] **DONE 2026-12-01, hand-tested on v021: Scout's boots, hair, dress
       and MetaHuman textures show in Lighting; ShotGrid range 1001-1081 +
       preroll 30 / post-roll 10 = caches 971-1091 in ABC, USD and FBX.**

@@ -434,7 +434,7 @@ def _encode_to_mp4(version_folder, fps, rvio_path, audio_path=None, audio_offset
 def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=None, fps=None,
                       rvio_path=None, as_login=None, machine_diagnostic=None,
                       movie_path=None, thumbnail_path=None, audio_path=None,
-                      audio_offset_seconds=0.0, task_id=None):
+                      audio_offset_seconds=0.0, task_id=None, code=None):
     """Hand-off target for shotSub's "Publish Selected Version" button (see
     shotSub.py publish_version()). shotSub resolves entity_type/entity_id
     itself, from an explicit ShotGrid Shot id stored in a local
@@ -487,7 +487,10 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
 
     version_folder_norm = os.path.normpath(version_folder).replace("\\", "/")
     version_name = os.path.basename(version_folder_norm)
-    code = "{0}_{1}".format(entity["code"], version_name)
+    # code: the Version's name. shotSub gives <shot>_<login>_<dept>_sub_v###
+    # (2026-12-01): <shot>_v### alone let two people's (or departments')
+    # v003 land on the same Version.
+    code = code or "{0}_{1}".format(entity["code"], version_name)
 
     # Which Task this Version is for (Layout / Blocking / Final): what
     # "approved" means depends on it (spec item 6a, the cache rule).

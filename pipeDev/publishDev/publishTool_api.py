@@ -2475,6 +2475,17 @@ def newest_approved(sg_entity, task):
 # Final task). desktopDev/asset_tasks.py makes them.
 ASSET_TASKS = {"model": "Model", "rig": "Rig", "creature": "Creature",
                "lookDev": "LookDev", "env": "Environment"}
+# A shot's Task for each department (the Animation Template's shot tasks;
+# Animation's is Final, as Publish uses). shotSub sends to these too
+# (user, 2026-12-01: "we just need to know which department the sub
+# belongs too").
+SHOT_TASKS = {"layout": "Layout", "anim": "Final", "lighting": "Lighting", "fx": "VFX"}
+
+
+def department_task(kind, department):
+    """The ShotGrid Task name a department's work goes on, for a "shot" or
+    an "asset", or None when that department has none there."""
+    return (SHOT_TASKS if kind == "shot" else ASSET_TASKS).get(department)
 
 
 def link_version_to_task(plan, task):
