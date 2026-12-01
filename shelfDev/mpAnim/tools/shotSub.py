@@ -46,8 +46,9 @@
 #   (publishTool_api.department_task). No Link button, no Project/Shot
 #   menus. "Publish Selected Version" hands the Shot/Asset id and Task to
 #   shotgridConnect.upload_playblast() (Script API key + sudo_as_login from
-#   <Maya userPrefDir>/shotSub_config.json; the Student # / Staff Email
-#   field is who you are on ShotGrid, for Publish too).
+#   <Maya userPrefDir>/shotSub_config.json). Who you are on ShotGrid is the
+#   pipe's login matched to its sg_rmit_id (shotgridConnect.current_login),
+#   never typed into shotSub (user, 2026-12-01).
 #
 # Shelf button:
 # import importlib
@@ -163,16 +164,10 @@ class ShotSub(object):
         cmds.setParent("..")
         self.widgets["task_field"] = self._readonly_field("ShotGrid Task")
         cmds.separator(h=6, style="none")
-
-        cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(100, 380))
-        cmds.text(label="Student # / Staff Email")
-        self.widgets["identity_id_field"] = cmds.textField(
-            text=(self.read_student_identity() or {}).get("student_id", ""),
-            annotation="Student number (S4177501), staff number (e131988) or your full ShotGrid "
-                       "email: who you are on ShotGrid (Publish uses it too).",
-            changeCommand=lambda text: self.set_student_id(text.strip()),
-        )
-        cmds.setParent("..")
+        # Who you are comes from the pipe (your login), not from here (user,
+        # 2026-12-01: "I don't want shot sub to define how I get to
+        # shotgrid like it use to").
+        self.widgets["who_field"] = self._readonly_field("You")
         cmds.setParent("..")
         cmds.setParent("..")
 
@@ -524,6 +519,8 @@ class ShotSub(object):
             self._dept_for_scene = scene_path
             self.set_department(self.scene_department())
         self._show_task()
+        cmds.textField(self.widgets["who_field"], e=True, text=self.get_artist_label() or
+                       "<the pipe can't tell who you are>")
         self.populate_version_list()
 
     # --------------------------------------------------------
@@ -598,6 +595,21 @@ class ShotSub(object):
         return "{0}_{1}_{2}_sub_{3}".format(entity["code"], self._api().who(),
                                             self.get_department(),
                                             os.path.basename(os.path.normpath(version_folder)))
+
+    _artist = None
+
+    def get_artist_label(self):
+        """"Name (login)" for the burn-in and the window: the pipe's login,
+        the name ShotGrid has for it. Asked once per session."""
+        if self._artist is None:
+            try:
+                api = self._api()
+                login = api.who()
+                name = api.artist_name(login)
+                self._artist = "{0} ({1})".format(name, login) if name else login
+            except Exception:
+                return ""
+        return self._artist
 
     def get_shotgrid_entity(self):
         """The ShotGrid Shot or Asset for the open scene, found as Publish
@@ -900,14 +912,8 @@ class ShotSub(object):
         fps_text = self.get_frame_rate_label() if show_fps else ""
         scene_text = self.get_burnin_name() if show_scene else ""
 
-        # Reads whatever's already saved (see ensure_student_identity()) --
-        # deliberately does NOT prompt here, so a playblast never blocks on
-        # a dialog; just omits the burn-in if nothing's been entered yet.
-        student_text = ""
-        if show_student:
-            identity = self.read_student_identity()
-            if identity:
-                student_text = "{0} ({1})".format(identity["student_name"], identity["student_id"])
+        # Name (login), from the pipe and ShotGrid; never a prompt.
+        student_text = self.get_artist_label() if show_student else ""
 
         render_width, render_height = self.get_render_resolution()
         render_aspect = float(render_width) / float(render_height)
@@ -1026,8 +1032,8 @@ class ShotSub(object):
                 int(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
             )
 
-            # Bottom-right (unused by any other burn-in) -- see
-            # ensure_student_identity()/read_student_identity() above.
+            # Bottom-right (unused by any other burn-in): the artist
+            # (get_artist_label()).
             bottom_right_rect = QtCore.QRect(
                 active_x + int(active_width * 0.75),
                 bottom_inset,
@@ -1478,63 +1484,6 @@ class ShotSub(object):
         except Exception as exc:
             cmds.warning("Failed to open output folder: {0}".format(exc))
 
-    # --------------------------------------------------------
-    # Student identity (local only -- name/id typed once per machine,
-    # never sent to ShotGrid credentials or shotgridConnect; used only to
-    # (a) filter the Link-to-ShotGrid Shot picker down to this student's
-    # own Shots -- see provision_shotgrid_class.py's shot-naming
-    # convention, "<prefix>_<type>_<studentID>" -- and (b) burn into the
-    # bottom-right corner of playblasts, see apply_burnins_to_sequence())
-    # --------------------------------------------------------
-    STUDENT_IDENTITY_FILENAME = "shotSub_student.json"
-
-    def get_student_identity_file(self):
-        prefs = cmds.internalVar(userPrefDir=True)
-        return os.path.join(prefs, self.STUDENT_IDENTITY_FILENAME).replace("\\", "/")
-
-    def read_student_identity(self):
-        path = self.get_student_identity_file()
-        if not os.path.isfile(path):
-            return None
-        try:
-            with open(path, "r") as f:
-                data = json.load(f)
-        except (ValueError, OSError):
-            return None
-        if not data.get("student_name") or not data.get("student_id"):
-            return None
-        return data
-
-    def write_student_identity(self, name, student_id):
-        data = {"student_name": name, "student_id": student_id}
-        with open(self.get_student_identity_file(), "w") as f:
-            json.dump(data, f, indent=2)
-        return data
-
-    def prompt_for_student_identity(self):
-        name, ok = QtWidgets.QInputDialog.getText(None, "shotSub setup", "Your name:")
-        if not ok or not name.strip():
-            return None
-        student_id, ok = QtWidgets.QInputDialog.getText(None, "shotSub setup", "Your student ID:")
-        if not ok or not student_id.strip():
-            return None
-        return self.write_student_identity(name.strip(), student_id.strip())
-
-    def ensure_student_identity(self):
-        """Returns the saved {student_name, student_id}, prompting once
-        (and saving the answer for every future launch) if nothing's saved
-        yet. Returns None only if the student cancels the one-time
-        prompt -- callers must treat that as "identity unknown", not an
-        error, and fall back to showing everything unfiltered rather than
-        blocking them outright."""
-        identity = self.read_student_identity()
-        if identity:
-            return identity
-        return self.prompt_for_student_identity()
-
-    # --------------------------------------------------------
-    # ShotGrid hand-off
-    # --------------------------------------------------------
     def _import_shotgridConnect(self):
         try:
             import shotgridConnect
@@ -1546,26 +1495,16 @@ class ShotSub(object):
             )
             return None
 
-    def set_student_id(self, student_id):
-        """Overwrites just the student_id half of shotSub_student.json,
-        keeping whatever name (if any) is already on file -- lets the
-        inline "Student # / Staff Email" field (see show()) update identity
-        without needing the separate one-time name prompt (ensure_student_
-        identity()) to run first."""
-        existing = self.read_student_identity() or {}
-        return self.write_student_identity(existing.get("student_name", ""), student_id)
-
     def _get_machine_diagnostic_summary(self):
         """Short "which machine/who" identity string, used only to help
         diagnose a missing-review-movie publish (see publish_version()) --
         e.g. distinguishing a lab machine with a nonstandard RV install
         from a personal machine that never had RV installed at all."""
-        identity = self.read_student_identity()
-        student = "{0} ({1})".format(identity["student_name"], identity["student_id"]) if identity else "<unknown>"
+        student = self.get_artist_label() or "<unknown>"
         return (
             "Computer: {0}\n"
             "Windows user: {1}\n"
-            "shotSub student: {2}\n"
+            "Artist: {2}\n"
             "Maya: {3}\n"
             "Time: {4}"
         ).format(

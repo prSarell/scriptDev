@@ -2198,9 +2198,16 @@ def _shotgrid():
     except ImportError:
         raise PublishError("shotgridConnect isn't installed (it comes with shotSub).")
     if not shotgridConnect.has_known_identity():
+        # Who you are is the pipe's login matched on ShotGrid (sg_rmit_id),
+        # not typed into shotSub (user, 2026-12-01).
+        try:
+            login = who()
+        except PublishError:
+            login = "?"
         raise PublishError(
-            "ShotGrid doesn't know who you are yet.\n"
-            "Open shotSub once and enter your student ID, then publish again.")
+            "ShotGrid has no person with your RMIT ID (%s), so it doesn't know who you "
+            "are.\nAsk your teacher to put %s in your ShotGrid user's RMIT ID field."
+            % (login, login))
     return shotgridConnect
 
 

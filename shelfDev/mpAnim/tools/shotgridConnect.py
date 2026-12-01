@@ -55,13 +55,10 @@ _REQUIRED_KEYS = ("site_url", "script_name", "api_key")
 # student-identity file (see shotSub.py's ensure_student_identity()) --
 # NOT imported from shotSub.py directly to avoid a circular import
 # (shotSub.py imports this module), just the same filename by convention.
-_STUDENT_IDENTITY_FILENAME = "shotSub_student.json"
 _STUDENT_EMAIL_DOMAIN = "student.rmit.edu.au"
 _STUDENT_ID_DIGITS_RE = re.compile(r"^s?(\d+)$", re.IGNORECASE)
-# A staff number (e131988): looked up on ShotGrid's HumanUser.sg_rmit_id,
-# the field the pipe's people carry (2026-12-01: typing e131988 into
-# shotSub left ShotGrid not knowing who you were).
-_STAFF_ID_RE = re.compile(r"^e\d+$", re.IGNORECASE)
+# Who you are on ShotGrid: the pipe's login (e131988, s1234567) matched to
+# the HumanUser whose sg_rmit_id it is (login_for(), 2026-12-01).
 RMIT_ID_FIELD = "sg_rmit_id"
 _staff_logins = {}
 
@@ -109,53 +106,6 @@ def _load_config():
     return config
 
 
-def _student_login_from_identity_file():
-    """Best-effort derivation of a ShotGrid login from shotSub's own
-    student-identity file (<Maya userPrefDir>/shotSub_student.json's
-    "student_id", written by shotSub.py's ensure_student_identity() or its
-    inline "Student # / Staff Email" field). Two forms are recognized:
-
-    - A bare student number (e.g. "S4177501") is converted to the RMIT
-      student email format (s<digits>@student.rmit.edu.au) that matches
-      every real student login on this site, e.g.
-      "S4177501" -> "s4177501@student.rmit.edu.au". This is what lets a
-      shared, no-personal-login config file (the one distributed to the
-      whole class) still resolve to each student's own identity, with no
-      manual JSON editing on their end.
-    - A full email address (anything containing "@") is used as-is --
-      lets a staff/mentor type their real ShotGrid login (e.g.
-      "patrick.sarell2@rmit.edu.au") directly into the same field instead
-      of needing a config-file sudo_as_login override.
-
-    Returns None if the file doesn't exist yet, or its student_id is
-    neither of the above (current_login() falls through to an explicit
-    sudo_as_login/getpass.getuser() in that case, same as before this
-    existed)."""
-    try:
-        prefs = cmds.internalVar(userPrefDir=True)
-    except Exception:
-        return None
-    path = os.path.join(prefs, _STUDENT_IDENTITY_FILENAME).replace("\\", "/")
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, "r") as f:
-            data = json.load(f)
-    except (ValueError, OSError):
-        return None
-    value = (data.get("student_id") or "").strip()
-    if not value:
-        return None
-    if "@" in value:
-        return value
-    if _STAFF_ID_RE.match(value):
-        return _staff_login(value.lower())
-    match = _STUDENT_ID_DIGITS_RE.search(value)
-    if not match:
-        return None
-    return "s{0}@{1}".format(match.group(1), _STUDENT_EMAIL_DOMAIN)
-
-
 def _staff_login(rmit_id):
     """The ShotGrid login of the person whose sg_rmit_id is rmit_id (e.g.
     e131988), asked once per session with the script's own key, or None."""
@@ -171,45 +121,64 @@ def _staff_login(rmit_id):
     return _staff_logins[rmit_id]
 
 
+def pipe_login():
+    """Who the pipe says you are (publishTool_api.who(): the login every
+    publish is named with, e.g. e131988 or s1234567), or None without the
+    pipe."""
+    try:
+        import publishTool_api
+        return publishTool_api.who()
+    except Exception:
+        return None
+
+
+def login_for(rmit_id):
+    """The ShotGrid login of an RMIT id (e131988, s1234567): the HumanUser
+    whose sg_rmit_id it is, else for a student number the RMIT student
+    email (s<digits>@student.rmit.edu.au). An email is used as it is.
+    None if it can't be told."""
+    value = (rmit_id or "").strip()
+    if not value:
+        return None
+    if "@" in value:
+        return value
+    found = _staff_login(value.lower())
+    if found:
+        return found
+    match = _STUDENT_ID_DIGITS_RE.search(value)
+    if match:
+        return "s{0}@{1}".format(match.group(1), _STUDENT_EMAIL_DOMAIN)
+    return None
+
+
 def current_login():
-    """The identity to sudo_as_login as, in priority order:
-    (1) an explicit "sudo_as_login" in the local ShotGrid config file --
-        for staff/instructor use, or any one-off manual override;
-    (2) derived from shotSub's own student-identity file (see
-        _student_login_from_identity_file() above) -- the normal case for
-        a real student, who never has to hand-edit any JSON for this;
-    (3) getpass.getuser() as an absolute last resort. OS-username
-        auto-detect does NOT match real ShotGrid logins on this site
-        (they're full email addresses) -- this only avoids a hard crash,
-        it does not actually authenticate correctly."""
+    """The ShotGrid login to sudo_as_login as (user, 2026-12-01: "I don't
+    want shot sub to define how I get to shotgrid like it use to. It
+    wasn't a great work flow for the students"), in priority order:
+    (1) an explicit "sudo_as_login" in the ShotGrid config file (a staff
+        override);
+    (2) the pipe's own login (pipe_login()) matched to a ShotGrid person
+        (login_for(): sg_rmit_id, or a student number's RMIT email);
+    (3) getpass.getuser() as a last resort, which ShotGrid won't accept
+        (has_known_identity() is False then)."""
+    found = _known_login()
+    return found or getpass.getuser()
+
+
+def _known_login():
     try:
         config = _load_config()
     except RuntimeError:
         config = {}
     if config.get("sudo_as_login"):
         return config["sudo_as_login"]
-    derived = _student_login_from_identity_file()
-    if derived:
-        return derived
-    return getpass.getuser()
+    return login_for(pipe_login())
 
 
 def has_known_identity():
-    """True if current_login() would resolve to a real identity (explicit
-    sudo_as_login override, or a derived student login) rather than
-    falling through to the getpass.getuser() last resort -- which looks
-    like a plausible login on RMIT lab machines (OS username is often the
-    student ID) but is never actually valid on this site, since real
-    logins are full email addresses. Lets a caller ask for identity
-    *before* attempting a connection that's certain to fail with
-    AuthenticationFault, instead of only reacting after the fact."""
-    try:
-        config = _load_config()
-    except RuntimeError:
-        config = {}
-    if config.get("sudo_as_login"):
-        return True
-    return _student_login_from_identity_file() is not None
+    """True if current_login() is a real ShotGrid person, not the
+    getpass.getuser() last resort."""
+    return _known_login() is not None
 
 
 def get_connection(as_login=None):

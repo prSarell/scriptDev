@@ -63,6 +63,12 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - ShotGrid defines things (who people are, what assets and shots are
   called, a Version per publish); folders decide where things go.
 
+- **Who you are is the pipe's login** (e131988, s1234567), the name every
+  publish uses. ShotGrid finds the person by it (HumanUser.sg_rmit_id); no
+  tool asks for a student number or email (2026-12-01: "I don't want shot
+  sub to define how I get to shotgrid like it use to. It wasn't a great
+  work flow for the students").
+
 ## 5. Structure is the same everywhere
 
 - Every software folder in a film (maya, houdini, substancePainter...)

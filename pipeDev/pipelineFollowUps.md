@@ -10,6 +10,16 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [x] **ShotGrid sign-in comes from the pipe, not shotSub (user, 2026-12-01:
+      "I don't want shot sub to define how I get to shotgrid like it use
+      to").** shotgridConnect.current_login(): config sudo_as_login (staff
+      override), else the pipe's login (publishTool_api.who()) matched to
+      HumanUser.sg_rmit_id (student numbers fall back to the RMIT student
+      email). shotSub's Student # field and name prompt are gone; it shows
+      "You: <name> (login)", and the burn-in uses the same. Publish's error
+      now says to put the login in the ShotGrid user's RMIT ID field. Every
+      person needs sg_rmit_id set on ShotGrid. Reinstall to get it.
+
 - [ ] **renderSub's shot range from the ShotGrid edit (user, 2026-12-01: "can
       the renderSub tool get it's frame ranges from shot grid too
       please?").** BUILT: Whole shot and Lighting check use the edit's
