@@ -108,7 +108,9 @@ fx = build.shot_items(H, "NWF_SHF", "SEQ010", "SEQ010_120", "fx")
 check("Build: FX's items for the shot are the dress caches, as FX's",
       sorted((p["asset"], p["format"], p.get("department")) for p in fx if p.get("kind") == "cache")
       == [("SEQ010_120_scoutDresssim_fx", "abc", "fx"),
-          ("SEQ010_120_scoutDresssim_fx_usd", "usd", "fx")])
+          ("SEQ010_120_scoutDresssim_fx_usd", "usd", "fx")]
+      and sorted(p["label"] for p in fx if p.get("kind") == "cache")
+      == ["scoutDresssim_FX_ABC", "scoutDresssim_FX_USD"])
 check("Build: Animation's items for the shot don't include them",
       not [p for p in build.shot_items(H, "NWF_SHF", "SEQ010", "SEQ010_120", "anim")
            if p.get("kind") == "cache"])

@@ -430,13 +430,18 @@ def label_caches(caches):
     """What the Item dropdown calls each cache (user, 2026-11-25): the
     cached asset and the format, scout_ABC, with no shot or rig in it; the
     animator's item name (scout1_ABC, scout2_ABC) when two items share an
-    asset."""
+    asset. Not Animation's: the department too, scoutDress001_FX_USD, so it
+    can't be mistaken for Animation's cache of the same thing (2026-12-01)."""
     assets = {}
     for c in caches:
-        assets.setdefault((c["stamp_asset"], c["format"]), set()).add(c["item"])
+        key = (c["stamp_asset"], c["format"], c.get("department", "anim"))
+        assets.setdefault(key, set()).add(c["item"])
     for c in caches:
-        name = c["stamp_asset"] if len(assets[(c["stamp_asset"], c["format"])]) == 1 \
+        dept = c.get("department", "anim")
+        name = c["stamp_asset"] if len(assets[(c["stamp_asset"], c["format"], dept)]) == 1 \
             else c["item"]
+        if dept != "anim":
+            name = "%s_%s" % (name, dept.upper())
         c["label"] = "%s_%s" % (name, c["format"].upper())
 
 
