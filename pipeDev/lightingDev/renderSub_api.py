@@ -384,9 +384,41 @@ def id_mel(render_id):
 # Which frames
 # ---------------------------------------------------------------------------
 
-def shot_range():
+def timeline_range():
     return (int(round(cmds.playbackOptions(query=True, minTime=True))),
             int(round(cmds.playbackOptions(query=True, maxTime=True))))
+
+
+_SHOT_RANGES = {}       # shot folder -> (start, end) or None, asked once a session
+
+
+def shotgrid_range(scene=None):
+    """(start, end) of the open scene's shot from its edit on ShotGrid
+    (publishTool_anim.shotgrid_shot_range: the edit's length from 1001), or
+    None (not a pipe shot, no edit range, ShotGrid not reachable)."""
+    place = pub.pipe_place(scene or cmds.file(query=True, sceneName=True))
+    if not place or place["kind"] != "shot":
+        return None
+    if place["folder"] not in _SHOT_RANGES:
+        try:
+            import publishTool_anim as anim
+            found = anim.shotgrid_shot_range(place["film"], place["name"],
+                                             pub.resolve_root(pub.get_root(pub.H_DRIVE)))
+        except Exception:
+            return None         # not remembered: try again next time
+        _SHOT_RANGES[place["folder"]] = found
+    return _SHOT_RANGES[place["folder"]]
+
+
+def shot_range():
+    """The shot's frames: from the edit on ShotGrid, like the caches (user,
+    2026-12-01: "can the renderSub tool get it's frame ranges from shot grid
+    too please?"), else the timeline."""
+    return shotgrid_range() or timeline_range()
+
+
+def shot_range_source():
+    return "ShotGrid edit" if shotgrid_range() else "timeline"
 
 
 def parse_frame_list(text):

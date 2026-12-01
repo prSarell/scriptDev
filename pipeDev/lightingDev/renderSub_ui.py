@@ -138,6 +138,8 @@ class RenderSubUI(object):
         self.w["start"] = cmds.intField(width=64, changeCommand=lambda *_: self.update_counts())
         cmds.text(label="End")
         self.w["end"] = cmds.intField(width=64, changeCommand=lambda *_: self.update_counts())
+        # Where the shot's range came from (ShotGrid edit / timeline, 2026-12-01).
+        self.w["range_from"] = cmds.text(label="", align="left")
         cmds.setParent("..")
         self._row("Every")
         self.w["step"] = cmds.intField(value=10, minValue=1, width=64,
@@ -345,6 +347,8 @@ class RenderSubUI(object):
             start, end = api.shot_range()
             cmds.intField(self.w["start"], e=True, value=start)
             cmds.intField(self.w["end"], e=True, value=end)
+        cmds.text(self.w["range_from"], e=True, label=(
+            "from the " + api.shot_range_source()) if mode in ("shot", "check") else "")
         for key, on in (("start", mode in ("custom", "step")), ("end", mode in ("custom", "step")),
                         ("step", mode == "step"), ("list", mode == "list")):
             control = cmds.textField if key == "list" else cmds.intField

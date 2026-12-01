@@ -32,6 +32,26 @@ check("lighting check: evenly spread on any length", rs.check_frames(1001, 1101)
 check("lighting check: a shot shorter than 5 frames renders each frame once",
       rs.check_frames(1001, 1003) == [1001, 1002, 1003] and rs.check_frames(1001, 1001) == [1001])
 check("lighting check follows the timeline", rs.frames_for("check") == rs.check_frames(1001, 1010))
+# A pipe shot: the edit on ShotGrid, not the timeline (user, 2026-12-01).
+import publishTool_anim as _anim, tempfile as _tf
+_real_sg_range = _anim.shotgrid_shot_range
+_anim.shotgrid_shot_range = lambda film, shot, h: (1001, 1081)
+_shot_scene = os.path.join(_tf.mkdtemp(), "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_120",
+                           "scenes", "lighting", "scout", "light_001.ma")
+os.makedirs(os.path.dirname(_shot_scene))
+cmds.file(rename=_shot_scene)
+cmds.file(save=True, type="mayaAscii")
+check("pipe shot: whole shot = the ShotGrid edit (1001-1081), not the timeline (1001-1010)",
+      rs.frames_for("shot") == list(range(1001, 1082)) and rs.shot_range_source() == "ShotGrid edit")
+check("... the lighting check too", rs.frames_for("check") == rs.check_frames(1001, 1081))
+_anim.shotgrid_shot_range = lambda film, shot, h: None
+rs._SHOT_RANGES.clear()
+check("no edit range on ShotGrid: the timeline",
+      rs.frames_for("shot") == list(range(1001, 1011)) and rs.shot_range_source() == "timeline")
+_anim.shotgrid_shot_range = _real_sg_range
+rs._SHOT_RANGES.clear()
+cmds.file(new=True, force=True)
+cmds.playbackOptions(minTime=1001, maxTime=1010)
 check("every Nth frame, ending on the end frame",
       rs.frames_for("step", 1001, 1010, 4) == [1001, 1005, 1009, 1010])
 check("frame list with ranges, sorted, no repeats",

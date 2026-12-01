@@ -10,6 +10,14 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **renderSub's shot range from the ShotGrid edit (user, 2026-12-01: "can
+      the renderSub tool get it's frame ranges from shot grid too
+      please?").** BUILT: Whole shot and Lighting check use the edit's
+      range from 1001 (SEQ010_120: 1001-1081), the timeline when ShotGrid
+      has none; the window says which ("from the ShotGrid edit"). Custom,
+      Every Nth and List are unchanged. Hand test: open renderSub in a
+      Lighting scene, Whole shot shows 1001-1081.
+
 - [ ] **FX publishes from a shot (user, 2026-12-01: "I want to be able to
       make an FX with the dress only"; chose the simple version).** BUILT
       `8dae702`: Publish Department FX (no longer greyed out) publishes
