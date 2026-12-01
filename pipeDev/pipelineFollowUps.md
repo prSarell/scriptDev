@@ -10,7 +10,10 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
-- [ ] **USD caches: no textures on screen (found 2026-12-01 on v013).** In
+- [x] **DONE 2026-12-01, hand-tested on v021: Scout's boots, hair, dress
+      and MetaHuman textures show in Lighting; ShotGrid range 1001-1081 +
+      preroll 30 / post-roll 10 = caches 971-1091 in ABC, USD and FBX.**
+      Was: **USD caches: no textures on screen (found 2026-12-01 on v013).** In
       GUI Maya with Arnold, mayaUSDExport writes the preview and Arnold
       materials onto the same shader prims and Arnold's wins, so the
       viewport had nothing to draw (Arnold renders were fine; mayapy can't
