@@ -406,6 +406,16 @@ class PublishToolUI(QtWidgets.QDialog):
             self.roll_row.addWidget(chk)
             self.roll_row.addWidget(spin)
             self.roll_chk[key], self.roll_spin[key] = chk, spin
+        # Toggle the timeline between the shot and the shot + roll (user,
+        # 2026-12-01). Publish always puts it back on the shot first.
+        self.roll_view_btn = QtWidgets.QPushButton("Show Preroll Range")
+        self.roll_view_btn.setCheckable(True)
+        self.roll_view_btn.setToolTip(
+            "Widen the timeline to the preroll and post-roll ticked, to check them; "
+            "press again for the shot's range.\nPublish puts the timeline back on the "
+            "shot's range first (the shot is what the timeline shows).")
+        self.roll_view_btn.clicked.connect(self._toggle_roll_view)
+        self.roll_row.addWidget(self.roll_view_btn)
         self.roll_row.addStretch(1)
 
         # shotSub of each publish: 2 frames by default, more if wanted.
@@ -695,8 +705,11 @@ class PublishToolUI(QtWidgets.QDialog):
         self.table.resizeColumnsToContents()
         self.table.blockSignals(False)
         cache_rows = [row for row in self._rows if _is_anim_cache_row(row)]
-        # Preroll reaches back to frame 1 at most.
-        first = int(cmds.playbackOptions(query=True, minTime=True))
+        # Preroll reaches back to frame 1 at most (from the shot's start,
+        # also while the timeline shows the preroll range).
+        shot = anim.saved_shot_range()
+        first = shot[0] if shot else int(cmds.playbackOptions(query=True, minTime=True))
+        self._sync_roll_view()
         self.roll_spin["pre"].setMaximum(max(first - 1, 1))
         for key in self.roll_chk:
             self.roll_chk[key].setEnabled(bool(cache_rows))
@@ -731,6 +744,29 @@ class PublishToolUI(QtWidgets.QDialog):
                 (wanted.add if on else wanted.discard)(key)
                 row["outputs"] = [k for k in outputs.FORMAT_KEYS if k in wanted]
         self._render_table()
+
+    def _toggle_roll_view(self, on):
+        try:
+            if on:
+                first, last = anim.show_roll_range(*self._roll())
+                self.status.show_message("Timeline: %d-%d (shot %d-%d plus preroll and "
+                                         "post-roll)." % ((first, last) + anim.saved_shot_range()))
+            else:
+                shot = anim.show_shot_range()
+                if shot:
+                    self.status.show_message("Timeline: the shot, %d-%d." % shot)
+        except api.PublishError as e:
+            self.status.show_message(str(e), ok=False)
+        self._sync_roll_view()
+
+    def _sync_roll_view(self):
+        """The button follows the scene (a reopened scene may still show the
+        preroll range)."""
+        showing = anim.saved_shot_range() is not None
+        self.roll_view_btn.blockSignals(True)
+        self.roll_view_btn.setChecked(showing)
+        self.roll_view_btn.setText("Show Shot Range" if showing else "Show Preroll Range")
+        self.roll_view_btn.blockSignals(False)
 
     def _roll(self):
         """(preroll, post-roll) frames ticked for the caches."""
@@ -1133,6 +1169,12 @@ class PublishToolUI(QtWidgets.QDialog):
             self.status.show_message("Not published: tick ABC, USD or FBX on the Animation "
                                      "rows (or Cache all as) for caches.", ok=False)
             return
+        # The shot is what the timeline shows: back from the preroll view.
+        back = anim.show_shot_range()
+        self._sync_roll_view()
+        if back:
+            print("Publish Tool: timeline put back on the shot's range, %d-%d, to publish."
+                  % back)
         scene = cmds.file(query=True, sceneName=True)
         if cmds.file(query=True, modified=True):
             # Changes: offer the next version, like renderSub (user,

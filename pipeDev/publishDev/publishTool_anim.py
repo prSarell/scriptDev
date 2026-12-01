@@ -768,6 +768,49 @@ def check_roll(roll, start):
     return pre, post
 
 
+# The timeline showing the preroll range (user, 2026-12-01: "a button next
+# to the preroll that toggles between preroll frame range and shot frame
+# range"). The shot's range is kept in the scene while it does, because
+# Publish reads the shot from the timeline.
+SHOT_RANGE_INFO = "pipeShotRange"
+
+
+def saved_shot_range():
+    """(start, end) of the shot while the timeline shows the preroll range,
+    else None."""
+    value = cmds.fileInfo(SHOT_RANGE_INFO, query=True)
+    try:
+        start, end = (int(float(n)) for n in value[0].split())
+        return start, end
+    except (IndexError, ValueError):
+        return None
+
+
+def show_roll_range(pre, post):
+    """Widen the timeline to the shot plus its preroll and post-roll,
+    remembering the shot's range. Returns (first, last)."""
+    shot = saved_shot_range() or (int(cmds.playbackOptions(query=True, minTime=True)),
+                                  int(cmds.playbackOptions(query=True, maxTime=True)))
+    pre, post = check_roll((pre, post), shot[0])
+    cmds.fileInfo(SHOT_RANGE_INFO, "%d %d" % shot)
+    first, last = shot[0] - pre, shot[1] + post
+    cmds.playbackOptions(minTime=first, maxTime=last, animationStartTime=min(
+        first, cmds.playbackOptions(query=True, animationStartTime=True)),
+        animationEndTime=max(last, cmds.playbackOptions(query=True, animationEndTime=True)))
+    return first, last
+
+
+def show_shot_range():
+    """Put the timeline back on the shot's range. Returns (start, end), or
+    None if it was already showing it."""
+    shot = saved_shot_range()
+    if not shot:
+        return None
+    cmds.playbackOptions(minTime=shot[0], maxTime=shot[1])
+    cmds.fileInfo(remove=SHOT_RANGE_INFO)
+    return shot
+
+
 def write_cache_info(item, files, plan, start, end, scene_path):
     """The .json beside a cache: which item and asset version it is, and
     its frames. Build lists caches by it (spec "Shaders on caches").
@@ -1064,6 +1107,7 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     plan["final"] = plan["stage"] == FINAL or (
         plan["stage"] == LAYOUT and api.newest_approved(plan["sg_shot"], plan["sg_task"]))
     cam_plan = edit_warning = None
+    show_shot_range()       # the shot is what the timeline shows, not its preroll view
     start = int(cmds.playbackOptions(query=True, minTime=True))
     end = int(cmds.playbackOptions(query=True, maxTime=True))
     plan["roll"] = check_roll(roll, start) if plan["caches"] else (0, 0)

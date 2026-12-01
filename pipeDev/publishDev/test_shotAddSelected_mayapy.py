@@ -199,6 +199,34 @@ calls[:] = []
 w._publish()
 check("preroll 1000 and post-roll 12 reach the publish",
       [c[5] for c in calls if c[0] == "anim"] == [(1000, 12)])
+# Show Preroll Range (2026-12-01): the timeline widens, the shot's range is
+# kept in the scene, and Publish puts it back before publishing.
+w.roll_spin["pre"].setValue(30)
+w.roll_view_btn.click()
+check("Show Preroll Range: timeline 971-1112, the shot's range kept, button flips",
+      (cmds.playbackOptions(query=True, minTime=True),
+       cmds.playbackOptions(query=True, maxTime=True)) == (971, 1112)
+      and anim.saved_shot_range() == (1001, 1100)
+      and w.roll_view_btn.isChecked() and w.roll_view_btn.text() == "Show Shot Range")
+w._render_table()
+check("... preroll still reaches back to frame 1 from the shot's start",
+      w.roll_spin["pre"].maximum() == 1000)
+w.roll_view_btn.click()
+check("Show Shot Range: back to 1001-1100, nothing kept",
+      (cmds.playbackOptions(query=True, minTime=True),
+       cmds.playbackOptions(query=True, maxTime=True)) == (1001, 1100)
+      and anim.saved_shot_range() is None and w.roll_view_btn.text() == "Show Preroll Range")
+w.roll_view_btn.click()
+starts = []
+anim.publish_anim, real_pa = (lambda *a, **k: (starts.append(
+    cmds.playbackOptions(query=True, minTime=True)), {
+    "version": 1, "login": "scout", "sg_error": None, "sg_shot": {"code": "EAP_010_010"},
+    "movie_warning": None, "stage": "blocking"})[1]), anim.publish_anim
+w._publish()
+anim.publish_anim = real_pa
+check("Publish in the preroll view: the timeline goes back to the shot first",
+      starts == [1001] and anim.saved_shot_range() is None
+      and not w.roll_view_btn.isChecked())
 w.roll_chk["pre"].setChecked(False)
 w.roll_chk["post"].setChecked(False)
 cmds.playbackOptions(minTime=1, maxTime=10)
