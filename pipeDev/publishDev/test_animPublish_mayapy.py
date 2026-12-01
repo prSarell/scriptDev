@@ -339,8 +339,31 @@ cmds.AbcImport(_abc.replace("\\", "/"), mode="import")
 _node = cmds.ls(type="AlembicNode")[0]
 check("roll: the Alembic's frames are 2-12",
       (round(cmds.getAttr(_node + ".startFrame")), round(cmds.getAttr(_node + ".endFrame"))) == (2, 12))
-check("roll: the ShotGrid note says so", "Caches 2-12: shot 5-10, preroll 3, post-roll 2"
+check("roll: no edit range on ShotGrid -> the timeline is the shot, the note says so",
+      "Caches 2-12: shot 5-10 (timeline), preroll 3, post-roll 2"
       in (uploads[-1].get("notes") or str(uploads[-1])))
+check("... and the Publish window warns", any("no edit range" in w for w in plan["warnings"]))
+# The edit on ShotGrid is the shot (2026-12-01: "the tool needs to not depend
+# on the framerange in the scene"): 4 frames in the edit -> 1001-1004,
+# whatever the timeline shows.
+cmds.file(scene, open=True, force=True)
+real_edit = anim.cam.shot_edit_range
+anim.cam.shot_edit_range = lambda sg, shot: {"source": "shot", "cutIn": 0, "cutOut": 3,
+                                             "cutDuration": 4}
+cmds.playbackOptions(minTime=990, maxTime=1020)
+cmds.file(save=True, force=True)
+plan = anim.publish_anim(scene, H, SC, objs, caches=["abc"], roll=(3, 2))
+anim.cam.shot_edit_range = real_edit
+_info = json.load(open(os.path.join(caches, "EAP_010_010_ball_anim_v%03d.json" % plan["version"])))
+check("roll: the shot from the ShotGrid edit, not the timeline (990-1020)",
+      (_info["start"], _info["end"], _info["shot_start"], _info["shot_end"])
+      == (998, 1006, 1001, 1004) and not any("no edit range" in w for w in plan["warnings"]))
+check("... the note says ShotGrid edit",
+      "Caches 998-1006: shot 1001-1004 (ShotGrid edit), preroll 3, post-roll 2"
+      in (uploads[-1].get("notes") or str(uploads[-1])))
+check("edit_shot_range: no edit -> None; cut 0-80 -> 1001-1081",
+      anim.edit_shot_range({"source": "none"}) is None
+      and anim.edit_shot_range({"source": "shot", "cutIn": 0, "cutOut": 80}) == (1001, 1081))
 cmds.file(scene, open=True, force=True)
 cmds.playbackOptions(minTime=1, maxTime=10)
 cmds.file(save=True, force=True)

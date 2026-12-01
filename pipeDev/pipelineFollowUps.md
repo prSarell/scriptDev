@@ -41,7 +41,14 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       artist needs the freedom to use from 1001 to 1 if required for
       preroll"). BUILT:** Publish window Preroll / Post-roll ticks + frame
       counts (off by default; preroll back to frame 1). Only the caches get
-      the frames; the shot file, keys and movie stay on the timeline. The
+      the frames; the shot file, keys and movie stay on the timeline.
+      DECIDED 2026-12-01 ("the tool needs to not depend on the framerange in
+      the scene"): the caches' SHOT range comes from the ShotGrid edit (cut
+      in/out or the newest Cut's duration), counted from 1001 (SEQ010_120:
+      1001-1081, its timeline is 1001-1101); no edit on ShotGrid -> the
+      timeline, with a warning. Caches only: the movie follows the timeline.
+      Show Preroll Range / Show Shot Range button widens the timeline round
+      the ShotGrid shot; Publish puts it back first. The
       cache .json records start/end plus shot_start/shot_end, preroll,
       postroll; the ShotGrid note says so. OPEN: should Build / Lighting
       trim to the shot range or use shot_start (today they just get the

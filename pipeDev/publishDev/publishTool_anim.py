@@ -768,6 +768,35 @@ def check_roll(roll, start):
     return pre, post
 
 
+# The shot's frames for its caches come from the edit on ShotGrid, not the
+# timeline (user, 2026-12-01: "the tool needs to not depend on the
+# framerange in the scene, it needs to get that data from somewhere else";
+# chose "ShotGrid edit", caches only: the movie still follows the timeline).
+# Shots start at frame 1001 in the pipe; the edit gives the length.
+FIRST_FRAME = 1001
+
+
+def edit_shot_range(edit):
+    """(start, end) of the shot from a ShotGrid edit range
+    (publishTool_camera.shot_edit_range), counted from FIRST_FRAME, or None
+    when ShotGrid has no length for it."""
+    edit = edit or {}
+    if edit.get("source", cam.EDIT_NONE) == cam.EDIT_NONE:
+        return None
+    length = edit.get("cutDuration")
+    if not length and edit.get("cutIn") is not None and edit.get("cutOut") is not None:
+        length = edit["cutOut"] - edit["cutIn"] + 1
+    if not length or length < 1:
+        return None
+    return FIRST_FRAME, FIRST_FRAME + int(length) - 1
+
+
+def shotgrid_shot_range(film, shot, h_root):
+    """(start, end) of a shot from its edit on ShotGrid, or None."""
+    sg_shot = cam.find_shotgrid_shot({"film": film, "shot": shot}, h_root)
+    return edit_shot_range(cam.shot_edit_range(api._shotgrid().get_connection(), sg_shot))
+
+
 # The timeline showing the preroll range (user, 2026-12-01: "a button next
 # to the preroll that toggles between preroll frame range and shot frame
 # range"). The shot's range is kept in the scene while it does, because
@@ -786,13 +815,15 @@ def saved_shot_range():
         return None
 
 
-def show_roll_range(pre, post):
-    """Widen the timeline to the shot plus its preroll and post-roll,
-    remembering the shot's range. Returns (first, last)."""
-    shot = saved_shot_range() or (int(cmds.playbackOptions(query=True, minTime=True)),
-                                  int(cmds.playbackOptions(query=True, maxTime=True)))
+def show_roll_range(pre, post, shot_range=None):
+    """Widen the timeline to the shot plus its preroll and post-roll (the
+    shot from ShotGrid's edit when given, else the timeline), remembering
+    the timeline's own range to go back to. Returns (first, last)."""
+    timeline = saved_shot_range() or (int(cmds.playbackOptions(query=True, minTime=True)),
+                                      int(cmds.playbackOptions(query=True, maxTime=True)))
+    shot = shot_range or timeline
     pre, post = check_roll((pre, post), shot[0])
-    cmds.fileInfo(SHOT_RANGE_INFO, "%d %d" % shot)
+    cmds.fileInfo(SHOT_RANGE_INFO, "%d %d" % timeline)
     first, last = shot[0] - pre, shot[1] + post
     cmds.playbackOptions(minTime=first, maxTime=last, animationStartTime=min(
         first, cmds.playbackOptions(query=True, animationStartTime=True)),
@@ -1029,7 +1060,7 @@ def write_anim(items, plan, start, end, scene_path):
                 if item["kind"] == "shot" and plan.get("caches"):
                     shot_look, look_files = export_shot_look(item, files, plan)
                     written += look_files
-                first, last = cache_range(plan, start, end)
+                first, last = cache_range(plan, *(plan.get("shot_range") or (start, end)))
                 with _StageAsMaya(item) if plan.get("caches") else _Nothing():
                     for fmt in plan.get("caches") or ():
                         cache, cache_info = files["caches"][fmt]
@@ -1110,7 +1141,6 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     show_shot_range()       # the shot is what the timeline shows, not its preroll view
     start = int(cmds.playbackOptions(query=True, minTime=True))
     end = int(cmds.playbackOptions(query=True, maxTime=True))
-    plan["roll"] = check_roll(roll, start) if plan["caches"] else (0, 0)
     if camera:
         camera = cam.check_camera([camera])
         cam_plan = cam.plan_camera(scene_path, h_root, scratch_root, department=publish_for)
@@ -1124,6 +1154,22 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
             cam_plan["edit_range"] = {"source": cam.EDIT_NONE, "cut": "", "error": str(e)}
         edit_warning = cam.edit_range_warning(cam_plan["edit_range"], start, end)
     plan["camera_plan"] = cam_plan
+    # The caches' shot: the edit on ShotGrid, not the timeline (2026-12-01).
+    plan["roll"], plan["shot_range"] = (0, 0), None
+    if plan["caches"]:
+        if cam_plan:
+            edit = cam_plan["edit_range"]
+        else:
+            try:
+                edit = cam.shot_edit_range(api._shotgrid().get_connection(), plan["sg_shot"])
+            except Exception as e:
+                edit = {"source": cam.EDIT_NONE, "error": str(e)}
+        plan["shot_range"] = edit_shot_range(edit)
+        if not plan["shot_range"]:
+            plan["shot_range"] = (start, end)
+            plan["range_warning"] = ("ShotGrid has no edit range for %s, so the caches used "
+                                     "the timeline (%d-%d) as the shot." % (plan["shot"], start, end))
+        plan["roll"] = check_roll(roll, plan["shot_range"][0])
     api.check_rv()
     if not camera:
         camera = SHOT_CAMERA if cam.camera_transform(SHOT_CAMERA) else None
@@ -1152,10 +1198,12 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
         " (Final: %s caches)" % " + ".join(f.upper() for f in plan["caches"])
         if plan["caches"] else "",
         ", ".join(i["label"] for i in items))]
-    if any(plan["roll"]):
-        first, last = cache_range(plan, start, end)
-        lines.append("Caches %d-%d: shot %d-%d, preroll %d, post-roll %d"
-                     % (first, last, start, end, plan["roll"][0], plan["roll"][1]))
+    if plan["caches"]:
+        first, last = cache_range(plan, *plan["shot_range"])
+        lines.append("Caches %d-%d: shot %d-%d (%s), preroll %d, post-roll %d"
+                     % ((first, last) + tuple(plan["shot_range"])
+                        + ("timeline" if plan.get("range_warning") else "ShotGrid edit",)
+                        + tuple(plan["roll"])))
     if cam_plan:
         lines.append("Camera v%03d (%s, keys baked %d-%d)%s" % (
             cam_plan["version"], cam_plan["objects"][0], start, end,
@@ -1166,7 +1214,8 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     baked = ["%s: on an animation layer, baked every frame: %s" % (i["name"], ", ".join(i["baked"]))
              for i in items if i.get("baked")]
     lines += baked
-    plan["warnings"] = list(plan.get("warnings") or []) + baked    # shown in the Publish window
+    plan["warnings"] = (list(plan.get("warnings") or []) + baked    # shown in the Publish window
+                        + ([plan["range_warning"]] if plan.get("range_warning") else []))
     lines += plan["written"]
     note = "\n".join(lines)
     if notes.strip():

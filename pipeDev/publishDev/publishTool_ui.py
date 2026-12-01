@@ -748,9 +748,18 @@ class PublishToolUI(QtWidgets.QDialog):
     def _toggle_roll_view(self, on):
         try:
             if on:
-                first, last = anim.show_roll_range(*self._roll())
-                self.status.show_message("Timeline: %d-%d (shot %d-%d plus preroll and "
-                                         "post-roll)." % ((first, last) + anim.saved_shot_range()))
+                # The shot from ShotGrid's edit, as the caches use it.
+                _, ctx = self._scene_context()
+                try:
+                    shot = anim.shotgrid_shot_range(ctx["film"], ctx["shot"],
+                                                    self._roots()[0]) if ctx else None
+                except Exception:
+                    shot = None
+                first, last = anim.show_roll_range(*self._roll(), shot_range=shot)
+                self.status.show_message(
+                    "Timeline: %d-%d (shot %d-%d %s, plus preroll and post-roll)."
+                    % ((first, last) + (shot or anim.saved_shot_range())
+                       + ("from the ShotGrid edit" if shot else "from the timeline",)))
             else:
                 shot = anim.show_shot_range()
                 if shot:
