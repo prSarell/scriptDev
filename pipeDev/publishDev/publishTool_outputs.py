@@ -382,10 +382,14 @@ def add_preview_materials(path, preview_path):
     for prim in stage.Traverse():
         if not prim.IsA(UsdShade.Material) or preview_surface(UsdShade.Material(prim)):
             continue        # already right (no collision)
+        # Arnold's pass can bind a face set (GeomSubset "subset") under the
+        # mesh, which the preview pass doesn't have (Scout's boots, hair,
+        # dress, 2026-12-01): its mesh's binding there.
+        in_preview = [preview_stage.GetPrimAtPath(p) or preview_stage.GetPrimAtPath(p.GetParentPath())
+                      for p in bound.get(prim.GetPath(), [])]
         candidates = [prim.GetPath()] + [
-            UsdShade.MaterialBindingAPI(preview_stage.GetPrimAtPath(p)).GetDirectBinding()
-            .GetMaterialPath() for p in bound.get(prim.GetPath(), [])
-            if preview_stage.GetPrimAtPath(p)]
+            UsdShade.MaterialBindingAPI(q).GetDirectBinding().GetMaterialPath()
+            for q in in_preview if q]
         found = next((c for c in candidates if c and preview_stage.GetPrimAtPath(c)
                       and preview_stage.GetPrimAtPath(c).IsA(UsdShade.Material)
                       and preview_surface(UsdShade.Material(preview_stage.GetPrimAtPath(c)))),

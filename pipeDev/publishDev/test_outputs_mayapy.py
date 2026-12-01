@@ -277,6 +277,54 @@ _m2 = UsdShade.Material(_st2.GetPrimAtPath("/mtl/bootSG2"))
 check("... its surface -> the preview network under it",
       str(_m2.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPath())
       == "/mtl/bootSG2/preview/boot")
+# Arnold's pass binds a face set under the mesh, which the preview pass
+# doesn't have (Scout's boots, hair, dress in GUI Maya): the mesh's binding.
+_cache3, _prev3 = os.path.join(_d, "c3.usda"), os.path.join(_d, "p3.usda")
+open(_cache3, "w").write("""#usda 1.0
+def Mesh "dress" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/dressSG1>
+    def GeomSubset "subset" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+        rel material:binding = </mtl/dressSG2>
+    }
+}
+def Scope "mtl" {
+    def Material "dressSG1" {
+        token outputs:surface.connect = </mtl/dressSG1/dress.outputs:surface>
+        def Shader "dress" {
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+        }
+    }
+    def Material "dressSG2" {
+        token outputs:arnold:surface.connect = </mtl/dressSG2/dress.outputs:out>
+        def Shader "dress" {
+            uniform token info:id = "arnold:lambert"
+            token outputs:out
+        }
+    }
+}
+""")
+open(_prev3, "w").write("""#usda 1.0
+def Mesh "dress" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/dressSG1>
+}
+def Scope "mtl" {
+    def Material "dressSG1" {
+        token outputs:surface.connect = </mtl/dressSG1/dress.outputs:surface>
+        def Shader "dress" {
+            uniform token info:id = "UsdPreviewSurface"
+            token outputs:surface
+        }
+    }
+}
+""")
+check("a face set bound to Arnold's copy: found through its mesh in the preview pass",
+      out.add_preview_materials(_cache3, _prev3) == ["dressSG2"])
+_st3 = Usd.Stage.Open(_cache3)
+_m3 = UsdShade.Material(_st3.GetPrimAtPath("/mtl/dressSG2"))
+check("... the face set's material now has a viewport surface",
+      str(_m3.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPath())
+      == "/mtl/dressSG2/preview/dress")
 
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 shutil.rmtree(base, ignore_errors=True)
