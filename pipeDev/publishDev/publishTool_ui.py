@@ -57,7 +57,7 @@ DEPT_LABELS[env.ENV_CODE] = env.ENV_LABEL       # an environment row is Modeling
 SHOT_PUBLISH = dict((code, live) for _, code, live in anim.PUBLISH_FOR)
 # The picker's Department dropdown: the pipe's department list, exactly,
 # whatever Asset or Shot says (LOCKED, user 2026-10-30, api.DEPARTMENTS).
-# FX and Lighting can't publish yet: listed, greyed out.
+# Lighting can't publish a shot yet: listed, greyed out (FX can, 2026-12-01).
 PICKER_DEPARTMENTS = [(label, code, picker.ANY, SHOT_PUBLISH.get(code, True))
                       for label, code in api.DEPARTMENTS]
 # ShotSub frames for an environment published from a shot scene.
@@ -258,7 +258,7 @@ OUTPUT_COLUMN = 5
 
 
 def _is_anim_cache_row(row):
-    return row["code"] == anim.ANIM_CODE and row.get("publish_for") == anim.ANIM_CODE
+    return row["code"] == anim.ANIM_CODE and row.get("publish_for") in anim.CACHE_DEPARTMENTS
 
 
 def _output_cell(row, key):

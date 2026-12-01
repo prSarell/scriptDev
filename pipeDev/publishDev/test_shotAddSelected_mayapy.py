@@ -61,9 +61,9 @@ def dept_list():
     model = p.dept_combo.model()
     return [(model.item(i).text(), model.item(i).isEnabled()) for i in range(model.rowCount())]
 # The pipe's department list, LOCKED (user, 2026-10-30), whatever Asset or
-# Shot says. No Environment; FX and Lighting can't publish yet.
+# Shot says. No Environment; Lighting can't publish yet (FX can, 2026-12-01).
 LOCKED = [("Modeling", True), ("Rigging", True), ("Creature", True), ("LookDev", True),
-          ("Layout", True), ("Animation", True), ("FX (coming soon)", False),
+          ("Layout", True), ("Animation", True), ("FX", True),
           ("Lighting (coming soon)", False)]
 check("Shot: Department is the locked list", dept_list() == LOCKED)
 p.kind_combo.setCurrentIndex(p.kind_combo.findData("asset"))

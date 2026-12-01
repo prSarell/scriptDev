@@ -58,6 +58,12 @@ _REQUIRED_KEYS = ("site_url", "script_name", "api_key")
 _STUDENT_IDENTITY_FILENAME = "shotSub_student.json"
 _STUDENT_EMAIL_DOMAIN = "student.rmit.edu.au"
 _STUDENT_ID_DIGITS_RE = re.compile(r"^s?(\d+)$", re.IGNORECASE)
+# A staff number (e131988): looked up on ShotGrid's HumanUser.sg_rmit_id,
+# the field the pipe's people carry (2026-12-01: typing e131988 into
+# shotSub left ShotGrid not knowing who you were).
+_STAFF_ID_RE = re.compile(r"^e\d+$", re.IGNORECASE)
+RMIT_ID_FIELD = "sg_rmit_id"
+_staff_logins = {}
 
 # Cached after the first successful load -- see jiffySG.py's identical
 # cache for why this matters (cmds.internalVar is main-thread-only), kept
@@ -142,10 +148,27 @@ def _student_login_from_identity_file():
         return None
     if "@" in value:
         return value
+    if _STAFF_ID_RE.match(value):
+        return _staff_login(value.lower())
     match = _STUDENT_ID_DIGITS_RE.search(value)
     if not match:
         return None
     return "s{0}@{1}".format(match.group(1), _STUDENT_EMAIL_DOMAIN)
+
+
+def _staff_login(rmit_id):
+    """The ShotGrid login of the person whose sg_rmit_id is rmit_id (e.g.
+    e131988), asked once per session with the script's own key, or None."""
+    if rmit_id not in _staff_logins:
+        try:
+            config = _load_config()
+            sg = shotgun_api3.Shotgun(config["site_url"], script_name=config["script_name"],
+                                      api_key=config["api_key"])
+            user = sg.find_one("HumanUser", [[RMIT_ID_FIELD, "is", rmit_id]], ["login"])
+            _staff_logins[rmit_id] = (user or {}).get("login") or None
+        except Exception:
+            return None         # not cached: try again next time
+    return _staff_logins[rmit_id]
 
 
 def current_login():

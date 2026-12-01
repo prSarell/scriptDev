@@ -315,7 +315,9 @@ def list_shot_cameras(h_root, film, seq, shot):
 # FBX (skeleton + skin) referenced (user, 2026-11-25).
 CACHE_FORMATS = ("abc", "usd", "fbx")
 CACHE_FOLDERS = {"abc": "alembic", "usd": "usd", "fbx": "fbx"}   # publishTool_anim.CACHE_FOLDER
-CACHE_RE = re.compile(r"^(?P<item>.+)_anim_v(?P<version>\d{3})\.(?P<ext>abc|usd|fbx)$",
+# <shot>_<item>_<dept>_v###: Animation's caches, and FX's (2026-12-01).
+CACHE_DEPARTMENTS = ("anim", "fx")
+CACHE_RE = re.compile(r"^(?P<item>.+)_(?P<dept>anim|fx)_v(?P<version>\d{3})\.(?P<ext>abc|usd|fbx)$",
                       re.IGNORECASE)
 
 
@@ -334,32 +336,37 @@ def cache_format(published):
     return published.get("format") or "abc"
 
 
-def cache_asset_name(item, fmt):
+def cache_asset_name(item, fmt, department="anim"):
     """A cache entry's asset name: the item for an Alembic (as before
     2026-11-25, so scenes built then still match), item_usd / item_fbx for
-    the others, so each format is its own row, namespace and record."""
-    return item if fmt == "abc" else "%s_%s" % (item, fmt)
+    the others, so each format is its own row, namespace and record. Not
+    Animation's (FX, 2026-12-01): item_fx, item_fx_usd..., so FX's dress
+    never shares a row with an Animation item of the same name."""
+    base = item if department == "anim" else "%s_%s" % (item, department)
+    return base if fmt == "abc" else "%s_%s" % (base, fmt)
 
 
 def _cache_people(caches, fmt):
-    """[(login, folder)] under a shot's cache\\<format folder>: the
-    per-department folders (spec §4g) and, for Alembic, the per-person
-    ones from before 2026-11-23."""
+    """[(login, folder, department)] under a shot's cache\\<format folder>:
+    the per-department folders (spec §4g) and, for Alembic, the per-person
+    ones from before 2026-11-23 (Animation's)."""
     people = []
     for name in sorted(os.listdir(caches)):
         folder = os.path.join(caches, name)
         if not os.path.isdir(folder):
             continue
         if name.lower() in [d.lower() for d in pub.DEPT_FOLDERS]:
-            people += [(login, os.path.join(folder, login)) for login in sorted(os.listdir(folder))
+            people += [(login, os.path.join(folder, login), name.lower())
+                       for login in sorted(os.listdir(folder))
                        if os.path.isdir(os.path.join(folder, login))]
         elif fmt == "abc":
-            people.append((name, folder))
+            people.append((name, folder, "anim"))
     return people
 
 
-def list_shot_caches(h_root, film, seq, shot):
-    """The shot's published animation caches on the H drive (everyone's),
+def list_shot_caches(h_root, film, seq, shot, department=None):
+    """The shot's published caches on the H drive (everyone's; Animation's
+    and FX's, or only department's: 'department' on each),
     one entry per item and format, shaped like list_published()'s, plus
     'kind': 'cache', 'format': 'abc' / 'usd' / 'fbx', 'item', 'label' (what
     the Item dropdown shows, e.g. scout_ABC), 'cache_info': {vid: the
@@ -372,12 +379,14 @@ def list_shot_caches(h_root, film, seq, shot):
         caches = os.path.join(shot_folder(h_root, film, seq, shot), "cache", CACHE_FOLDERS[fmt])
         if not os.path.isdir(caches):
             continue
-        for login, folder in _cache_people(caches, fmt):
+        for login, folder, dept in _cache_people(caches, fmt):
+            if department and dept != department.lower():
+                continue
             for name in os.listdir(folder):
                 if not name.lower().startswith(shot.lower() + "_"):
                     continue
                 m = CACHE_RE.match(name[len(shot) + 1:])
-                if not m or m.group("ext").lower() != fmt:
+                if not m or m.group("ext").lower() != fmt or m.group("dept").lower() != dept:
                     continue
                 path = os.path.join(folder, name)
                 info = _read_json(os.path.splitext(path)[0] + ".json")
@@ -385,9 +394,10 @@ def list_shot_caches(h_root, film, seq, shot):
                     continue
                 stamp = info.get("asset") or {}
                 item = info.get("item") or m.group("item")
-                key = (stamp.get("assetType") or "shot", item, fmt)
+                key = (stamp.get("assetType") or "shot", item, fmt, dept)
                 entry = groups.setdefault(key, {
-                    "kind": "cache", "asset_type": key[0], "asset": cache_asset_name(item, fmt),
+                    "kind": "cache", "asset_type": key[0],
+                    "asset": cache_asset_name(item, fmt, dept), "department": dept,
                     "code": CACHE_CODE, "format": fmt, "item": item,
                     "stamp_asset": stamp.get("asset") or item,
                     "versions": {}, "info": {}, "cache_info": {}})
@@ -1471,8 +1481,8 @@ def shot_items(h_root, film, seq, shot, department):
                 versions=dict((v, camera["versions"][v]) for v in vids),
                 info=dict((v, camera["info"][v]) for v in vids),
                 files=dict((v, camera["files"][v]) for v in vids))))
-    if department in (CACHE_DEPARTMENT, None):
-        for cache in list_shot_caches(h_root, film, seq, shot):
+    if department in CACHE_DEPARTMENTS + (None,):
+        for cache in list_shot_caches(h_root, film, seq, shot, department):
             found.append(dict(cache, asset="%s_%s" % (shot, cache["asset"]),
                               from_shot=(seq, shot)))
     return found

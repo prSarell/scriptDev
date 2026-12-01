@@ -12,6 +12,26 @@ ok = []
 def check(label, cond):
     ok.append(bool(cond)); print("PASS" if cond else "FAIL", label)
 
+# A fake ShotGrid: this test is about cleanup, not this machine's ShotGrid
+# sign-in (2026-12-01 it failed when the real sign-in changed).
+class FakeConn(object):
+    def find(self, *a, **k):
+        return []
+
+    def find_one(self, *a, **k):
+        return None
+
+    def update(self, *a, **k):
+        pass
+
+
+class FakeSG(object):
+    def get_connection(self):
+        return FakeConn()
+
+
+api._shotgrid = lambda: FakeSG()
+
 base = tempfile.mkdtemp(prefix="pubclean_")
 project = os.path.join(base, "backpack")
 H, S = os.path.join(base, "H"), os.path.join(base, "S")

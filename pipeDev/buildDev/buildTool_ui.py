@@ -402,7 +402,7 @@ class BuildShotTab(QtWidgets.QWidget):
         if self._target_shot and tuple(self._target_shot) == (film, seq, shot):
             return [p for p in self._published if p.get("kind") in SHOT_ITEMS
                     and (code is None
-                         or p.get("kind") == "cache" and code == api.CACHE_DEPARTMENT
+                         or p.get("kind") == "cache" and p.get("department", "anim") == code
                          or p.get("kind") == "camera" and any(
                              api._camera_published_from(f["map"]) == code
                              for f in p["files"].values()))]
@@ -588,7 +588,7 @@ class BuildShotTab(QtWidgets.QWidget):
 
     def _add_shot_caches(self):
         """The shot's own caches in the open scene join the list (ticked when
-        out of date). In an Animation scene its newest caches also join
+        out of date). In an Animation (or FX) scene its own newest caches also join
         unticked, to compare: they're Animation's own publishes. Any other
         department takes them from Animation's list (Load list) or with
         Type and Item (spec §4o: only what that department published)."""
@@ -604,7 +604,7 @@ class BuildShotTab(QtWidgets.QWidget):
                 # Not built yet: only the newest caches, to compare (user,
                 # 2026-11-30); what the scene has is always listed.
                 if (self._key(p) not in latest
-                        or self._department != api.CACHE_DEPARTMENT):
+                        or p.get("department", "anim") != self._department):
                     continue
                 row["checked"] = False
             self._rows.append(row)

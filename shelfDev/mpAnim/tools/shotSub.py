@@ -168,7 +168,7 @@ class ShotSub(object):
         cmds.text(label="Student # / Staff Email")
         self.widgets["identity_id_field"] = cmds.textField(
             text=(self.read_student_identity() or {}).get("student_id", ""),
-            annotation="Student number (e.g. S4177501) or your full ShotGrid/staff "
+            annotation="Student number (S4177501), staff number (e131988) or your full ShotGrid "
                        "email: who you are on ShotGrid (Publish uses it too).",
             changeCommand=lambda text: self.set_student_id(text.strip()),
         )

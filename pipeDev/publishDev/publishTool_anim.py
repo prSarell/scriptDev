@@ -55,6 +55,10 @@ import publishTool_camera as cam
 from publishTool_api import PublishError
 
 ANIM_CODE = "anim"
+FX_CODE = "fx"
+# The shot departments whose publishes make caches (FX: user, 2026-12-01,
+# "I want to be able to make an FX with the dress only").
+CACHE_DEPARTMENTS = (ANIM_CODE, FX_CODE)
 ANIM_LABEL = "Animation"
 LAYOUT_CODE = "layout"
 BLOCKING, FINAL, LAYOUT = "blocking", "final", "layout"
@@ -67,9 +71,10 @@ CACHE_EXT = {"abc": ".abc", "usd": ".usd", "fbx": ".fbx"}
 CACHE_FOLDER = {"abc": "alembic", "usd": "usd", "fbx": "fbx"}
 # What a shot publish is for: the stage dropdown (user, 2026-10-19). Layout
 # publishes the same as animation, approved on the Layout task, never with
-# caches. Lighting and FX come later. (label, code, live)
+# caches. FX publishes what it simulated, like Animation (2026-12-01).
+# Lighting comes later. (label, code, live)
 PUBLISH_FOR = [("Layout", LAYOUT_CODE, True), ("Animation", ANIM_CODE, True),
-               ("Lighting", "lighting", False), ("FX", "fx", False)]
+               ("Lighting", "lighting", False), ("FX", FX_CODE, True)]
 PUBLISH_FOR_LABELS = dict((c, l) for l, c, _ in PUBLISH_FOR)
 SHOT_CAMERA = "camera1"              # Build always makes the shot camera camera1
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
@@ -149,7 +154,21 @@ def driven(nodes):
                 continue            # keys: counted as animated already
             if cmds.ls(src, type=CONSTRAINTS) or not set(cmds.ls(src, uuid=True)) & inside:
                 return True
+    # A mesh that deforms over time with nothing keyed on it: a cloth sim
+    # (2026-12-01, the dress for FX), a cache, a skin.
+    shapes = cmds.listRelatives(nodes, allDescendents=True, fullPath=True,
+                                type=("mesh", "nurbsSurface", "nurbsCurve")) or []
+    shapes += cmds.ls(nodes, type=("mesh", "nurbsSurface", "nurbsCurve"), long=True) or []
+    if shapes:
+        history = cmds.listHistory(shapes) or []
+        if set(cmds.nodeType(h) for h in history) & DEFORMING:
+            return True
     return False
+
+
+# History that makes a shape change over time (see driven()).
+DEFORMING = {"nCloth", "nucleus", "nRigid", "hairSystem", "AlembicNode", "cacheFile",
+             "skinCluster", "blendShape", "time", "expression", "mayaUsdProxyShape"}
 
 
 def moves(item):
@@ -465,7 +484,7 @@ def plan_anim(scene_path, h_root, scratch_root, items=None, publish_for=ANIM_COD
     """Work out where a Layout or Animation publish would go, without
     touching anything. Uses the camera publish's shot checks. Each stage
     has its own version series."""
-    if publish_for not in (LAYOUT_CODE, ANIM_CODE):
+    if publish_for not in (LAYOUT_CODE,) + CACHE_DEPARTMENTS:
         raise PublishError("%s publishes aren't built yet."
                            % PUBLISH_FOR_LABELS.get(publish_for, publish_for))
     plan = cam.plan_camera(scene_path, h_root, scratch_root)
@@ -519,8 +538,9 @@ def plan_anim(scene_path, h_root, scratch_root, items=None, publish_for=ANIM_COD
 
 
 def cache_formats(publish_for, caches):
-    """The cache formats this publish makes: what's ticked, Animation only."""
-    if publish_for != ANIM_CODE:
+    """The cache formats this publish makes: what's ticked, Animation and
+    FX only."""
+    if publish_for not in CACHE_DEPARTMENTS:
         return []
     return [fmt for fmt in CACHE_FORMATS if fmt in (caches or ())]
 
@@ -535,8 +555,9 @@ def publish_stage(sg_shot, publish_for=ANIM_CODE, caches=()):
                     ("animation", Final task)."""
     if publish_for == LAYOUT_CODE:
         return LAYOUT, api.task_on(sg_shot, "Layout")
+    # Animation's Final task, FX's VFX (api.department_task).
     return (FINAL if cache_formats(publish_for, caches) else ANIMATION,
-            api.task_on(sg_shot, "Final"))
+            api.task_on(sg_shot, api.department_task("shot", publish_for)))
 
 
 # ---------------------------------------------------------------------------
@@ -884,7 +905,7 @@ def export_shot_look(item, files, plan):
     import publishTool_look as look
     import publishTool_textures as tex
     look_plan = {"dest": files["keys"], "h_folder": os.path.dirname(files["keys"]),
-                 "login": plan["login"], "asset": item["name"], "code": ANIM_CODE,
+                 "login": plan["login"], "asset": item["name"], "code": plan["code"],
                  "version": plan["version"], "root": plan.get("root", "")}
     with tex.PublishedTextures(tex.collect([item["root"]]), look_plan):
         paths = look.export_look(look_plan, [item["root"]])
