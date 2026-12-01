@@ -10,6 +10,22 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **FX publishes from a shot (user, 2026-12-01: "I want to be able to
+      make an FX with the dress only"; chose the simple version).** BUILT
+      `8dae702`: Publish Department FX (no longer greyed out) publishes
+      the selected sim like Animation: `cache\<fmt>x\<login>      <shot>_<item>_fx_v###`, FX's own versions, ShotGrid range + roll,
+      Version on the VFX task. Build: Add to list > Shot > FX lists them
+      (`<item>_fx_USD`), separate from Animation's. A mesh deforming with
+      no keys (nCloth, skin, cache) now caches the whole range, not one
+      frame. SIMPLE VERSION: the lighter hides Scout's own dress by hand.
+      LATER (user's option 1): Publish asks what the FX item replaces and
+      Build hides it. Hand test: publish the dress as FX, Build in Lighting.
+- [x] **ShotGrid sign-in broke 2026-12-01 14:39:** the new shotSub saved
+      "e131988" in the Student # field, which shotgridConnect didn't
+      understand (student number or email only), so Publish and shotSub
+      couldn't sign in. Fixed `8dae702`: a staff number signs in through
+      HumanUser.sg_rmit_id. Reinstall to get it.
+
 - [ ] **shotSub on the pipe (user, 2026-12-01: "bring shotsub inline with how
       our publish tool is working... define the department the shot sub is
       coming from"; pipe-only, "our pipe will completely replace what they
