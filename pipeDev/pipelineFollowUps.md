@@ -10,6 +10,16 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **renderSub doesn't learn a cloud render's real size (found
+      2026-12-01).** SEQ010_120's cached Lighting render v008 went as 3
+      parts on the default guess (3.5 MB/frame); all 3 parts still say
+      upload_mb 0, so the next render guesses the same.
+      `FlowJob._note_upload_size` measures the part's exported USD while
+      it's uploading, and these were gone before it looked. Measure it as
+      soon as the export writes it (or from FlowRenderMaya.log). Upload
+      itself was fine: no 10-minute error with the cached scene. v008
+      published 17:14 (Version 7037).
+
 - [ ] **Sim caches exploded at their first frame (user, 2026-12-01: the FX
       dress "just snaps into position at frame 1001 and explodes").** The
       FX scene was right (nucleus start 971, Scout v021 with preroll); the
