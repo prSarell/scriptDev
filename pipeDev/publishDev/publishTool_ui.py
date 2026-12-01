@@ -705,6 +705,7 @@ class PublishToolUI(QtWidgets.QDialog):
         self.table.resizeColumnsToContents()
         self.table.blockSignals(False)
         cache_rows = [row for row in self._rows if _is_anim_cache_row(row)]
+        self._roll_from_animation(ctx, cache_rows)
         # Preroll reaches back to frame 1 at most (from the shot's start,
         # also while the timeline shows the preroll range).
         shot = anim.saved_shot_range()
@@ -776,6 +777,33 @@ class PublishToolUI(QtWidgets.QDialog):
         self.roll_view_btn.setChecked(showing)
         self.roll_view_btn.setText("Show Shot Range" if showing else "Show Preroll Range")
         self.roll_view_btn.blockSignals(False)
+
+    _roll_shot = None       # the shot whose Animation roll was put in the boxes
+
+    def _roll_from_animation(self, ctx, cache_rows):
+        """FX (and Creature) rows start with Animation's preroll / post-roll
+        from the ShotGrid Shot, once per shot, so nobody types them again
+        (user, 2026-12-01). The artist can still change them."""
+        if not (ctx and ctx.get("kind") == "shot"):
+            return
+        if not any(row.get("publish_for") in anim.ROLL_DEPARTMENTS for row in cache_rows):
+            return
+        key = (ctx["film"], ctx["shot"])
+        if key == self._roll_shot:
+            return
+        self._roll_shot = key
+        try:
+            roll = anim.animation_roll(ctx["film"], ctx["shot"], self._roots()[0])
+        except Exception:
+            roll = None
+        if not roll:
+            return
+        for name, frames in zip(("pre", "post"), roll):
+            self.roll_chk[name].setChecked(bool(frames))
+            if frames:
+                self.roll_spin[name].setValue(frames)
+        self.status.show_message("Preroll %d / post-roll %d: Animation's for %s (from "
+                                 "ShotGrid)." % (roll + (ctx["shot"],)))
 
     def _roll(self):
         """(preroll, post-roll) frames ticked for the caches."""

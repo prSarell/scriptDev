@@ -10,6 +10,16 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Animation's preroll/post-roll for FX (user, 2026-12-01: "when anim
+      publishes a cache with pre and post roll that data needs to go to
+      shotgrid and be stored in the pipe so fx publish knows").** BUILT:
+      ShotGrid Shot fields Preroll (sg_preroll) and Post-roll
+      (sg_post_roll), made 2026-12-01 on the dsc site. An Animation caches
+      publish writes them; FX rows in Publish start with them ticked; Build
+      in an FX/Creature scene sets the timeline to the ShotGrid shot plus
+      the roll (SEQ010_120: 971-1091). SEQ010_120's fields are still empty
+      (v021 predates this): the next Animation caches publish fills them.
+
 - [x] **ShotGrid sign-in comes from the pipe, not shotSub (user, 2026-12-01:
       "I don't want shot sub to define how I get to shotgrid like it use
       to").** shotgridConnect.current_login(): config sudo_as_login (staff

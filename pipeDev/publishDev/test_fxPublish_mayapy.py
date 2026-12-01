@@ -113,6 +113,58 @@ check("Build: Animation's items for the shot don't include them",
       not [p for p in build.shot_items(H, "NWF_SHF", "SEQ010", "SEQ010_120", "anim")
            if p.get("kind") == "cache"])
 
+# --- Animation's roll on the ShotGrid Shot, for FX (user, 2026-12-01) -------
+updates, stored = [], {}
+
+
+class RollConn(FakeConn):
+    def update(self, kind, eid, data):
+        updates.append((kind, eid, data))
+        stored.update(data)
+
+    def find_one(self, kind, filters, fields):
+        return dict(stored)
+
+
+class RollSG(FakeSG):
+    def get_connection(self):
+        return RollConn()
+
+
+api._shotgrid = lambda: RollSG()
+check("Animation's roll goes on the Shot's Preroll / Post-roll fields",
+      anim.record_roll({"id": 1185}, (30, 10)) is None
+      and updates == [("Shot", 1185, {"sg_preroll": 30, "sg_post_roll": 10})])
+check("... and reads back for FX", anim.shot_roll({"id": 1185}) == (30, 10))
+stored.clear()
+check("no roll recorded on the Shot: None", anim.shot_roll({"id": 1185}) is None)
+# An Animation caches publish records it; FX's own publish doesn't.
+updates[:] = []
+anim_scene = os.path.join(SC, *shot_rel, "scenes", "anim", "scout", "anim_001.ma")
+os.makedirs(os.path.dirname(anim_scene))
+cmds.file(rename=anim_scene)
+cmds.file(save=True, type="mayaAscii")
+anim.publish_anim(anim_scene, H, SC, [body], caches=["abc"], roll=(30, 10))
+check("an Animation caches publish records its roll on the Shot",
+      ("Shot", 1185, {"sg_preroll": 30, "sg_post_roll": 10}) in updates)
+updates[:] = []
+cmds.file(rename=scene)
+cmds.file(save=True, type="mayaAscii")
+anim.publish_anim(scene, H, SC, [dress], publish_for=anim.FX_CODE, caches=["abc"], roll=(5, 0))
+check("an FX publish leaves the Shot's roll alone",
+      not [u for u in updates if u[0] == "Shot" and "sg_preroll" in u[2]])
+
+# --- Build: an FX scene's timeline covers Animation's roll ------------------
+anim.animation_roll = lambda film, shot, h: (30, 10)
+anim.shotgrid_shot_range = lambda film, shot, h: (1001, 1081)
+api.get_root = lambda key: H if key == api.H_DRIVE else SC
+shot_dir = os.path.join(SC, *shot_rel)
+check("Build in an FX scene: the shot plus Animation's preroll / post-roll (971-1091)",
+      (build._roll_range(shot_dir) or ())[:2] == (971, 1091))
+cmds.file(rename=anim_scene)
+cmds.file(save=True, type="mayaAscii")
+check("... not in an Animation scene", build._roll_range(shot_dir) is None)
+
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 sys.stdout.flush()
 os._exit(0 if all(ok) else 1)

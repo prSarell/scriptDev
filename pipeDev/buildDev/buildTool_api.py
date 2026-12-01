@@ -1787,6 +1787,10 @@ def apply_camera_range(shot_dir, files=None):
         start, end = int(mapping["start"]), int(mapping["end"])
     except (IOError, OSError, ValueError, KeyError, TypeError):
         return []
+    source = "from the camera publish"
+    rolled = _roll_range(shot_dir)
+    if rolled:
+        start, end, source = rolled
     current = (cmds.playbackOptions(query=True, minTime=True),
                cmds.playbackOptions(query=True, maxTime=True),
                cmds.playbackOptions(query=True, animationStartTime=True),
@@ -1795,7 +1799,32 @@ def apply_camera_range(shot_dir, files=None):
         return []
     cmds.playbackOptions(minTime=start, maxTime=end,
                          animationStartTime=start, animationEndTime=end)
-    return ["frame range set to %d-%d, from the camera publish" % (start, end)]
+    return ["frame range set to %d-%d, %s" % (start, end, source)]
+
+
+def _roll_range(shot_dir):
+    """In an FX or Creature scene: (start, end, what it is) covering the
+    shot (its ShotGrid edit) plus Animation's preroll / post-roll from the
+    ShotGrid Shot, the frames Animation's caches hold (user, 2026-12-01: FX
+    should know without setting it by hand). None anywhere else, or when
+    ShotGrid has no roll for the shot."""
+    try:
+        import publishTool_anim as anim
+        scene = cmds.file(query=True, sceneName=True) or ""
+        _, rel = pub.find_film_folder(scene)
+        if pub.scene_department(rel) not in anim.ROLL_DEPARTMENTS:
+            return None
+        place = pub.pipe_place(shot_dir)
+        h_root = pub.resolve_root(pub.get_root(pub.H_DRIVE))
+        roll = anim.animation_roll(place["film"], place["name"], h_root)
+        shot = anim.shotgrid_shot_range(place["film"], place["name"], h_root)
+    except Exception:
+        return None
+    if not (roll and shot and any(roll)):
+        return None
+    return (shot[0] - roll[0], shot[1] + roll[1],
+            "the shot (%d-%d) plus Animation's preroll %d / post-roll %d" % (
+                shot + roll))
 
 
 # ---------------------------------------------------------------------------

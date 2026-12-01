@@ -818,6 +818,41 @@ def shotgrid_shot_range(film, shot, h_root):
     return edit_shot_range(cam.shot_edit_range(api._shotgrid().get_connection(), sg_shot))
 
 
+# Animation's preroll / post-roll for the shot, kept on the ShotGrid Shot
+# (user, 2026-12-01: "when anim publishes a cache with pre and post roll that
+# data needs to go to shotgrid and be stored in the pipe so fx publish knows
+# without having to manually set" it). Animation's caches publish writes
+# them; FX's publish and Build read them.
+ROLL_FIELDS = ("sg_preroll", "sg_post_roll")
+ROLL_DEPARTMENTS = (FX_CODE, "creature")      # they work from Animation's caches
+
+
+def record_roll(sg_shot, roll):
+    """Put an Animation caches publish's (preroll, post-roll) on the Shot.
+    Best effort: the publish doesn't depend on it. Returns an error text or
+    None."""
+    try:
+        api._shotgrid().get_connection().update(
+            "Shot", sg_shot["id"], dict(zip(ROLL_FIELDS, (int(n) for n in roll))))
+    except Exception as e:
+        return "Animation's preroll/post-roll wasn't recorded on ShotGrid: %s" % e
+    return None
+
+
+def shot_roll(sg_shot):
+    """Animation's (preroll, post-roll) recorded on the Shot, or None."""
+    data = api._shotgrid().get_connection().find_one(
+        "Shot", [["id", "is", sg_shot["id"]]], list(ROLL_FIELDS)) or {}
+    if all(data.get(f) is None for f in ROLL_FIELDS):
+        return None
+    return tuple(int(data.get(f) or 0) for f in ROLL_FIELDS)
+
+
+def animation_roll(film, shot, h_root):
+    """Animation's (preroll, post-roll) for a shot from ShotGrid, or None."""
+    return shot_roll(cam.find_shotgrid_shot({"film": film, "shot": shot}, h_root))
+
+
 # The timeline showing the preroll range (user, 2026-12-01: "a button next
 # to the preroll that toggles between preroll frame range and shot frame
 # range"). The shot's range is kept in the scene while it does, because
@@ -1256,6 +1291,11 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
         plan["sg_error"] = str(e)
     else:
         api.link_version_to_task(plan, plan["sg_task"])
+        if publish_for == ANIM_CODE and plan["caches"]:
+            # Animation's caches set the shot's roll for FX and Creature.
+            problem = record_roll(plan["sg_shot"], plan["roll"])
+            if problem:
+                plan.setdefault("warnings", []).append(problem)
         try:
             plan["movie_copy"] = copy_movie_for_edit(plan)
         except Exception as e:

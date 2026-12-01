@@ -229,6 +229,28 @@ check("Publish in the preroll view: the timeline goes back to the shot first",
       and not w.roll_view_btn.isChecked())
 w.roll_chk["pre"].setChecked(False)
 w.roll_chk["post"].setChecked(False)
+# FX rows start with Animation's roll from the ShotGrid Shot (2026-12-01).
+real_roll = anim.animation_roll
+anim.animation_roll = lambda film, shot, h: (30, 10)
+saved_for = [r.get("publish_for") for r in w._rows]
+for r in w._rows:
+    if r["code"] == anim.ANIM_CODE:
+        r["publish_for"] = anim.FX_CODE
+w._roll_shot = None
+w._render_table()
+check("FX rows: Preroll 30 / Post-roll 10 ticked, Animation's from ShotGrid",
+      w.roll_chk["pre"].isChecked() and w.roll_spin["pre"].value() == 30
+      and w.roll_chk["post"].isChecked() and w.roll_spin["post"].value() == 10
+      and "Animation's" in w.status._text)
+w.roll_spin["pre"].setValue(12)
+w._render_table()
+check("... and the artist's change sticks (not reset on the next refresh)",
+      w.roll_spin["pre"].value() == 12)
+for r, was in zip(w._rows, saved_for):
+    r["publish_for"] = was
+anim.animation_roll = real_roll
+w.roll_chk["pre"].setChecked(False)
+w.roll_chk["post"].setChecked(False)
 cmds.playbackOptions(minTime=1, maxTime=10)
 
 # Take them off and add them again for Layout: Layout publish.
