@@ -25,7 +25,8 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       only the environment hid every other cache. Now every item's newest
       cache for the whole shot, in the ticked formats (remembered, USD
       first time). Hand test: tick ABC + USD, Add to list > Shot > Cache.
-- [ ] **Sky still grey in v015:** hillShed's MODEL on H is still v002
+- [x] **DONE 2026-12-01: sky shows in the viewport** (hillShed model v003 ->
+      anim v017 USD cache -> Build in Lighting, hand-tested). Was: **Sky still grey in v015:** hillShed's MODEL on H is still v002
       (its USD has the broken sky material); the anim cache can only copy
       what the scene loads. Republish hillShed's model with USD (v003),
       update it in the anim scene, publish Animation again.
