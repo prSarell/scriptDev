@@ -10,6 +10,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **START HERE 2026-12-02: the dress still explodes at 1001.** Anim
+      v023's dress cache (published 17:37 as Animation, 971-1091, preroll
+      30 / post-roll 10, export started at the sim's own start 971) shows
+      "exact same problem" in Lighting: snaps into place at 1001 and
+      explodes. Not yet looked at: whether the jump is in the USD's points
+      (frame-to-frame movement around 1001) or in how Build/Lighting loads
+      it (USD stage time, the Lighting timeline starting at 1001 while the
+      cache starts at 971). Check the data first.
+
 - [ ] **renderSub doesn't learn a cloud render's real size (found
       2026-12-01).** SEQ010_120's cached Lighting render v008 went as 3
       parts on the default guess (3.5 MB/frame); all 3 parts still say
