@@ -1,7 +1,6 @@
 # Build into an asset (user, 2026-10-30): the same as building into a shot.
 # One Build button, no context: a published asset is referenced into the
-# asset scene, the asset keeps a list per department on H
-# (<asset>\data\build\<dept>.json), and Keys stay shot-only. Making a
+# asset scene (no list saved on H since spec 4o), and Keys stay shot-only. Making a
 # referenced model editable is Convert to Model's job (mpModel shelf): it
 # imports it and copies its textures into the asset's own sourceimages.
 # Replaces the Import into Asset test (2026-10-28). Never touches the real
@@ -72,15 +71,15 @@ tab = ui.BuildShotTab(lambda: (H, S), parent)
 tab.refresh()
 check("Build into the asset, Modeling",
       tab._target_asset == (FILM, "environment", "shed") and tab._target_shot is None
-      and tab.department() == "model" and "Building into asset <b>shed</b>" in tab.target_lbl.text())
+      and "Building into asset <b>shed</b>" in tab.target_lbl.text())
 check("one Build button, the same as for a shot", tab.build_btn.text() == "Build")
-check("no Keys from (keys come from shots)", tab.keys_combo.isHidden())
+check("no Keys from row (keys come from the scene's shot)", not hasattr(tab, "keys_combo"))
 check("the list starts empty (no saved list yet)", tab._rows == [])
 tab.picker.set_current(film=FILM, code="model", group="prop", name="backpack")
 tab._add_asset()
 check("+ adds the backpack, ticked, ready to build, no keys",
       [(r["asset"], r["checked"], r["keys_chosen"]) for r in tab._rows]
-      == [("backpack", True, None)] and tab.table.item(0, 6).text() == "Ready to build")
+      == [("backpack", True, None)] and tab.table.item(0, ui.COL_STATUS).text() == "Ready to build")
 tab._build_shot()
 cmds.file(save=True, type="mayaAscii")
 check("Build references it (namespace backpack), not an import",
@@ -88,12 +87,12 @@ check("Build references it (namespace backpack), not an import",
 check("recorded in the asset's manifest on scratch",
       api.manifest_key("prop", "backpack", "model") in api.read_manifest(asset_dir))
 check("the row now shows it's in the scene, up to date, unticked",
-      not tab._rows[0]["checked"] and tab.table.item(0, 6).text().startswith("Up to date"))
-h_list = api.build_list_path(api.asset_folder(H, FILM, "environment", "shed"), "model")
-check("Modeling's list for the asset saved on H (data\\build\\model.json)",
-      json.load(open(h_list))["assets"] == [api.manifest_key("prop", "backpack", "model")])
+      not tab._rows[0]["checked"] and tab.table.item(0, ui.COL_STATUS).text().startswith("Up to date"))
+check("no list written to H (spec 4o)",
+      not os.path.exists(os.path.join(api.asset_folder(H, FILM, "environment", "shed"), "data")))
 
-# Another scratch drive: the list comes back from H.
+# Another scratch drive, a new scene: no saved list any more (spec 4o), so
+# the list starts empty; the asset's own scene is its record.
 S2 = os.path.join(base, "scratch2")
 asset2 = api.asset_folder(S2, FILM, "environment", "shed")
 scene2 = os.path.join(asset2, "scenes", "model", "e131988", "shed_002.ma")
@@ -105,8 +104,7 @@ cmds.file(rename=scene2)
 cmds.file(save=True, type="mayaAscii")
 tab2 = ui.BuildShotTab(lambda: (H, S2), parent)
 tab2.refresh()
-check("another drive: the asset's list comes back from H, ticked",
-      [(r["asset"], r["checked"]) for r in tab2._rows] == [("backpack", True)])
+check("another drive, a new scene: the list starts empty", tab2._rows == [])
 tab2._repair()
 check("Repair works in an asset scene too", "Repair fixes a shot's" not in tab2.status._text)
 

@@ -7,10 +7,16 @@ made from exactly what goes in the .ma (the clean copy in its pipe group,
 no namespaces) and go in one folder beside it, so the folder can be handed
 to another program (e.g. Unreal) on its own:
 
-    <asset>\\scenes\\<login>\\<published name>_exports\\
+    <asset>\\scenes\\model\\<login>\\<published name>_exports\\   (spec §4g)
         <published name>.abc        geometry, one frame, world space, UVs
-        <published name>.usdz       USD with UsdPreviewSurface materials,
-                                    textures packed inside
+        <published name>.usd        USD with UsdPreviewSurface materials,
+                                    textures in textures\\ beside it
+                                    (relative paths); the top prim is the
+                                    default prim, kind component, and
+                                    geo|render / geo|proxy get their USD
+                                    purpose when there is a proxy (user,
+                                    2026-11-20 / 11-23; see modelTool_usd)
+        <published name>.usdz       the same, textures packed inside
         <published name>.fbx        textures embedded
         <published name>.obj/.mtl   + textures\\ (copies, .mtl points there).
                                     OBJ only carries Maya's basic shaders
@@ -23,6 +29,7 @@ No UI, so it can be tested under mayapy.
 """
 
 import os
+import posixpath
 import re
 import json
 import shutil
@@ -40,7 +47,7 @@ FORMATS = [("ABC", "abc"), ("USD", "usd"), ("FBX", "fbx"), ("OBJ", "obj")]
 FORMAT_KEYS = [key for _, key in FORMATS]
 LABELS = dict((key, label) for label, key in FORMATS)
 PLUGINS = {"abc": "AbcExport", "usd": "mayaUsdPlugin", "fbx": "fbxmaya", "obj": "objExport"}
-EXTENSIONS = {"abc": ".abc", "usd": ".usdz", "fbx": ".fbx", "obj": ".obj"}
+EXTENSIONS = {"abc": ".abc", "usd": ".usd", "fbx": ".fbx", "obj": ".obj"}   # USD: + .usdz
 FOLDER_SUFFIX = "_exports"
 REMEMBER = ("data", "publish", "outputs.json")
 
@@ -131,7 +138,12 @@ class _RealTextures(object):
             # <film>/maya/publish/<below maya> -> <h_root>\<film>\maya\<below maya>
             if len(parts) < 4 or parts[1] != "maya" or parts[2] != "publish":
                 continue
-            real = os.path.join(self.h_root, parts[0], "maya", *parts[3:]).replace("\\", "/")
+            real = os.path.join(self.h_root, parts[0], "maya", *parts[3:])
+            if not tex.exists(real):
+                # Published before this publish (another asset's textures):
+                # on H, not in this publish's staging folder.
+                real = api.on_h(real)
+            real = real.replace("\\", "/")
             locked = cmds.getAttr(plug, lock=True)
             if locked:
                 cmds.setAttr(plug, lock=False)
@@ -158,9 +170,289 @@ def _abc(roots, path, textures):
 
 
 def _usd(roots, path, textures):
+    """A plain .usd with its textures copied to textures\\ beside it, and
+    the same packed as one .usdz (user, 2026-11-20: ".usd + .usdz")."""
     cmds.select(roots, replace=True)
     cmds.mayaUSDExport(file=path.replace("\\", "/"), selection=True,
                        shadingMode="useRegistry", convertMaterialsTo=["UsdPreviewSurface"])
+    finish_usd(path, textures)
+    from pxr import Sdf, UsdUtils
+    usdz = os.path.splitext(path)[0] + ".usdz"
+    if not UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(path.replace("\\", "/")),
+                                         usdz.replace("\\", "/")) or not os.path.isfile(usdz):
+        raise PublishError("the .usdz package wasn't made")
+    return [usdz]
+
+
+# The model's USD layout (user, 2026-11-20; modelTool_usd builds it):
+#   <asset>_model_GRP   default prim, kind component
+#     geo
+#       render          purpose render: the meshes that render
+#       proxy           purpose proxy: an optional light stand-in
+#   Purposes are set only when proxy has geometry (render's proxyPrim
+#   points at it); with no proxy, render is left untagged so it shows
+#   everywhere, Maya's USD stage included (user 2026-11-23).
+#     mtl               materials (the exporter writes them)
+USD_PURPOSES = (("geo", "render", "render"), ("geo", "proxy", "proxy"))
+
+
+def finish_usd(path, textures):
+    """What mayaUSDExport leaves out: the top prim as the default prim and a
+    component (what USD tools expect of an asset), render/proxy purposes
+    (only when proxy has geometry),
+    and texture paths relative to the file (textures\\<name>, copied from
+    textures, file name -> real path) so the folder works anywhere."""
+    from pxr import Usd, UsdGeom, Kind, Sdf
+    stage = Usd.Stage.Open(path.replace("\\", "/"))
+    tops = list(stage.GetPseudoRoot().GetChildren())
+    if tops:
+        stage.SetDefaultPrim(tops[0])
+        if len(tops) == 1:
+            Usd.ModelAPI(tops[0]).SetKind(Kind.Tokens.component)
+    for top in tops:
+        geo = top.GetChild("geo")
+        parts = dict((child, geo.GetChild(child) if geo else None)
+                     for _, child, _ in USD_PURPOSES)
+        # Purposes only when there's a proxy to stand in (user 2026-11-23):
+        # Maya's USD stage draws proxy, not render, by default, so a model
+        # with render tagged and no proxy would show nothing there.
+        proxy = parts["proxy"]
+        if not (proxy and any(p.IsA(UsdGeom.Gprim) for p in Usd.PrimRange(proxy))):
+            continue
+        for group, child, purpose in USD_PURPOSES:
+            prim = parts[child]
+            if prim and prim.IsA(UsdGeom.Imageable):
+                UsdGeom.Imageable(prim).CreatePurposeAttr().Set(purpose)
+        if parts["render"]:
+            UsdGeom.Imageable(parts["render"]).SetProxyPrim(proxy)
+    folder = os.path.join(os.path.dirname(path), "textures")
+    for prim in stage.Traverse():
+        for attr in prim.GetAttributes():
+            if attr.GetTypeName() != Sdf.ValueTypeNames.Asset:
+                continue
+            value = attr.Get()
+            if not value or not value.path:
+                continue
+            name = os.path.basename(value.path.replace("\\", "/"))
+            if textures.get(name) and os.path.isfile(textures[name]):
+                files = [textures[name]]
+            else:
+                src, files = texture_files(value, path)
+                name = os.path.basename(src)
+            if not files:
+                continue
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            for f in files:             # every UDIM tile of a pattern
+                target = os.path.join(folder, os.path.basename(f))
+                if not os.path.isfile(target):
+                    shutil.copy2(f, target)
+            attr.Set(Sdf.AssetPath("./textures/" + name))
+    unlit_materials(stage)
+    stage.GetRootLayer().Save()
+
+
+CACHE_TEXTURES = "_textures"        # <cache stem>_textures\ beside a USD cache
+
+
+def texture_files(value, layer_path):
+    """(path, [files on disk]) for one of a USD layer's asset paths. A
+    UDIM pattern (<UDIM>, user 2026-12-01: "account for UDIM workflows")
+    gives every tile; [] = nothing on disk."""
+    raw = os.path.expandvars(value.path)
+    if not os.path.isabs(raw):
+        raw = os.path.join(os.path.dirname(layer_path), raw)
+    raw = os.path.normpath(raw)
+    tiles = tex.token_files(raw)
+    if tiles is not None:
+        return raw, tiles
+    src = value.resolvedPath or raw
+    return src, ([src] if os.path.isfile(src) else [])
+
+
+def published_texture(src, cache_path):
+    """The path a cache at cache_path (H drive, or this publish's staging
+    copy of it) uses for a texture that's already on pipe, or None. On pipe
+    (project lead, 2026-12-01: Publish brings off-pipe textures on pipe,
+    once): Build's scratch copy of a published file,
+    <scratch>\\<film>\\maya\\publish\\<x>, or the file on H itself, when
+    <H>\\<film>\\maya\\<x> is on H. The answer is relative to the cache, so
+    it reads the same on H and in anyone's scratch publish folder."""
+    try:
+        _, rel = api.find_film_folder(src)
+        h_root, cache_rel = api.find_film_folder(api.on_h(cache_path))
+    except api.PublishError:
+        return None
+    if len(rel) < 3 or rel[0].lower() != cache_rel[0].lower() or rel[1].lower() != "maya":
+        return None
+    inside = rel[3:] if rel[2].lower() == "publish" else rel[2:]
+    if not inside or not os.path.isfile(os.path.join(h_root, cache_rel[0], "maya", *inside)):
+        return None
+    return posixpath.relpath("/".join(inside), "/".join(cache_rel[2:-1]))
+
+
+def finish_cache_usd(path):
+    """A USD cache's textures (2026-11-30: "no textures on any usd
+    caches"): mayaUSDExport writes each texture as the absolute path it had
+    in the animator's scene, which no other machine has. A texture already
+    on pipe (a published asset's, through Build's scratch copy) is pointed
+    at where it's published, relatively; Build pulls it with the cache. An
+    off-pipe one is brought on pipe: copied into <cache stem>_textures\\
+    beside the cache and pointed at there. Two different files with the
+    same name get numbered. Then the unlit fix (unlit_materials). Returns
+    the texture files copied. A UDIM pattern travels whole: every tile."""
+    from pxr import Usd, Sdf
+    stage = Usd.Stage.Open(path.replace("\\", "/"))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    folder = os.path.join(os.path.dirname(path), stem + CACHE_TEXTURES)
+    copied = {}                 # source (normalised) -> name in the folder
+    written = []
+    for prim in stage.Traverse():
+        for attr in prim.GetAttributes():
+            if attr.GetTypeName() != Sdf.ValueTypeNames.Asset:
+                continue
+            value = attr.Get()
+            if not value or not value.path:
+                continue
+            src, files = texture_files(value, path)
+            if not files:
+                continue
+            published = published_texture(files[0], path)
+            if published:
+                # A pattern: the tile's folder, the pattern's name.
+                attr.Set(Sdf.AssetPath(posixpath.join(posixpath.dirname(published),
+                                                      os.path.basename(src))))
+                continue
+            key = os.path.normcase(os.path.normpath(src))
+            if key not in copied:
+                # Two different textures with the same name: the second in
+                # its own numbered subfolder (tiles stay together).
+                name, n = os.path.basename(src), 0
+                while name.lower() in (v.lower() for v in copied.values()):
+                    n += 1
+                    name = "%d/%s" % (n, os.path.basename(src))
+                sub = os.path.join(folder, *name.split("/")[:-1])
+                if not os.path.isdir(sub):
+                    os.makedirs(sub)
+                for f in files:
+                    target = os.path.join(sub, os.path.basename(f))
+                    shutil.copy2(f, target)
+                    api._lock(target)
+                    written.append(target)
+                copied[key] = name
+            attr.Set(Sdf.AssetPath("./%s%s/%s" % (stem, CACHE_TEXTURES, copied[key])))
+    unlit_materials(stage)
+    stage.GetRootLayer().Save()
+    return written
+
+
+PREVIEW_SCOPE = "preview"
+
+
+def add_preview_materials(path, preview_path):
+    """Give each material in the cache at path its own UsdPreviewSurface
+    network, taken from preview_path (the same items exported with
+    UsdPreviewSurface only). With Arnold's export (jobContext Arnold) in
+    the same pass, mayaUSDExport writes both onto the same shader prims and
+    Arnold's wins, so the material's surface (what Maya's viewport and USD
+    tools draw) pointed at an Arnold lambert: no textures on screen
+    (2026-12-01). The preview network goes into <material>/preview/,
+    outputs:surface points at it; Arnold's outputs are untouched. The
+    preview material is found at the same path, or (the two exports can
+    name a material differently: Scout's lambert3SG2 vs lambert3SG1) as
+    the one the same mesh is bound to in the preview export. Returns the
+    materials fixed."""
+    from pxr import Usd, Sdf, UsdShade
+    stage = Usd.Stage.Open(path.replace("\\", "/"))
+    preview_stage = Usd.Stage.Open(preview_path.replace("\\", "/"))
+    preview = preview_stage.GetRootLayer()
+    layer = stage.GetRootLayer()
+
+    def preview_surface(material):
+        sources = material.GetSurfaceOutput().GetConnectedSources()[0]
+        return sources and UsdShade.Shader(sources[0].source.GetPrim()).GetIdAttr().Get() \
+            == "UsdPreviewSurface"
+
+    bound = {}          # material path -> prims bound to it
+    for prim in stage.Traverse():
+        target = UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterialPath()
+        if target:
+            bound.setdefault(target, []).append(prim.GetPath())
+    fixed = []
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdShade.Material) or preview_surface(UsdShade.Material(prim)):
+            continue        # already right (no collision)
+        # Arnold's pass can bind a face set (GeomSubset "subset") under the
+        # mesh, which the preview pass doesn't have (Scout's boots, hair,
+        # dress, 2026-12-01): its mesh's binding there.
+        in_preview = [preview_stage.GetPrimAtPath(p) or preview_stage.GetPrimAtPath(p.GetParentPath())
+                      for p in bound.get(prim.GetPath(), [])]
+        candidates = [prim.GetPath()] + [
+            UsdShade.MaterialBindingAPI(q).GetDirectBinding().GetMaterialPath()
+            for q in in_preview if q]
+        found = next((c for c in candidates if c and preview_stage.GetPrimAtPath(c)
+                      and preview_stage.GetPrimAtPath(c).IsA(UsdShade.Material)
+                      and preview_surface(UsdShade.Material(preview_stage.GetPrimAtPath(c)))),
+                     None)
+        if not found:
+            continue
+        out = preview.GetPrimAtPath(found).attributes.get("outputs:surface")
+        targets = out.connectionPathList.GetAddedOrExplicitItems() if out else []
+        if not targets:
+            continue
+        scope = prim.GetPath().AppendChild(PREVIEW_SCOPE)
+        # Only the shaders: CopySpec moves connections inside the copied
+        # prim along with it.
+        Sdf.CopySpec(preview, found, layer, scope)
+        spec = layer.GetPrimAtPath(scope)
+        spec.typeName = "NodeGraph"
+        for prop in [p for p in spec.properties if p.name.startswith("outputs:")
+                     or isinstance(p, Sdf.RelationshipSpec)]:
+            spec.RemoveProperty(prop)
+        target = scope.AppendPath(targets[0].MakeRelativePath(found))
+        surface = UsdShade.Material(prim).CreateSurfaceOutput()
+        surface.GetAttr().SetConnections([target])
+        fixed.append(prim.GetName())
+    layer.Save()
+    return fixed
+
+
+def unlit_materials(stage):
+    """Maya's surfaceShader (flat, unlit: the environment's sky, backdrops)
+    has no USD translation: mayaUSDExport wires the material's surface
+    straight to the texture behind it, which no renderer can draw, so the
+    sky came into shots grey (2026-11-30). Put a UsdPreviewSurface in
+    between that shows the texture unlit: black, no reflection, the texture
+    as its emission. Returns the materials fixed."""
+    from pxr import UsdShade, Sdf
+    fixed = []
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdShade.Material):
+            continue
+        material = UsdShade.Material(prim)
+        surface = material.GetSurfaceOutput()
+        sources = surface.GetConnectedSources()[0] if surface else []
+        if not sources:
+            continue
+        source = UsdShade.Shader(sources[0].source.GetPrim())
+        if source.GetIdAttr().Get() != "UsdUVTexture":
+            continue
+        unlit = UsdShade.Shader.Define(stage, prim.GetPath().AppendChild("unlit"))
+        unlit.CreateIdAttr("UsdPreviewSurface")
+        unlit.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set((0.0, 0.0, 0.0))
+        unlit.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(1.0)
+        unlit.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+        unlit.CreateInput("specularColor", Sdf.ValueTypeNames.Color3f).Set((0.0, 0.0, 0.0))
+        unlit.CreateInput("useSpecularWorkflow", Sdf.ValueTypeNames.Int).Set(1)
+        rgb = source.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        unlit.CreateInput("emissiveColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(rgb)
+        surface.ClearSources()
+        surface.ConnectToSource(unlit.CreateOutput("surface", Sdf.ValueTypeNames.Token))
+        stale = source.GetOutput("surface")
+        if stale:
+            source.GetPrim().RemoveProperty(stale.GetAttr().GetName())
+        fixed.append(prim.GetPath().pathString)
+    return fixed
 
 
 def _fbx(roots, path, textures):
@@ -194,7 +486,9 @@ def _obj(roots, path, textures):
             if src and os.path.isfile(src):
                 if not os.path.isdir(folder):
                     os.makedirs(folder)
-                shutil.copy2(src, os.path.join(folder, os.path.basename(src)))
+                target = os.path.join(folder, os.path.basename(src))
+                if not os.path.isfile(target):      # the USD may have copied it (read-only)
+                    shutil.copy2(src, target)
                 line = "%stextures/%s\n" % (match.group(1), os.path.basename(src))
             lines.append(line)
     with open(mtl, "w") as f:
@@ -225,14 +519,14 @@ def write(plan, roots):
             for key in formats:
                 path = os.path.join(folder, stem + EXTENSIONS[key])
                 try:
-                    WRITERS[key](roots, path, real.files)
+                    extra = WRITERS[key](roots, path, real.files) or []
                 except Exception as e:
                     raise PublishError("The %s export failed, so nothing was published: %s"
                                        % (LABELS[key], e))
                 if not os.path.isfile(path):
                     raise PublishError("The %s export wrote nothing, so nothing was "
                                        "published." % LABELS[key])
-                plan["outputs_written"].append(path)
+                plan["outputs_written"] += [path] + list(extra)
         for dirpath, _, names in os.walk(folder):
             for name in names:
                 api._lock(os.path.join(dirpath, name))

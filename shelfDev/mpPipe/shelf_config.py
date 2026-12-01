@@ -17,6 +17,8 @@ RELOAD_ORDER = (
     "pipeEnv", "buildTool_api", "projectTool_api",
     "publishTool_ui", "buildTool_ui", "projectTool_ui",
 )
+# renderSub is on the mpLighting shelf only (user, 2026-11-18), though
+# every department can still use it for test renders.
 
 
 def _command(ui_module):

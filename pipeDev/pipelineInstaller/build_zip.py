@@ -15,6 +15,16 @@ Zip layout (unzip anywhere, drag install.py onto the Maya viewport):
     mpPipe/install.py, uninstall.py, shelf_config.py, version.txt
     mpPipe/scripts/*.py
     mpPipe/icons/*.png
+    mpPipe/gaffer/install.py, uninstall.py, gaffer-<version>-windows.zip
+
+gaffer/ is Gaffer itself (user 2026-11-24: "part of the pipeline bundle ...
+like studio library ... not handled by the drag and drop"): the Gaffer
+release zip as downloaded (BSD licence, so it can be passed on), never
+committed to git, with its own install/uninstall that students drag in
+separately. Found in MPPIPE_GAFFER_ZIP, else the newest
+gaffer-*-windows.zip in Documents\\maya or Downloads. --no-gaffer leaves it
+out (a quick build: Gaffer adds ~470 MB). The Arnold SDK is never bundled
+(Autodesk's licence).
 
 Not for students: never copy this into mpToolSet/ or studio4AnimToolset/,
 whose zips are published as public GitHub Releases.
@@ -49,13 +59,38 @@ SCRIPTS = [
     ("pipeDev/projectDev", "projectTool_ui.py"),
     ("pipeDev/layoutDev", "layoutTool_env.py"),
     ("pipeDev/modelDev", "modelTool_convert.py"),
+    ("pipeDev/modelDev", "modelTool_usd.py"),
+    ("pipeDev/modelDev", "modelTool_usd_ui.py"),
+    ("pipeDev/modelDev", "modelTool_usdEdit.py"),
+    ("pipeDev/modelDev", "modelTool_usdEdit_ui.py"),
+    ("modelDev", "fbxExport.py"),            # not a pipe tool, on the mpModel shelf
+    ("pipeDev/lightingDev", "renderSub_api.py"),
+    ("pipeDev/lightingDev", "renderSub_ui.py"),
+    ("pipeDev/lightingDev", "renderSub_flow.py"),
+    ("pipeDev/lightingDev", "renderPresets_api.py"),
+    ("pipeDev/lightingDev", "renderPresets_ui.py"),
+    ("pipeDev/lightingDev", "backdropCard.py"),
+    ("pipeDev/lightingDev", "gafferSend.py"),
+    # ShotGrid sign-in and shotSub: the pipe's own now (2026-12-01: sign-in
+    # from the pipe's login; shotSub pipe-only). A pipe install that left
+    # them to the mpAnim shelf's installer kept an old sign-in, and Publish
+    # said ShotGrid didn't know who you were. (shotgun_api3 still comes
+    # with the mpAnim shelf.)
+    ("shelfDev/mpAnim/tools", "shotgridConnect.py"),
+    ("shelfDev/mpAnim/tools", "shotSub.py"),
+    ("pipeDev/lightingDev", "gafferPipeStartup.py"),   # runs in Gaffer, copied there by gafferSend
+    ("pipeDev/scoutDev", "scout_api.py"),
+    ("pipeDev/scoutDev", "scout_service.py"),
+    ("pipeDev/scoutDev", "scout_worker.py"),
+    ("pipeDev/scoutDev", "scout_ui.py"),
 ]
 SHELF_DIR = os.path.join(REPO, "shelfDev", "mpPipe")
 # Every shelf the package installs (2026-10-23: mpLayout added; 2026-10-30:
-# mpModel). The first
+# mpModel; 2026-11-13: mpLighting). The first
 # goes in the zip as shelf_config.py, the others as shelf_config_<shelf>.py.
 SHELF_DIRS = [SHELF_DIR, os.path.join(REPO, "shelfDev", "mpLayout"),
-              os.path.join(REPO, "shelfDev", "mpModel")]
+              os.path.join(REPO, "shelfDev", "mpModel"),
+              os.path.join(REPO, "shelfDev", "mpLighting")]
 TOP = "mpPipe"
 
 # Each build is also copied here, so the latest is ready to download on
@@ -73,7 +108,8 @@ def _git_hash():
                                          "pipeDev/publishDev", "pipeDev/buildDev",
                                          "pipeDev/pipelineInstaller", "shelfDev/mpPipe",
                                          "pipeDev/layoutDev", "shelfDev/mpLayout",
-                                         "pipeDev/modelDev", "shelfDev/mpModel"],
+                                         "pipeDev/modelDev", "shelfDev/mpModel", "modelDev",
+                                         "pipeDev/lightingDev", "shelfDev/mpLighting"],
                                         stderr=subprocess.DEVNULL)
         return out.decode().strip() + ("+local changes" if dirty.strip() else "")
     except (OSError, subprocess.CalledProcessError):
@@ -86,9 +122,30 @@ def config_name(index, shelf_dir):
             "shelf_config_%s.py" % os.path.basename(shelf_dir))
 
 
-def build():
+def gaffer_zip():
+    """The Gaffer release zip to bundle, or None."""
+    import glob
+    named = os.environ.get("MPPIPE_GAFFER_ZIP")
+    if named:
+        return named if os.path.isfile(named) else None
+    home = os.path.expanduser("~")
+    found = []
+    for folder in (os.path.join(home, "Documents", "maya"), os.path.join(home, "Downloads")):
+        found += glob.glob(os.path.join(folder, "gaffer-*-windows.zip"))
+    return sorted(found, key=os.path.basename)[-1] if found else None
+
+
+def build(with_gaffer=True):
     entries = [(os.path.join(HERE, n), "%s/%s" % (TOP, n))
                for n in ("install.py", "uninstall.py")]
+    gaffer = gaffer_zip() if with_gaffer else None
+    if with_gaffer and not gaffer:
+        sys.exit("No Gaffer zip found (MPPIPE_GAFFER_ZIP, or gaffer-*-windows.zip in "
+                 "Documents\\maya or Downloads). Use --no-gaffer to build without it.")
+    if gaffer:
+        entries += [(os.path.join(HERE, "gaffer", n), "%s/gaffer/%s" % (TOP, n))
+                    for n in ("install.py", "uninstall.py")]
+        entries.append((gaffer, "%s/gaffer/%s" % (TOP, os.path.basename(gaffer))))
     for i, shelf_dir in enumerate(SHELF_DIRS):
         entries.append((os.path.join(shelf_dir, "shelf_config.py"),
                         "%s/%s" % (TOP, config_name(i, shelf_dir))))
@@ -109,9 +166,12 @@ def build():
     out = os.path.join(dist, "mpPipe.zip")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in entries:
-            z.write(src, arc)
+            # The Gaffer zip is already compressed: store it as it is.
+            z.write(src, arc, compress_type=zipfile.ZIP_STORED if src == gaffer else None)
         z.writestr(TOP + "/version.txt", version + "\n")
-    print("Built %s\n  build %s\n  %d files" % (out, version, len(entries) + 1))
+    print("Built %s\n  build %s\n  %d files%s" % (
+        out, version, len(entries) + 1,
+        "\n  Gaffer: %s" % os.path.basename(gaffer) if gaffer else "\n  without Gaffer"))
 
     if os.path.isdir(DROPBOX):
         os.makedirs(COPY_TO, exist_ok=True)
@@ -125,4 +185,4 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    build(with_gaffer="--no-gaffer" not in sys.argv[1:])

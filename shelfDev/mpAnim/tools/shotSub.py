@@ -36,21 +36,19 @@
 #   the currently-open scene file sits under scenes/ (see
 #   get_scene_relative_folder_from_scenes()/get_scene_folder_path()), not
 #   from a per-shot workspace.
-# - "Link to ShotGrid" writes a local shotgrid_link.json marker into the
-#   project's data/shotgrid/<sequence>/<shot> folder, mirroring the scene's
-#   scenes/<sequence>/<shot> subfolder (see get_shot_data_folder()), storing an explicit ShotGrid Project id + Shot
-#   id (picked from existing ShotGrid Projects/Shots -- shotSub never
-#   creates a Shot itself; Shots are created directly in ShotGrid's web UI
-#   by the lecturer/TD).
-#   "Publish Selected Version" then hands that shot_id off to
-#   shotgridConnect.upload_playblast() (see
-#   pipeDev/shotSubDev/shotgridConnect.py) -- shotSub owns its own
-#   ShotGrid connection (Script API key + sudo_as_login, read from
-#   <Maya userPrefDir>/shotSub_config.json), independent of JiffySG (see
-#   timeManagementDev/jiffySGDev/), which is currently paused.
-#   shotgridConnect.upload_playblast() creates a real ShotGrid Version
-#   (+ Note, + Shot/Version thumbnail, + the version's review movie) from
-#   this hand-off.
+# - ShotGrid through the film pipe (2026-12-01, user: bring shotSub in
+#   line with Publish; the pipe replaces the old class setup): the Shot or
+#   Asset comes from where the scene is saved (<film>\maya\sequences|assets
+#   and the film's ShotGrid project in pipeline.json, as Publish finds it),
+#   the Department dropdown (Publish and Build's list, starting on the
+#   scene's scenes\<dept>\ folder) says which department the submission is
+#   from, and its Task is the one Publish uses for that department
+#   (publishTool_api.department_task). No Link button, no Project/Shot
+#   menus. "Publish Selected Version" hands the Shot/Asset id and Task to
+#   shotgridConnect.upload_playblast() (Script API key + sudo_as_login from
+#   <Maya userPrefDir>/shotSub_config.json). Who you are on ShotGrid is the
+#   pipe's login matched to its sg_rmit_id (shotgridConnect.current_login),
+#   never typed into shotSub (user, 2026-12-01).
 #
 # Shelf button:
 # import importlib
@@ -97,11 +95,6 @@ class ShotSub(object):
         self.widgets = {}
         self.last_created_version_folder = ""
         self.last_created_files = []
-        # Populated by populate_project_menu()/populate_shot_menu() -- backs
-        # the Project/Shot dropdowns (see show()) since optionMenu only
-        # stores the selected label, not the id link_to_shotgrid() needs.
-        self._sg_projects = []
-        self._sg_shots = []
         # Tracks the RV process we launched directly for audio review (bypasses
         # rvpush -- see open_in_rv_with_audio) so the previous one can be closed
         # before opening a new one, instead of piling up windows.
@@ -148,43 +141,33 @@ class ShotSub(object):
 
         cmds.separator(h=6, style="none")
 
+        # ShotGrid comes from the pipe (user, 2026-12-01: bring shotSub in
+        # line with Publish): the shot or asset from where the scene is
+        # saved, the department picked here, its Task as Publish uses it.
         cmds.frameLayout(
-            label="ShotGrid Link",
+            label="ShotGrid",
             collapsable=False,
             marginHeight=8,
             marginWidth=8,
             parent=root
         )
         inner = cmds.columnLayout(adj=True)
-        self.widgets["link_status_field"] = self._readonly_field("Linked Shot")
-        cmds.separator(h=6, style="none")
-
+        self.widgets["target_field"] = self._readonly_field("Shot / Asset")
         cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(100, 380))
-        cmds.text(label="Student # / Staff Email")
-        self.widgets["identity_id_field"] = cmds.textField(
-            text=(self.read_student_identity() or {}).get("student_id", ""),
-            annotation="Student number (e.g. S4177501) or your full ShotGrid/staff "
-                       "email — used to log in and to pick out your own Shots.",
-        )
+        cmds.text(label="Department")
+        self.widgets["dept_menu"] = cmds.optionMenu(
+            annotation="Which department this submission is from (Animation, Lighting...). "
+                       "Starts on the department folder the scene is saved in.",
+            changeCommand=lambda *_: self.on_department_changed())
+        for label, _ in self._departments():
+            cmds.menuItem(label=label)
         cmds.setParent("..")
+        self.widgets["task_field"] = self._readonly_field("ShotGrid Task")
         cmds.separator(h=6, style="none")
-
-        cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(100, 380))
-        cmds.text(label="Project")
-        self.widgets["project_menu"] = cmds.optionMenu(changeCommand=lambda *_: self.populate_shot_menu())
-        cmds.setParent("..")
-
-        cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnWidth2=(100, 380))
-        cmds.text(label="Shot")
-        self.widgets["shot_menu"] = cmds.optionMenu(changeCommand=lambda *_: self.link_to_shotgrid())
-        cmds.setParent("..")
-
-        cmds.separator(h=6, style="none")
-        cmds.button(
-            label="Refresh Projects", h=26, c=lambda *_: self.populate_project_menu(),
-            annotation="Loads your visible Projects/Shots -- picking one links "
-                       "automatically, no separate link step needed.",
-        )
+        # Who you are comes from the pipe (your login), not from here (user,
+        # 2026-12-01: "I don't want shot sub to define how I get to
+        # shotgrid like it use to").
+        self.widgets["who_field"] = self._readonly_field("You")
         cmds.setParent("..")
         cmds.setParent("..")
 
@@ -259,17 +242,6 @@ class ShotSub(object):
                        "to ShotGrid with the selected version."
         )
         cmds.separator(h=6, style="none")
-        # Which ShotGrid Task this publish is for (e.g. Layout / Blocking /
-        # Final): an approval only counts for the task it's on.
-        cmds.rowLayout(numberOfColumns=2, adjustableColumn=2, columnAttach=[(1, "right", 4)])
-        cmds.text(label="Task:")
-        self.widgets["task_menu"] = cmds.optionMenu(
-            annotation="The ShotGrid task this version is for. Your teacher approves "
-                       "it on that task (e.g. Blocking or Final).",
-            changeCommand=lambda *_: self.on_task_changed())
-        cmds.menuItem(label="(link the shot first)")
-        cmds.setParent("..")
-        cmds.separator(h=6, style="none")
         cmds.button(label="Publish Selected Version", h=30, c=lambda *_: self.publish_selected_version())
         cmds.setParent("..")
         cmds.setParent("..")
@@ -327,12 +299,8 @@ class ShotSub(object):
 
     def get_burnin_name(self):
         """The shot or asset name for the burn-in, not the file name (user,
-        2026-10-28): the Shot/Asset this scene is linked to in ShotGrid, else
-        the shot/asset folder a film pipe scene is in, else the scene's file
-        name."""
-        link = self.read_shotgrid_link() or {}
-        if link.get("sg_entity_code"):
-            return link["sg_entity_code"]
+        2026-10-28): the shot/asset folder a film pipe scene is in, else the
+        scene's file name."""
         match = self._PIPE_NAME_RE.search(self.ensure_scene_saved())
         if match:
             return match.group(1)
@@ -542,78 +510,135 @@ class ShotSub(object):
         cmds.textField(self.widgets["output_field"], e=True, text=output_folder)
         cmds.textField(self.widgets["resolution_field"], e=True, text=render_size)
 
-        link = self.read_shotgrid_link()
-        link_text = "{0} / {1}".format(link["sg_project_name"], link["sg_entity_code"]) if link else "<not linked>"
-        cmds.textField(self.widgets["link_status_field"], e=True, text=link_text)
-
-        self.refresh_task_menu(link)
+        place = self.get_place()
+        cmds.textField(self.widgets["target_field"], e=True, text=(
+            "{0} {1} ({2})".format(place["kind"].title(), place["name"], place["film"]) if place
+            else "<save the scene in a pipe shot or asset>"))
+        if scene_path != self._dept_for_scene:
+            # A new scene starts on the department folder it's saved in.
+            self._dept_for_scene = scene_path
+            self.set_department(self.scene_department())
+        self._show_task()
+        cmds.textField(self.widgets["who_field"], e=True, text=self.get_artist_label() or
+                       "<the pipe can't tell who you are>")
         self.populate_version_list()
 
     # --------------------------------------------------------
-    # Task picker
+    # Pipe: shot / asset, department, ShotGrid Task
     # --------------------------------------------------------
-    _tasks_for = None      # which linked entity the task menu was filled for
-    _tasks = ()
+    _dept_for_scene = None
+    _entity_cache = None
 
-    def refresh_task_menu(self, link=None, force=False):
-        """Fill the Task menu from the linked Shot/Asset's ShotGrid Tasks,
-        picking the one last used for it (saved in shotgrid_link.json),
-        else the first. Only asks ShotGrid when the link changes."""
-        menu = self.widgets.get("task_menu")
-        if not menu:
-            return
-        link = link if link is not None else self.read_shotgrid_link()
-        key = (link.get("sg_entity_type"), link.get("sg_entity_id")) if link else None
-        if key == self._tasks_for and not force:
-            return
-        self._tasks_for, self._tasks = key, ()
-        labels = []
-        if not link:
-            labels = ["(link the shot first)"]
-        else:
-            sgc = self._quiet_shotgridConnect()
-            try:
-                self._tasks = tuple(sgc.list_tasks(*key)) if sgc and hasattr(sgc, "list_tasks") else ()
-            except Exception as exc:
-                cmds.warning("shotSub: couldn't read this shot's ShotGrid tasks — {0}".format(exc))
-                self._tasks_for = None      # try again next refresh
-            labels = [t["content"] for t in self._tasks] or ["(no tasks on this shot)"]
-        for item in cmds.optionMenu(menu, q=True, itemListLong=True) or []:
-            cmds.deleteUI(item)
-        for label in labels:
-            cmds.menuItem(label=label, parent=menu)
-        cmds.optionMenu(menu, e=True, enable=bool(self._tasks))
-        saved = (link or {}).get("task_id")
-        for i, task in enumerate(self._tasks):
-            if task["id"] == saved:
-                cmds.optionMenu(menu, e=True, select=i + 1)
-                break
+    @staticmethod
+    def _api():
+        import publishTool_api
+        return publishTool_api
 
-    def get_selected_task(self):
-        """The chosen ShotGrid Task as {"id", "content", "step"}, or None."""
-        if not self._tasks:
-            return None
-        index = cmds.optionMenu(self.widgets["task_menu"], q=True, select=True) - 1
-        return self._tasks[index] if 0 <= index < len(self._tasks) else None
-
-    def on_task_changed(self):
-        """Remember the task for this shot, so it's picked next time."""
-        task = self.get_selected_task()
-        link = self.read_shotgrid_link()
-        if not (task and link):
-            return
-        link["task_id"], link["task_name"] = task["id"], task["content"]
+    def _departments(self):
         try:
-            with open(self.get_link_file_path(), "w") as f:
-                json.dump(link, f, indent=2)
-        except OSError as exc:
-            cmds.warning("shotSub: couldn't remember the task — {0}".format(exc))
+            return list(self._api().DEPARTMENTS)
+        except ImportError:
+            return [("(install the pipe)", "")]
+
+    def get_place(self):
+        """The pipe shot or asset the open scene is saved in, or None."""
+        try:
+            return self._api().pipe_place(self.get_scene_path())
+        except ImportError:
+            return None
+
+    def scene_department(self):
+        """The department folder the scene is saved in (scenes\\<dept>\\), or
+        the first department that fits a shot or an asset."""
+        try:
+            api = self._api()
+            _, rel = api.find_film_folder(self.get_scene_path())
+            found = api.scene_department(rel)
+        except Exception:
+            found = None
+        if found:
+            return found
+        place = self.get_place()
+        return "anim" if place and place["kind"] == "shot" else "model"
+
+    def get_department(self):
+        """The picked department's code (e.g. "anim")."""
+        index = cmds.optionMenu(self.widgets["dept_menu"], q=True, select=True) - 1
+        departments = self._departments()
+        return departments[index][1] if 0 <= index < len(departments) else ""
+
+    def set_department(self, code):
+        for i, (_, dept) in enumerate(self._departments()):
+            if dept == code:
+                cmds.optionMenu(self.widgets["dept_menu"], e=True, select=i + 1)
+                return
+
+    def on_department_changed(self):
+        self._show_task()
+
+    def get_task_name(self):
+        place = self.get_place()
+        if not place:
+            return None
+        return self._api().department_task(place["kind"], self.get_department())
+
+    def _show_task(self):
+        name = self.get_task_name()
+        cmds.textField(self.widgets["task_field"], e=True, text=name or (
+            "(none for this department: the Version goes on the {0} only)".format(
+                self.get_place()["kind"]) if self.get_place() else ""))
+
+    def version_code(self, entity, version_folder):
+        """The ShotGrid Version's name: <shot>_<login>_<dept>_sub_v###, like
+        Publish's <shot>_<login>_<dept>_v### but marked as a submission, so
+        two people's or departments' v003 never share a Version."""
+        return "{0}_{1}_{2}_sub_{3}".format(entity["code"], self._api().who(),
+                                            self.get_department(),
+                                            os.path.basename(os.path.normpath(version_folder)))
+
+    _artist = None
+
+    def get_artist_label(self):
+        """"Name (login)" for the burn-in and the window: the pipe's login,
+        the name ShotGrid has for it. Asked once per session."""
+        if self._artist is None:
+            try:
+                api = self._api()
+                login = api.who()
+                name = api.artist_name(login)
+                self._artist = "{0} ({1})".format(name, login) if name else login
+            except Exception:
+                return ""
+        return self._artist
+
+    def get_shotgrid_entity(self):
+        """The ShotGrid Shot or Asset for the open scene, found as Publish
+        finds it (the film's ShotGrid project in pipeline.json, the folder's
+        name). Raises with a message the student can act on."""
+        place = self.get_place()
+        if not place:
+            raise RuntimeError("Save the scene in a pipe shot or asset first "
+                               "(<film>\\maya\\sequences\\... or ...\\assets\\...).")
+        key = (place["folder"],)
+        if self._entity_cache and self._entity_cache[0] == key:
+            return self._entity_cache[1]
+        api = self._api()
+        h_root = api.resolve_root(api.get_root(api.H_DRIVE))
+        if place["kind"] == "shot":
+            import publishTool_camera
+            entity = publishTool_camera.find_shotgrid_shot(
+                {"film": place["film"], "shot": place["name"]}, h_root)
+            entity = dict(entity, type="Shot")
+        else:
+            entity = dict(api.find_shotgrid_asset(
+                {"film": place["film"], "asset": place["name"]}, h_root), type="Asset")
+        self._entity_cache = (key, entity)
+        return entity
 
     # --------------------------------------------------------
     # ShotGrid link + publish-log (local marker files only -- no
     # credentials live here, see the module header comment)
     # --------------------------------------------------------
-    LINK_FILENAME = "shotgrid_link.json"
     PUBLISH_LOG_FILENAME = "shotgrid_publish_log.json"
     SHOT_DATA_FOLDER = "shotgrid"
 
@@ -643,73 +668,8 @@ class ShotSub(object):
                 shutil.copy2(old, path)
         return path
 
-    def get_link_file_path(self):
-        # Per shot, not one per project -- one Maya project can cover the
-        # whole film. See get_shot_data_folder().
-        return self._shot_data_file(self.LINK_FILENAME)
-
-    def read_shotgrid_link(self):
-        """Returns the current scene's shotgrid_link.json as a dict, or
-        None if unlinked/unreadable. A corrupt file warns (visible mistake)
-        rather than silently behaving as unlinked.
-
-        Generalized keys are sg_entity_type/sg_entity_id/sg_entity_code
-        (schema_version 2 -- covers both Shots and Assets, written either by
-        link_to_shotgrid() below or by Jiffy SG's per-row "Settings" link,
-        see jiffySG.py's _link_item_folder). schema_version 1 files
-        (sg_shot_id/sg_shot_code, Shot-only -- from
-        before Assets were supported) are migrated on read so projects
-        linked before this change don't silently break; new writes always
-        use v2."""
-        try:
-            path = self.get_link_file_path()
-        except Exception:
-            return None
-        if not os.path.isfile(path):
-            return None
-        try:
-            with open(path, "r") as f:
-                data = json.load(f)
-        except (ValueError, OSError) as exc:
-            cmds.warning("shotSub: could not read {0} — {1}".format(path, exc))
-            return None
-
-        if data.get("schema_version") == 1:
-            data["sg_entity_type"] = "Shot"
-            data["sg_entity_id"] = data.get("sg_shot_id")
-            data["sg_entity_code"] = data.get("sg_shot_code")
-        return data
-
-    def write_shotgrid_link(self, sg_project_id, sg_project_name, entity_type, entity_id, entity_code):
-        """Writes the explicit ShotGrid Project id + Shot-or-Asset id this
-        project is linked to. Ids are authoritative for every downstream
-        ShotGrid call (upload_playblast() keys off entity_type/entity_id
-        alone) -- the name/code fields are display-only convenience copies,
-        never re-resolved by name, so a later ShotGrid rename can't break
-        the link the way folder-name guessing could."""
-        linked_by = ""
-        try:
-            import shotgridConnect
-            linked_by = shotgridConnect.current_login()
-        except Exception:
-            pass
-
-        data = {
-            "schema_version": 2,
-            "sg_project_id": sg_project_id,
-            "sg_project_name": sg_project_name,
-            "sg_entity_type": entity_type,
-            "sg_entity_id": entity_id,
-            "sg_entity_code": entity_code,
-            "linked_at": datetime.now().isoformat(timespec="seconds"),
-            "linked_by": linked_by,
-        }
-        with open(self.get_link_file_path(), "w") as f:
-            json.dump(data, f, indent=2)
-        return data
-
     def get_publish_log_path(self):
-        # Same reasoning as get_link_file_path(): per shot -- a single
+        # Per shot (the shot data folder) -- a single
         # project-wide log would collide version names (e.g. "v001") across
         # every shot in the film, mislabeling other shots' versions as
         # published/pruneable.
@@ -952,14 +912,8 @@ class ShotSub(object):
         fps_text = self.get_frame_rate_label() if show_fps else ""
         scene_text = self.get_burnin_name() if show_scene else ""
 
-        # Reads whatever's already saved (see ensure_student_identity()) --
-        # deliberately does NOT prompt here, so a playblast never blocks on
-        # a dialog; just omits the burn-in if nothing's been entered yet.
-        student_text = ""
-        if show_student:
-            identity = self.read_student_identity()
-            if identity:
-                student_text = "{0} ({1})".format(identity["student_name"], identity["student_id"])
+        # Name (login), from the pipe and ShotGrid; never a prompt.
+        student_text = self.get_artist_label() if show_student else ""
 
         render_width, render_height = self.get_render_resolution()
         render_aspect = float(render_width) / float(render_height)
@@ -1078,8 +1032,8 @@ class ShotSub(object):
                 int(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
             )
 
-            # Bottom-right (unused by any other burn-in) -- see
-            # ensure_student_identity()/read_student_identity() above.
+            # Bottom-right (unused by any other burn-in): the artist
+            # (get_artist_label()).
             bottom_right_rect = QtCore.QRect(
                 active_x + int(active_width * 0.75),
                 bottom_inset,
@@ -1530,63 +1484,6 @@ class ShotSub(object):
         except Exception as exc:
             cmds.warning("Failed to open output folder: {0}".format(exc))
 
-    # --------------------------------------------------------
-    # Student identity (local only -- name/id typed once per machine,
-    # never sent to ShotGrid credentials or shotgridConnect; used only to
-    # (a) filter the Link-to-ShotGrid Shot picker down to this student's
-    # own Shots -- see provision_shotgrid_class.py's shot-naming
-    # convention, "<prefix>_<type>_<studentID>" -- and (b) burn into the
-    # bottom-right corner of playblasts, see apply_burnins_to_sequence())
-    # --------------------------------------------------------
-    STUDENT_IDENTITY_FILENAME = "shotSub_student.json"
-
-    def get_student_identity_file(self):
-        prefs = cmds.internalVar(userPrefDir=True)
-        return os.path.join(prefs, self.STUDENT_IDENTITY_FILENAME).replace("\\", "/")
-
-    def read_student_identity(self):
-        path = self.get_student_identity_file()
-        if not os.path.isfile(path):
-            return None
-        try:
-            with open(path, "r") as f:
-                data = json.load(f)
-        except (ValueError, OSError):
-            return None
-        if not data.get("student_name") or not data.get("student_id"):
-            return None
-        return data
-
-    def write_student_identity(self, name, student_id):
-        data = {"student_name": name, "student_id": student_id}
-        with open(self.get_student_identity_file(), "w") as f:
-            json.dump(data, f, indent=2)
-        return data
-
-    def prompt_for_student_identity(self):
-        name, ok = QtWidgets.QInputDialog.getText(None, "shotSub setup", "Your name:")
-        if not ok or not name.strip():
-            return None
-        student_id, ok = QtWidgets.QInputDialog.getText(None, "shotSub setup", "Your student ID:")
-        if not ok or not student_id.strip():
-            return None
-        return self.write_student_identity(name.strip(), student_id.strip())
-
-    def ensure_student_identity(self):
-        """Returns the saved {student_name, student_id}, prompting once
-        (and saving the answer for every future launch) if nothing's saved
-        yet. Returns None only if the student cancels the one-time
-        prompt -- callers must treat that as "identity unknown", not an
-        error, and fall back to showing everything unfiltered rather than
-        blocking them outright."""
-        identity = self.read_student_identity()
-        if identity:
-            return identity
-        return self.prompt_for_student_identity()
-
-    # --------------------------------------------------------
-    # ShotGrid hand-off
-    # --------------------------------------------------------
     def _import_shotgridConnect(self):
         try:
             import shotgridConnect
@@ -1598,169 +1495,16 @@ class ShotSub(object):
             )
             return None
 
-    def set_student_id(self, student_id):
-        """Overwrites just the student_id half of shotSub_student.json,
-        keeping whatever name (if any) is already on file -- lets the
-        inline "Student # / Staff Email" field (see show()) update identity
-        without needing the separate one-time name prompt (ensure_student_
-        identity()) to run first."""
-        existing = self.read_student_identity() or {}
-        return self.write_student_identity(existing.get("student_name", ""), student_id)
-
-    @staticmethod
-    def _clear_option_menu(menu_name):
-        for item in cmds.optionMenu(menu_name, q=True, itemListLong=True) or []:
-            cmds.deleteUI(item)
-
-    def populate_project_menu(self):
-        """"Refresh Projects" button -- (re)connects to ShotGrid using
-        whatever's currently typed in the "Student # / Staff Email" field
-        and fills the Project dropdown, then cascades into
-        populate_shot_menu() for whichever Project ends up selected first.
-        Replaces the old pair of QInputDialog.getItem pickers link_to_
-        shotgrid() used to pop up -- the Project/Shot dropdowns now live
-        in the main window instead."""
-        shotgridConnect = self._import_shotgridConnect()
-        if not shotgridConnect:
-            return
-
-        student_id = cmds.textField(self.widgets["identity_id_field"], q=True, text=True).strip()
-        if student_id:
-            self.set_student_id(student_id)
-
-        if not shotgridConnect.has_known_identity():
-            cmds.warning("Enter your student number or staff email above first.")
-            return
-
-        try:
-            self._sg_projects = shotgridConnect.list_visible_projects()
-        except Exception as exc:
-            cmds.warning("Could not reach ShotGrid to list Projects: {0}".format(exc))
-            return
-
-        self._clear_option_menu(self.widgets["project_menu"])
-        self._sg_shots = []
-        self._clear_option_menu(self.widgets["shot_menu"])
-
-        if not self._sg_projects:
-            cmds.warning("No ShotGrid Projects are visible to your account.")
-            return
-
-        for project in self._sg_projects:
-            cmds.menuItem(label=project["name"], parent=self.widgets["project_menu"])
-
-        self.populate_shot_menu()
-
-    def populate_shot_menu(self):
-        """Fills the Shot dropdown for whichever Project is currently
-        selected -- called both from the Project dropdown's changeCommand
-        and once up front by populate_project_menu(). Filters down to
-        Shots matching the entered student ID, same
-        "<prefix>_<type>_<studentID>" convention provision_shotgrid_
-        class.py uses, so a student doesn't have to pick their own Shot
-        out of the whole class's list; skipped for a staff email (no
-        digits-only match expected) or if nothing matches, falling back to
-        the unfiltered list with a warning either way."""
-        shotgridConnect = self._import_shotgridConnect()
-        if not shotgridConnect:
-            return
-
-        project_name = cmds.optionMenu(self.widgets["project_menu"], q=True, value=True)
-        self._clear_option_menu(self.widgets["shot_menu"])
-        self._sg_shots = []
-        if not project_name:
-            return
-
-        try:
-            shots = shotgridConnect.list_project_shots(project_name)
-        except Exception as exc:
-            cmds.warning("Could not reach ShotGrid to list Shots: {0}".format(exc))
-            return
-        if not shots:
-            cmds.warning(
-                "No Shots found in ShotGrid Project '{0}' — ask your lecturer to "
-                "create one in ShotGrid first.".format(project_name)
-            )
-            return
-
-        student_id = cmds.textField(self.widgets["identity_id_field"], q=True, text=True).strip().lower()
-        if student_id and "@" not in student_id:
-            # Assigned Shots first -- shot codes don't always carry the
-            # student ID (e.g. Assignment 3's NWF_EAP_010), so matching on
-            # code alone hid those Shots whenever an older assignment's
-            # did match. Code match stays as the fallback.
-            try:
-                matching_shots = shotgridConnect.list_assigned_shots(project_name)
-            except Exception as exc:
-                cmds.warning("Could not look up your assigned Shots: {0}".format(exc))
-                matching_shots = []
-            if not matching_shots:
-                matching_shots = [s for s in shots if student_id in s["code"].lower()]
-            if matching_shots:
-                shots = matching_shots
-            else:
-                cmds.warning(
-                    "No Shots matching '{0}' found — showing all Shots in '{1}' "
-                    "instead.".format(student_id, project_name)
-                )
-
-        self._sg_shots = shots
-        for shot in shots:
-            cmds.menuItem(label=shot["code"], parent=self.widgets["shot_menu"])
-
-        # Maya's optionMenu auto-selects the first item it's given, but that
-        # doesn't fire its own changeCommand -- link explicitly to whichever
-        # Shot ends up selected so switching Project alone (with no separate
-        # Shot pick) still updates the link.
-        self.link_to_shotgrid()
-
-    def link_to_shotgrid(self):
-        """
-        Attach the current scene's own scenes/<sequence>/<shot> subfolder
-        (see get_scene_folder_path()) to an EXISTING ShotGrid Shot -- never
-        creates one, that's done directly in ShotGrid's web UI by the
-        lecturer/TD (see shotgridConnect.list_project_shots()'s docstring).
-        Reads whatever Project/Shot are currently selected in the inline
-        dropdowns (see populate_project_menu()/populate_shot_menu()) rather
-        than popping up pickers -- click "Refresh Projects" first if
-        they're still empty.
-        """
-        project_name = cmds.optionMenu(self.widgets["project_menu"], q=True, value=True)
-        shot_code = cmds.optionMenu(self.widgets["shot_menu"], q=True, value=True)
-        if not project_name or not shot_code:
-            cmds.warning("Click 'Refresh Projects' and pick a Project/Shot first.")
-            return
-
-        project = next((p for p in getattr(self, "_sg_projects", []) if p["name"] == project_name), None)
-        shot = next((s for s in getattr(self, "_sg_shots", []) if s["code"] == shot_code), None)
-        if not project or not shot:
-            cmds.warning("Selected Project/Shot is stale — click 'Refresh Projects' again.")
-            return
-
-        try:
-            self.write_shotgrid_link(project["id"], project["name"], "Shot", shot["id"], shot["code"])
-        except Exception as exc:
-            cmds.warning("Failed to write {0}: {1}".format(self.LINK_FILENAME, exc))
-            return
-
-        self.refresh_ui_state()
-        cmds.inViewMessage(
-            amg='Linked to ShotGrid Shot <hl>{0}</hl>.'.format(shot_code),
-            pos='midCenter',
-            fade=True
-        )
-
     def _get_machine_diagnostic_summary(self):
         """Short "which machine/who" identity string, used only to help
         diagnose a missing-review-movie publish (see publish_version()) --
         e.g. distinguishing a lab machine with a nonstandard RV install
         from a personal machine that never had RV installed at all."""
-        identity = self.read_student_identity()
-        student = "{0} ({1})".format(identity["student_name"], identity["student_id"]) if identity else "<unknown>"
+        student = self.get_artist_label() or "<unknown>"
         return (
             "Computer: {0}\n"
             "Windows user: {1}\n"
-            "shotSub student: {2}\n"
+            "Artist: {2}\n"
             "Maya: {3}\n"
             "Time: {4}"
         ).format(
@@ -1776,10 +1520,9 @@ class ShotSub(object):
         Hand-off to shotgridConnect.upload_playblast() for an explicit
         local version (picked from the Local Versions list, not
         necessarily this session's last playblast -- publishing is
-        deliberately decoupled from playblast creation). Resolves the
-        linked ShotGrid Shot from the local shotgrid_link.json marker file
-        rather than guessing a name from folder structure -- that marker
-        was written by this tool's own link_to_shotgrid().
+        deliberately decoupled from playblast creation). The ShotGrid Shot
+        or Asset comes from the pipe (get_shotgrid_entity), the Task from
+        the department picked (publishTool_api.department_task).
 
         Normally sends the version's already-encoded mp4 + thumbnail (see
         finalize_playblast_frames()) -- no re-encode at publish time. Only a
@@ -1795,10 +1538,17 @@ class ShotSub(object):
             cmds.warning("Selected version folder no longer exists.")
             return
 
-        link = self.read_shotgrid_link()
-        if not link:
-            cmds.warning("This shot isn't linked to ShotGrid yet — pick a Project/Shot above first.")
+        try:
+            entity = self.get_shotgrid_entity()
+        except Exception as exc:
+            cmds.warning("shotSub: {0}".format(exc))
             return
+        task_name = self.get_task_name()
+        try:
+            task = self._api().task_on(entity, task_name) if task_name else None
+        except Exception as exc:
+            cmds.warning("shotSub: couldn't find the {0} task: {1}".format(task_name, exc))
+            task = None
 
         shotgridConnect = self._import_shotgridConnect()
         if not shotgridConnect:
@@ -1815,11 +1565,6 @@ class ShotSub(object):
         # Only used if upload_playblast() has to encode frames itself.
         audio_path, audio_offset_seconds = self.get_scene_audio_for_encode(self.get_frame_range()[0])
 
-        self.refresh_task_menu(link)
-        task = self.get_selected_task()
-        if task:
-            self.on_task_changed()      # remember it even if it was never changed
-
         machine_diagnostic = None
         if not movie_path and not rvio_path:
             machine_diagnostic = self._get_machine_diagnostic_summary()
@@ -1831,8 +1576,8 @@ class ShotSub(object):
 
         try:
             result = shotgridConnect.upload_playblast(
-                link.get("sg_entity_type", "Shot"),
-                link["sg_entity_id"],
+                entity["type"],
+                entity["id"],
                 version_folder,
                 files=files,
                 movie_path=movie_path,
@@ -1844,6 +1589,7 @@ class ShotSub(object):
                 audio_path=audio_path,
                 audio_offset_seconds=audio_offset_seconds,
                 task_id=task["id"] if task else None,
+                code=self.version_code(entity, version_folder),
             )
         except NotImplementedError as exc:
             cmds.warning("ShotGrid publish isn't built yet: {0}".format(exc))
