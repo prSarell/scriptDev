@@ -71,6 +71,13 @@ SCRIPTS = [
     ("pipeDev/lightingDev", "renderPresets_ui.py"),
     ("pipeDev/lightingDev", "backdropCard.py"),
     ("pipeDev/lightingDev", "gafferSend.py"),
+    # ShotGrid sign-in and shotSub: the pipe's own now (2026-12-01: sign-in
+    # from the pipe's login; shotSub pipe-only). A pipe install that left
+    # them to the mpAnim shelf's installer kept an old sign-in, and Publish
+    # said ShotGrid didn't know who you were. (shotgun_api3 still comes
+    # with the mpAnim shelf.)
+    ("shelfDev/mpAnim/tools", "shotgridConnect.py"),
+    ("shelfDev/mpAnim/tools", "shotSub.py"),
     ("pipeDev/lightingDev", "gafferPipeStartup.py"),   # runs in Gaffer, copied there by gafferSend
     ("pipeDev/scoutDev", "scout_api.py"),
     ("pipeDev/scoutDev", "scout_service.py"),
