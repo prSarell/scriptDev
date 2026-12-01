@@ -1,0 +1,64 @@
+# The desktop tool: requirements for its future build
+
+The desktop tool is the staff tool that sets up and keeps up a film outside
+Maya: plain Python, Windows and Mac. Today its job is done by
+`desktopDev/h_sync.py` (folders on H from ShotGrid, add only). This page
+collects what the full tool has to do, as the project lead decides it, so
+the build starts from one list. Details stay in `filmPipeline_spec.md`
+(section numbers below).
+
+## People: who everyone is (DECIDED 2026-12-01)
+
+The project lead: "I don't want shot sub to define how I get to shotgrid
+like it use to. It wasn't a great work flow for the students ... this will
+be something the desktop tool would handle going forward."
+
+- **Everyone's pipe login is their RMIT ID:** `s1234567` for students,
+  `e131988` for staff. It names every publish and folder
+  (`scenes\<dept>\<login>\`), and it's how ShotGrid knows who you are.
+- **ShotGrid stores it on the person:** People page, field **RMIT ID**
+  (`HumanUser.sg_rmit_id`, text; made 2026-11-30 on the dsc site). The
+  tools sign in to ShotGrid as the person whose RMIT ID is the pipe's
+  login (`shotgridConnect.current_login`). No tool asks a student for a
+  number or an email.
+- **Students:** their ID is also in their ShotGrid login
+  (`s1234567@student.rmit.edu.au`), so the tools fall back to that when
+  RMIT ID is empty. **Staff:** it's not in their email, so **RMIT ID must
+  be filled in** or ShotGrid won't know them (2026-12-01: only Patrick's
+  is set, 1 of 7 active people).
+- **The desktop tool must:**
+  1. Fill in **RMIT ID** for every person on the film's ShotGrid project
+     when it sets up or syncs the film: students from their login
+     (`s<digits>`), staff typed in once by whoever runs it (or a class
+     list).
+  2. Report anyone it can't fill in, and anyone whose RMIT ID clashes
+     with someone else's.
+  3. Never create ShotGrid people itself: adding a person sends an invite
+     and uses a seat (staff approve that).
+  4. Tell each machine who its user is if the OS user name isn't their
+     RMIT ID (the pipe's `pipeline_config.json`, `publish_as`), e.g.
+     staff or home machines. On RMIT lab machines the Windows user name
+     is the student number, so nothing is needed.
+
+## Already decided for it (see the spec)
+
+- **Same folder structure in every software folder** (spec §3f, rule
+  2026-11-30): `assets\<type>\<asset>\` and `sequences\<SEQ>\<SHOT>\` in
+  maya, houdini, substancePainter and the rest; only `maya\` makes Maya
+  projects. Built in `h_sync.py` (`film_skeleton`, `APPS`).
+- **Per-artist Substance Painter folders** inside each asset (spec §3i).
+- **The Studio Library show library** (`show\`, `sequences\`, a face and
+  body folder per character in every shot; spec §4b). Built in
+  `h_sync.py`.
+- **New assets and shots from ShotGrid** (decided 2026-10-19: staff make
+  folders from ShotGrid, Publish doesn't). Built in `h_sync.py`; it skips
+  everything under `scenes\`.
+- **Editing hand-off** (suggestion, spec §4j area): publish an EDL plus
+  the editor's project file to `premiere\cuts\<login>\`.
+
+## Still open
+
+- Where it runs (staff only, or a student version) and how it's
+  installed.
+- The mirror between the T7 H and the shared H (SharePoint / Dropbox),
+  see `pipelineFollowUps.md` "H storage plan".

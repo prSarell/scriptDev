@@ -19,6 +19,10 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       "You: <name> (login)", and the burn-in uses the same. Publish's error
       now says to put the login in the ShotGrid user's RMIT ID field. Every
       person needs sg_rmit_id set on ShotGrid. Reinstall to get it.
+- [ ] **Fill in RMIT ID for the other people on the dsc site** (only Patrick's
+      e131988 is set, 1 of 7). Staff can't sign in without it (their ID
+      isn't in their email); students fall back to their email. Long term
+      the desktop tool does it: `pipeDev/desktopDev/DESKTOP_TOOL.md`.
 
 - [ ] **renderSub's shot range from the ShotGrid edit (user, 2026-12-01: "can
       the renderSub tool get it's frame ranges from shot grid too
