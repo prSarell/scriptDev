@@ -20,6 +20,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       for viewports, Arnold's own for render. Hand test: reinstall, restart
       Maya, publish Animation with USD (Cache all as USD), Build in
       Lighting: textures on screen. v013's caches stay broken; use v014.
+- [ ] **Build: Caches ABC / USD / FBX ticks (2026-12-01).** "Only the
+      latest" was read as each person's newest cache publish, so publishing
+      only the environment hid every other cache. Now every item's newest
+      cache for the whole shot, in the ticked formats (remembered, USD
+      first time). Hand test: tick ABC + USD, Add to list > Shot > Cache.
+- [ ] **Sky still grey in v015:** hillShed's MODEL on H is still v002
+      (its USD has the broken sky material); the anim cache can only copy
+      what the scene loads. Republish hillShed's model with USD (v003),
+      update it in the anim scene, publish Animation again.
 - [ ] **v014 result (2026-12-01):** Scout's MetaHuman textures show. Boots,
       hair, dress stayed Arnold-only: the preview pass names those materials
       differently, now matched through the mesh they're bound to (fixed,

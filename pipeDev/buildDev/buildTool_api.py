@@ -399,21 +399,21 @@ def list_shot_caches(h_root, film, seq, shot):
     return found
 
 
-def latest_caches(caches):
-    """Only the newest caches (user, 2026-11-30: "It should only show the
-    latest (otherwise the list will be too long). Artists can use the
-    version menu in the build tool if they want to roll back - we treat each
-    new cache as the latest"; "I am seeing ABC and USD caches instead of just
-    the latest"). Per person: the caches in their newest cache publish, in
-    the format(s) it wrote. An item or format that only older publishes
-    have is left off; its older versions stay in the version menu of the
-    rows that are shown."""
-    newest = {}         # login -> newest version number they cached
-    for c in caches:
-        info = c["info"][c["latest"]]
-        newest[info["login"]] = max(newest.get(info["login"], 0), info["version"])
-    return [c for c in caches
-            if c["info"][c["latest"]]["version"] == newest[c["info"][c["latest"]]["login"]]]
+CACHE_FORMATS = ("abc", "usd", "fbx")
+
+
+def latest_caches(caches, formats=CACHE_FORMATS):
+    """The caches to offer: every item's newest cache across the whole shot,
+    in the formats ticked (user, 2026-12-01: "I just published only the
+    environment and that was all that was visible in the list. I think we
+    need a check box to display types of cache USD alembic FBX. Then I can
+    see all the latest of whatever is there for the whole shot"). Each
+    cache entry is one item in one format and offers its newest version;
+    older versions are in the row's version menu (user, 2026-11-30: "we
+    treat each new cache as the latest"). Replaces 2026-11-30's "only the
+    caches in each person's newest cache publish", which hid every item a
+    newer publish didn't cache."""
+    return [c for c in caches if c.get("format") in formats]
 
 
 def label_caches(caches):

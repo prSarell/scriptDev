@@ -148,17 +148,26 @@ def fake(item, fmt, *versions):
     return api._finish(e)
 
 
-offered = api.latest_caches([
+# Changed 2026-12-01 ("I just published only the environment and that was
+# all that was visible"): every item's newest, in the formats ticked.
+_all = [
     fake("scout", "abc", ("anna", 6, 6), ("anna", 7, 7)),
     fake("scout", "usd", ("anna", 10, 10)),
     fake("group", "abc", ("anna", 4, 4)),
     fake("pack", "usd", ("anna", 10, 10)),
-    fake("pack", "abc", ("anna", 10, 10)),
+    fake("env", "usd", ("anna", 11, 12)),
     fake("ball", "abc", ("ben", 3, 11)),
-])
-check("latest caches: only each person's newest cache publish, in the formats it wrote",
-      sorted((c["item"], c["format"]) for c in offered)
-      == [("ball", "abc"), ("pack", "abc"), ("pack", "usd"), ("scout", "usd")])
+]
+offered = api.latest_caches(_all, ("usd",))
+check("latest caches, USD ticked: every item's USD, an older publish's too",
+      sorted((c["item"], c["format"], c["latest"]) for c in offered)
+      == [("env", "usd", "anna/v011"), ("pack", "usd", "anna/v010"),
+          ("scout", "usd", "anna/v010")])
+offered = api.latest_caches(_all, ("abc",))
+check("latest caches, ABC ticked: each item's newest ABC (scout v007, not v006)",
+      sorted((c["item"], c["latest"]) for c in offered)
+      == [("ball", "ben/v003"), ("group", "anna/v004"), ("scout", "anna/v007")])
+check("latest caches, nothing ticked: none", api.latest_caches(_all, ()) == [])
 
 # --- a USD cache's own textures come down with it (2026-11-30) --------------
 _h = os.path.join(base, "texH", "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_010", "cache",

@@ -15,6 +15,8 @@ import maya.standalone; maya.standalone.initialize()
 import maya.cmds as cmds
 import buildTool_api as api
 import buildTool_ui as ui
+# Every cache format offered (Build's Caches ticks, 2026-12-01).
+cmds.optionVar(stringValue=(ui.BuildShotTab.FORMATS_VAR, "abc,usd,fbx"))
 import pipePicker as picker
 import publishTool_anim as anim
 import publishTool_camera as pcam
@@ -187,6 +189,17 @@ check("Camera: the shot's camera", labels(pk.item_combo) == ["camera"])
 pk.type_combo.setCurrentIndex(1)
 check("Cache: scout_ABC, scout_USD, scout_FBX",
       labels(pk.item_combo) == ["scout_ABC", "scout_USD", "scout_FBX"])
+# Build's Caches ticks (2026-12-01): only the formats ticked are offered.
+tab.cache_fmt["abc"].setChecked(False)
+tab.cache_fmt["fbx"].setChecked(False)
+pk.type_combo.setCurrentIndex(1)
+check("Caches ticks: ABC and FBX unticked -> only scout_USD offered, and remembered",
+      labels(pk.item_combo) == ["scout_USD"]
+      and cmds.optionVar(query=ui.BuildShotTab.FORMATS_VAR) == "usd"
+      and ui.BuildShotTab._shown_formats() == ("usd",))
+tab.cache_fmt["abc"].setChecked(True)
+tab.cache_fmt["fbx"].setChecked(True)
+pk.type_combo.setCurrentIndex(1)
 pk.item_combo.setCurrentIndex(1)
 before = len(tab._rows)
 tab._add_asset()

@@ -17,6 +17,8 @@ import maya.standalone; maya.standalone.initialize()
 import maya.cmds as cmds
 import buildTool_api as api
 import buildTool_ui as ui
+# Every cache format offered (Build's Caches ticks, 2026-12-01).
+cmds.optionVar(stringValue=(ui.BuildShotTab.FORMATS_VAR, "abc,usd,fbx"))
 import pipePicker as picker
 import pipeEnv
 

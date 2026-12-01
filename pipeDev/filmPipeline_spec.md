@@ -4407,9 +4407,16 @@ stage order "too litterally". Replaces the open points above:
   only show the latest (otherwise the list will be too long). Artists can
   use the version menu in the build tool if they want to roll back - we
   treat each new cache as the latest"; "I am seeing ABC and USD caches
-  instead of just the latest". Per person: the caches in their newest
-  cache publish, in the formats it wrote (`buildTool_api.latest_caches`).
-  What the scene already has is always listed.
+  instead of just the latest". CHANGED 2026-12-01 (it was "per person,
+  the caches in their newest cache publish", which hid every item a newer
+  publish didn't cache: "I just published only the environment and that
+  was all that was visible in the list. I think we need a check box to
+  display types of cache USD alembic FBX. Then I can see all the latest of
+  whatever is there for the whole shot"): every item's newest cache across
+  the whole shot, in the formats ticked in Build's **Show: Caches ABC / USD
+  / FBX** (remembered per machine, USD the first time;
+  `buildTool_api.latest_caches`). What the scene already has is always
+  listed.
 - **Different departments build things differently** ("Animation needs
   referenced files, mostly other deparments dont"). Defaults: rigs
   referenced (Creature may need rig and cache); caches imported, any

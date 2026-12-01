@@ -196,6 +196,21 @@ class BuildShotTab(QtWidgets.QWidget):
         show = QtWidgets.QHBoxLayout()
         show.addWidget(QtWidgets.QLabel("Show:"))
         show.addWidget(self.filter_combo)
+        # Which cache formats are offered (user, 2026-12-01: "a check box to
+        # display types of cache USD alembic FBX"). Remembered per machine.
+        show.addSpacing(12)
+        show.addWidget(QtWidgets.QLabel("Caches:"))
+        self.cache_fmt = {}
+        shown = self._shown_formats()
+        for key, label in (("abc", "ABC"), ("usd", "USD"), ("fbx", "FBX")):
+            box = QtWidgets.QCheckBox(label)
+            box.setChecked(key in shown)
+            box.setToolTip("Offer every item's newest %s cache for the shot (Add to list "
+                           "and the shot's own caches). Caches already in the list stay."
+                           % label)
+            box.toggled.connect(self._on_cache_formats)
+            show.addWidget(box)
+            self.cache_fmt[key] = box
         show.addStretch(1)
         self.table = _table(["Asset", "Type", "Department", "Version", "USD", "Keys",
                              "In this shot", "Status"])
@@ -396,6 +411,29 @@ class BuildShotTab(QtWidgets.QWidget):
             self._shot_items[key] = api.shot_items(self._get_roots()[0], film, seq, shot, code)
         return self._shot_items[key]
 
+    FORMATS_VAR = "pipeBuildCacheFormats"
+
+    @classmethod
+    def _shown_formats(cls):
+        """The cache formats Build offers: last ticked on this machine, USD
+        the first time."""
+        if cmds.optionVar(exists=cls.FORMATS_VAR):
+            saved = cmds.optionVar(query=cls.FORMATS_VAR) or ""
+            return tuple(k for k in api.CACHE_FORMATS if k in saved.split(","))
+        return ("usd",)
+
+    def _cache_formats(self):
+        if not getattr(self, "cache_fmt", None):        # still being built
+            return self._shown_formats()
+        return tuple(k for k, box in self.cache_fmt.items() if box.isChecked())
+
+    def _on_cache_formats(self, *_):
+        cmds.optionVar(stringValue=(self.FORMATS_VAR, ",".join(self._cache_formats())))
+        if self._published:
+            self._refresh_list()
+        else:
+            self.picker.refill_shot_items(self.picker.item_type(), self.picker.item())
+
     def _picker_shot_items(self, film, code, seq, shot):
         """Add to list's Type and Item dropdowns (user, 2026-11-25): what
         the department published for the shot, Camera then Cache, and of
@@ -405,10 +443,10 @@ class BuildShotTab(QtWidgets.QWidget):
         if not (h_root and os.path.isdir(h_root)):
             return []
         items = self._shot_items_for(film, seq, shot, code)
-        # Caches: only the newest (api.latest_caches); older ones are in the
-        # version menu of the row.
+        # Caches: every item's newest, in the formats ticked
+        # (api.latest_caches); older ones are in the version menu of the row.
         latest = set(id(p) for p in api.latest_caches(
-            [p for p in items if p.get("kind") == "cache"]))
+            [p for p in items if p.get("kind") == "cache"], self._cache_formats()))
         items = [p for p in items if p.get("kind") != "cache" or id(p) in latest]
         found = []
         for kind, label in SHOT_ITEM_TYPES:
@@ -556,7 +594,8 @@ class BuildShotTab(QtWidgets.QWidget):
         Type and Item (spec §4o: only what that department published)."""
         have = set(self._key(r) for r in self._rows) | self._removed
         latest = set(self._key(p) for p in api.latest_caches(
-            [p for p in self._published if p.get("kind") == "cache" and not p.get("from_shot")]))
+            [p for p in self._published if p.get("kind") == "cache" and not p.get("from_shot")],
+            self._cache_formats()))
         for p in self._published:
             if p.get("kind") != "cache" or self._key(p) in have:
                 continue
