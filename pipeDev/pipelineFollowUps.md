@@ -10,6 +10,17 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Sim caches exploded at their first frame (user, 2026-12-01: the FX
+      dress "just snaps into position at frame 1001 and explodes").** The
+      FX scene was right (nucleus start 971, Scout v021 with preroll); the
+      publish exported from 1001 by jumping there, which a live sim can't
+      do. FIXED: `publishTool_anim.run_up` plays any nucleus sim (found
+      through nCloth / hair / nParticle connections) from its start frame
+      to the frame before the cache's first, before every format's export.
+      Test `test_simRunUp_mayapy.py` matches frame-by-frame playback.
+      Hand test: reinstall, publish the dress as FX again (Preroll 30 too,
+      for the settling frames), Build in Lighting.
+
 - [ ] **Animation's preroll/post-roll for FX (user, 2026-12-01: "when anim
       publishes a cache with pre and post roll that data needs to go to
       shotgrid and be stored in the pipe so fx publish knows").** BUILT:

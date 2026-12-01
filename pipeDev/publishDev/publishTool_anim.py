@@ -166,6 +166,58 @@ def driven(nodes):
     return False
 
 
+# A simulation (nCloth, hair, nParticles) only gives the right shape at a
+# frame if it was played to that frame from its start, one frame at a time.
+# An export that jumps to the cache's first frame resets it there (user,
+# 2026-12-01: the FX dress "just snaps into position at frame 1001 and
+# explodes", its nucleus starting at 971).
+SOLVERS = ("nucleus",)
+# Nodes in a shape's history that a nucleus solves (the nucleus itself sits
+# beside them, not upstream: found through their connections).
+SIMULATED = ("nCloth", "hairSystem", "nParticle", "nRigid")
+
+
+def _sim(item):
+    """(earliest start frame of the simulations driving an item, the
+    item's shapes), or (None, shapes) if nothing simulates it."""
+    try:
+        roots = cache_roots(item)
+    except Exception:
+        roots = [item["root"]]
+    shapes = cmds.listRelatives(roots, allDescendents=True, fullPath=True, type="shape") or []
+    shapes += cmds.ls(roots, shapes=True, long=True) or []
+    history = (cmds.listHistory(shapes) or []) if shapes else []
+    solved = cmds.ls(history, type=SIMULATED) or []
+    solvers = set(cmds.ls(history, type=SOLVERS) or [])
+    if solved:
+        solvers.update(cmds.listConnections(solved, type="nucleus") or [])
+    starts = [int(round(cmds.getAttr(node + ".startFrame"))) for node in solvers
+              if cmds.attributeQuery("startFrame", node=node, exists=True)]
+    return (min(starts) if starts else None), shapes
+
+
+def sim_start(item):
+    """The earliest start frame of the simulations driving an item, or
+    None if nothing simulates it."""
+    return _sim(item)[0]
+
+
+def run_up(item, first):
+    """Play an item's simulation from its start frame up to the frame
+    before first, one frame at a time (asking for its shapes each frame,
+    so it solves even with no viewport), so the export's first frame
+    continues it. Returns the frames played (0: nothing to run up)."""
+    start, shapes = _sim(item)
+    if start is None or start >= first:
+        return 0
+    meshes = cmds.ls(shapes, type="mesh", long=True) or shapes
+    for frame in range(start, first):
+        cmds.currentTime(frame, update=True)
+        for shape in meshes:
+            cmds.getAttr(shape + ".boundingBoxMin")
+    return first - start
+
+
 # History that makes a shape change over time (see driven()).
 DEFORMING = {"nCloth", "nucleus", "nRigid", "hairSystem", "AlembicNode", "cacheFile",
              "skinCluster", "blendShape", "time", "expression", "mayaUsdProxyShape"}
@@ -1120,6 +1172,7 @@ def write_anim(items, plan, start, end, scene_path):
                 with _StageAsMaya(item) if plan.get("caches") else _Nothing():
                     for fmt in plan.get("caches") or ():
                         cache, cache_info = files["caches"][fmt]
+                        run_up(item, first)
                         globals()[CACHE_EXPORTERS[fmt]](item, cache, first, last)
                         written.append(cache)
                         write_cache_info(item, {"cache_info": cache_info, "format": fmt,
