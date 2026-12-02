@@ -912,27 +912,49 @@ def animation_roll(film, shot, h_root):
 SHOT_RANGE_INFO = "pipeShotRange"
 
 
+def _timeline():
+    return (int(cmds.playbackOptions(query=True, minTime=True)),
+            int(cmds.playbackOptions(query=True, maxTime=True)))
+
+
 def saved_shot_range():
     """(start, end) of the shot while the timeline shows the preroll range,
-    else None."""
+    else None. Kept as "start end first last" (first/last: the preroll
+    range shown). If the timeline has been changed by hand since (user
+    2026-12-03: a camera published with the preroll after the timeline
+    had been set back to the shot), what's kept is stale: it's dropped,
+    and the timeline as it is now wins."""
     value = cmds.fileInfo(SHOT_RANGE_INFO, query=True)
     try:
-        start, end = (int(float(n)) for n in value[0].split())
-        return start, end
+        numbers = [int(float(n)) for n in value[0].split()]
     except (IndexError, ValueError):
         return None
+    now = _timeline()
+    if len(numbers) == 4:
+        shot, shown = tuple(numbers[:2]), tuple(numbers[2:])
+        fresh = now == shown
+    elif len(numbers) == 2:
+        # Kept before 2026-12-03 (no preroll range with it): only believable
+        # while the timeline is wider than the shot, as the preroll view is.
+        shot = tuple(numbers)
+        fresh = now[0] <= shot[0] and shot[1] <= now[1] and now != shot
+    else:
+        fresh = False
+    if not fresh:
+        cmds.fileInfo(remove=SHOT_RANGE_INFO)
+        return None
+    return shot
 
 
 def show_roll_range(pre, post, shot_range=None):
     """Widen the timeline to the shot plus its preroll and post-roll (the
     shot from ShotGrid's edit when given, else the timeline), remembering
     the timeline's own range to go back to. Returns (first, last)."""
-    timeline = saved_shot_range() or (int(cmds.playbackOptions(query=True, minTime=True)),
-                                      int(cmds.playbackOptions(query=True, maxTime=True)))
+    timeline = saved_shot_range() or _timeline()
     shot = shot_range or timeline
     pre, post = check_roll((pre, post), shot[0])
-    cmds.fileInfo(SHOT_RANGE_INFO, "%d %d" % timeline)
     first, last = shot[0] - pre, shot[1] + post
+    cmds.fileInfo(SHOT_RANGE_INFO, "%d %d %d %d" % (timeline + (first, last)))
     cmds.playbackOptions(minTime=first, maxTime=last, animationStartTime=min(
         first, cmds.playbackOptions(query=True, animationStartTime=True)),
         animationEndTime=max(last, cmds.playbackOptions(query=True, animationEndTime=True)))

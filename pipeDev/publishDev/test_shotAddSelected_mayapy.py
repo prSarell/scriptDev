@@ -227,6 +227,27 @@ anim.publish_anim = real_pa
 check("Publish in the preroll view: the timeline goes back to the shot first",
       starts == [1001] and anim.saved_shot_range() is None
       and not w.roll_view_btn.isChecked())
+# The timeline set back by hand after Show Preroll Range (user 2026-12-03:
+# the camera was published with the preroll anyway): the timeline wins.
+w.roll_view_btn.click()
+cmds.playbackOptions(minTime=1005, maxTime=1090)
+w._sync_roll_view()
+check("timeline changed by hand in the preroll view: the kept range is dropped",
+      anim.saved_shot_range() is None and not w.roll_view_btn.isChecked()
+      and not cmds.fileInfo(anim.SHOT_RANGE_INFO, query=True))
+starts = []
+anim.publish_anim, real_pa = (lambda *a, **k: (starts.append((
+    cmds.playbackOptions(query=True, minTime=True), cmds.playbackOptions(query=True, maxTime=True))), {
+    "version": 1, "login": "scout", "sg_error": None, "sg_shot": {"code": "EAP_010_010"},
+    "movie_warning": None, "stage": "blocking"})[1]), anim.publish_anim
+w._publish()
+anim.publish_anim = real_pa
+check("... and Publish uses the timeline as set (1005-1090), not the preroll range",
+      starts == [(1005, 1090)])
+cmds.fileInfo(anim.SHOT_RANGE_INFO, "971 1112")     # kept the old way, now stale
+check("a range kept the old way that's wider than the timeline is stale too",
+      anim.saved_shot_range() is None)
+cmds.playbackOptions(minTime=1001, maxTime=1100)
 w.roll_chk["pre"].setChecked(False)
 w.roll_chk["post"].setChecked(False)
 # FX rows start with Animation's roll from the ShotGrid Shot (2026-12-01).

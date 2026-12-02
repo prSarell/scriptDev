@@ -1419,6 +1419,9 @@ class PublishToolUI(QtWidgets.QDialog):
         undoes the publish; it's reported as a line."""
         try:
             h_root, scratch_root = (api.resolve_root(r) for r in self._roots())
+            if api.hfs.is_cloud(h_root):
+                # It replaces files on H; not on Google Drive yet (OPEN).
+                return "Studio Library not backed up (not on Google Drive yet)."
             _, rel = api.find_film_folder(scene)
             return slib.describe(slib.back_up(scratch_root, h_root, rel[0]),
                                  "backed up to the H drive")
