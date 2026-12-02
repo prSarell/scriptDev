@@ -1,4 +1,4 @@
 # The staff desktop tool's Python packages (desktop_app.py). Installed into
-# .venv by desktopTool_mac.command / desktopTool_windows.bat on first run.
+# .venv by pipingHot_mac.command / pipingHot_windows.bat on first run.
 PySide6-Essentials==6.8.1
 shotgun_api3 @ git+https://github.com/shotgunsoftware/python-api.git@v3.8.2

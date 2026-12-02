@@ -1,5 +1,5 @@
 """
-mpPipe Desktop: the staff desktop tool's window (DESKTOP_TOOL.md).
+pipingHot: the staff desktop tool's window (DESKTOP_TOOL.md).
 
 For teachers (staff) only; a similar student app comes later. Plain
 Python 3 + PySide6, no Maya: Windows and macOS. The work itself lives in
@@ -33,7 +33,9 @@ from PySide6 import QtCore, QtGui, QtWidgets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import h_sync  # noqa: E402
 
-APP_NAME = "mpPipe Desktop"
+APP_NAME = "pipingHot"
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
+# Kept from its first name (mpPipe Desktop), so saved settings (where H is) carry over.
 SETTINGS = ("RMIT", "mpPipeDesktop")
 
 
@@ -430,8 +432,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
 
 def main():
+    if sys.platform == "win32":
+        # Its own taskbar entry and icon, not Python's.
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RMIT.pipingHot")
+        except Exception:
+            pass
     app = QtWidgets.QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setWindowIcon(QtGui.QIcon(ICON))    # window, taskbar and Dock
     w = MainWindow()
     w.show()
     return app.exec()

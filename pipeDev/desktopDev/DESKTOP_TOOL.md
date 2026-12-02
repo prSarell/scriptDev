@@ -1,4 +1,8 @@
-# The desktop tool: requirements for its future build
+# pipingHot (the desktop tool): requirements for its future build
+
+**Name: pipingHot** (DECIDED 2026-12-02). Its icon is the pipe's Outliner
+logo for now (`icons/pipingHot.png` + `.ico`, made by
+`icons/gen_iconPipingHot.py`).
 
 The desktop tool is the staff tool that sets up and keeps up a film outside
 Maya: plain Python, Windows and Mac. Today its job is done by
@@ -113,8 +117,11 @@ The project lead: "It's going to need a UI for a few things."
   `TEMPLATE_FOLDERS`, Maya's own default project), then copies the
   film's own layout once one exists. `new_film`, `film_folder_name`,
   `shotgrid_projects`.
-- `desktopTool_mac.command` / `desktopTool_windows.bat`: double-click.
+- `pipingHot_mac.command` / `pipingHot_windows.bat`: double-click.
   The first run makes `.venv` and installs `requirements_desktop.txt`.
+  Every run puts a pipingHot icon on the desktop (Windows: a shortcut
+  with `pipingHot.ico`; macOS: a small `pipingHot.app` with the icon), so
+  teachers open it from there afterwards. The macOS one isn't tested yet.
   Development launchers: a packaged app (PyInstaller) comes next.
 
 ## Still open
