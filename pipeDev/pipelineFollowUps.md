@@ -311,6 +311,9 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Build's pulled copies (user: "There's no clean up gap the tools
       show the students what's published and what is not").
 - [ ] Step 2: Lighting, FX, Creature publish items for a shot (spec §4o).
+      SCOPE (user, 2026-12-02): FX only publishes caches; Creature stays
+      untouched for now; Layout works the same as Animation. Comp isn't
+      needed for now, and EDLs are the desktop tool's job (DESKTOP_TOOL.md).
 - [ ] Step 3: every file type for every department; nothing blocks making
       a reference live in a shot scene (spec §4o).
 - [ ] Write `PIPE_DESIGN.md` (the living design doc for the Houdini
