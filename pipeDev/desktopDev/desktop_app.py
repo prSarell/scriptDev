@@ -9,10 +9,13 @@ command line can share it.
 Tabs:
     Film folders      set up a new film on H, and build what ShotGrid has
                       that H doesn't (h_sync). Only ever adds.
-    People            coming: staff and students on ShotGrid projects,
-                      class lists, RMIT IDs.
-    Shots & assets    coming: batch sequences, shots, assets and Tasks.
-    Edit (EDL)        coming: EDL + project file to H and ShotGrid.
+    People            staff and students on the film's ShotGrid project,
+                      class-list CSVs, RMIT IDs, this computer's RMIT ID.
+    Shots & assets    sequences, shots, assets and their Tasks; assigning.
+    Edit              an EDL (+ edit project) to H, and a Cut per sequence
+                      to ShotGrid.
+The other tabs are in desktop_tabs.py; the work without the window in
+h_sync, sg_people, sg_shots and sg_edit.
 
 ShotGrid: the shared script key for now (DECIDED 2026-12-02), found the
 same way as h_sync.py (find_config). Never shown. Teachers will sign in
@@ -32,6 +35,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import h_sync  # noqa: E402
+import desktop_tabs  # noqa: E402
 
 APP_NAME = "pipingHot"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
@@ -180,6 +184,8 @@ class NewFilmDialog(QtWidgets.QDialog):
 # ---------------------------------------------------------------------------
 
 class FilmTab(QtWidgets.QWidget):
+    # (H, film) whenever the film changes: the other tabs work on it.
+    film_picked = QtCore.Signal(str, str)
 
     def __init__(self, run, settings):
         super().__init__()
@@ -269,6 +275,7 @@ class FilmTab(QtWidgets.QWidget):
         if self.film.currentText():
             self.settings.setValue("film", self.film.currentText())
         self._set_enabled(True)
+        self.film_picked.emit(self.h_root.text().strip(), self.film.currentText())
 
     def _new_film(self):
         h_root = self.h_root.text().strip()
@@ -351,30 +358,6 @@ class FilmTab(QtWidgets.QWidget):
 
 
 # ---------------------------------------------------------------------------
-# Tabs still to come
-# ---------------------------------------------------------------------------
-
-def coming_tab(text):
-    w = QtWidgets.QWidget()
-    label = QtWidgets.QLabel(text)
-    label.setWordWrap(True)
-    label.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
-    lay = QtWidgets.QVBoxLayout(w)
-    lay.addWidget(label)
-    return w
-
-
-COMING = (
-    ("People", "Coming next: add and remove staff and students on a ShotGrid project, one at "
-               "a time or from a class-list CSV; fill in RMIT IDs; list anyone not on "
-               "ShotGrid yet, or whose RMIT ID clashes."),
-    ("Shots && assets", "Coming: create sequences, shots and assets in ShotGrid in batches, and "
-                        "each asset's department Tasks (asset_tasks.py)."),
-    ("Edit (EDL)", "Coming: send an edit's EDL and project file to H and ShotGrid."),
-)
-
-
-# ---------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------
 
@@ -388,9 +371,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._jobs = set()
         self.busy = 0
         tabs = QtWidgets.QTabWidget()
-        tabs.addTab(FilmTab(self.run, self.settings), "Film folders")
-        for name, text in COMING:
-            tabs.addTab(coming_tab(text), name)
+        film_tab = FilmTab(self.run, self.settings)
+        tabs.addTab(film_tab, "Film folders")
+        for name, cls in (("People", desktop_tabs.PeopleTab),
+                          ("Shots && assets", desktop_tabs.ShotsTab),
+                          ("Edit", desktop_tabs.EditTab)):
+            tab = cls(self.run, self.settings)
+            film_tab.film_picked.connect(tab.set_film)
+            tab.set_film(film_tab.h_root.text().strip(), film_tab.film.currentText())
+            tabs.addTab(tab, name)
         self.setCentralWidget(tabs)
         site = shotgrid_site()
         self.statusBar().showMessage(

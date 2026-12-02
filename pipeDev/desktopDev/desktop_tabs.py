@@ -1,0 +1,951 @@
+"""
+pipingHot's People, Shots & assets and Edit tabs (PySide6). The work itself
+is in sg_people, sg_shots and sg_edit (no Qt), so the student app can
+share it. Every tab works on the film picked in Film folders; ShotGrid and
+disk work run off the window's thread (MainWindow.run). Anything that
+writes asks first and says exactly what it will do.
+"""
+
+import os
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+import h_sync
+import sg_edit
+import sg_people
+import sg_shots
+
+
+def _app():
+    return QtWidgets.QApplication.applicationName() or "pipingHot"
+
+
+def _ask(parent, text):
+    return QtWidgets.QMessageBox.question(parent, _app(), text) == QtWidgets.QMessageBox.Yes
+
+
+def _warn(parent, text):
+    QtWidgets.QMessageBox.warning(parent, _app(), text)
+
+
+def _log_box():
+    out = QtWidgets.QPlainTextEdit()
+    out.setReadOnly(True)
+    out.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
+    out.setMaximumBlockCount(5000)
+    return out
+
+
+def _item(text, editable=False, data=None):
+    item = QtWidgets.QTableWidgetItem("" if text is None else str(text))
+    flags = item.flags()
+    item.setFlags(flags | QtCore.Qt.ItemIsEditable if editable else flags & ~QtCore.Qt.ItemIsEditable)
+    if data is not None:
+        item.setData(QtCore.Qt.UserRole, data)
+    return item
+
+
+def _short(names, limit=12):
+    names = list(names)
+    return ", ".join(names[:limit]) + (" and %d more" % (len(names) - limit)
+                                       if len(names) > limit else "")
+
+
+class FilmBoundTab(QtWidgets.QWidget):
+    """A tab working on the film picked in Film folders: knows its H, film
+    and ShotGrid project, has a status line and a log."""
+
+    def __init__(self, run, settings):
+        super().__init__()
+        self.run, self.settings = run, settings
+        self.h_root = self.film = self.project_id = None
+        self.header = QtWidgets.QLabel()
+        self.header.setWordWrap(True)
+        self.status = QtWidgets.QLabel()
+        self.status.setWordWrap(True)
+        self.out = _log_box()
+        self._busy = False
+
+    def set_film(self, h_root, film):
+        self.h_root, self.film, self.project_id = h_root, film, None
+        if film:
+            try:
+                self.project_id = h_sync.film_project_id(h_root, film)
+            except (OSError, ValueError, KeyError):
+                pass
+        if not film:
+            self.header.setText("Pick a film in the Film folders tab first.")
+        elif not self.project_id:
+            self.header.setText("%s has no ShotGrid project in its pipeline.json: set it up "
+                                "with New film... in Film folders." % film)
+        else:
+            self.header.setText("Film <b>%s</b> (ShotGrid project id %d)" % (film, self.project_id))
+        self.film_changed()
+
+    def film_changed(self):
+        pass
+
+    def load(self):
+        pass
+
+    def load_when_shown(self):
+        """Load from ShotGrid now if the tab is showing, else when it's
+        first shown (no ShotGrid calls for tabs nobody opens)."""
+        self._stale = True
+        if self.isVisible():
+            self.showEvent(None)
+
+    def showEvent(self, event):
+        if event is not None:
+            super().showEvent(event)
+        if getattr(self, "_stale", False) and self.ready():
+            self._stale = False
+            self.load()
+
+    def ready(self):
+        return bool(self.project_id) and not self._busy
+
+    def work(self, fn, *args, done=None, say="Working..."):
+        """Run fn off the window's thread; the tab's buttons are off meanwhile."""
+        self._busy = True
+        self.update_buttons()
+        self.status.setText(say)
+
+        def finished(result):
+            self._busy = False
+            self.update_buttons()
+            if done:
+                done(result)
+
+        def failed(message):
+            self._busy = False
+            self.update_buttons()
+            self.out.appendPlainText("\n" + message)
+            self.status.setText("Stopped: see the message below.")
+        self.run(fn, *args, done=finished, failed=failed, log=self.out.appendPlainText)
+
+    def update_buttons(self):
+        pass
+
+
+# ---------------------------------------------------------------------------
+# People
+# ---------------------------------------------------------------------------
+
+def load_people(project_id, log):
+    sg = h_sync.connect()
+    return sg_people.site_people(sg)
+
+
+def save_people(project_id, add, remove, fill, log):
+    sg = h_sync.connect()
+    if fill:
+        sg_people.apply_rmit_ids(sg, fill)
+        for user, new, how in fill:
+            log("RMIT ID %s for %s (%s)" % (new, user["name"], how))
+    if add or remove:
+        added, removed = sg_people.set_project_people(sg, project_id, add, remove)
+        log("Added %d and took %d off the film's ShotGrid project." % (added, removed))
+
+
+class PeopleTab(FilmBoundTab):
+    COLUMNS = ("On film", "Name", "ShotGrid login", "RMIT ID", "Group", "Note")
+
+    def __init__(self, run, settings):
+        super().__init__(run, settings)
+        self.users, self.original = [], {}
+        self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
+        self.load_btn.clicked.connect(self.load)
+        self.show_all = QtWidgets.QComboBox()
+        self.show_all.addItems(["Everyone on the ShotGrid site", "Only people on this film"])
+        self.show_all.currentIndexChanged.connect(self._filter)
+        self.fill_btn = QtWidgets.QPushButton("Fill in RMIT IDs")
+        self.fill_btn.setToolTip("Students' from their ShotGrid login. Staff's: type them in "
+                                 "the RMIT ID column.")
+        self.fill_btn.clicked.connect(self.fill)
+        self.csv_btn = QtWidgets.QPushButton("Class list CSV...")
+        self.csv_btn.setToolTip("Tick everyone on a class list for this film, and list who "
+                                "isn't on ShotGrid yet.")
+        self.csv_btn.clicked.connect(self.class_list)
+        self.save_btn = QtWidgets.QPushButton("Save changes")
+        self.save_btn.clicked.connect(self.save)
+
+        self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.itemChanged.connect(self._changed)
+
+        login, where = sg_people.computer_login()
+        self.me = QtWidgets.QLineEdit(login or "")
+        self.me.setPlaceholderText("e.g. e131988")
+        self.me.setMaximumWidth(120)
+        self.me_note = QtWidgets.QLabel("(%s)" % where if where else
+                                        "(not set: the pipe would use this computer's user name)")
+        me_save = QtWidgets.QPushButton("Save for this computer")
+        me_save.clicked.connect(self._save_me)
+
+        bar = QtWidgets.QHBoxLayout()
+        for w in (self.load_btn, self.show_all, self.fill_btn, self.csv_btn):
+            bar.addWidget(w)
+        bar.addStretch()
+        bar.addWidget(self.save_btn)
+        me = QtWidgets.QHBoxLayout()
+        me.addWidget(QtWidgets.QLabel("This computer's RMIT ID:"))
+        me.addWidget(self.me)
+        me.addWidget(me_save)
+        me.addWidget(self.me_note, 1)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Who's on the film's ShotGrid project, and everyone's RMIT ID (their pipe login).\n"
+            "Tick to add someone to the film, untick to take them off; type staff RMIT IDs. "
+            "Nothing changes on ShotGrid until Save.\nNew people are added on the ShotGrid site "
+            "itself (it sends an invite and uses a seat), never here."))
+        lay.addWidget(self.header)
+        lay.addLayout(bar)
+        lay.addWidget(self.status)
+        lay.addWidget(self.table, 3)
+        lay.addLayout(me)
+        lay.addWidget(self.out, 1)
+        self.update_buttons()
+
+    def film_changed(self):
+        self.users = []
+        self.table.setRowCount(0)
+        self.status.setText("")
+        self.update_buttons()
+        self.load_when_shown()
+
+    def update_buttons(self):
+        on = self.ready()
+        self.load_btn.setEnabled(on)
+        for b in (self.fill_btn, self.csv_btn, self.save_btn):
+            b.setEnabled(on and bool(self.users))
+
+    # -- table -------------------------------------------------------------
+
+    def load(self):
+        if self.ready():
+            self.work(load_people, self.project_id, done=self._loaded,
+                      say="Loading people from ShotGrid...")
+
+    def _loaded(self, users):
+        self.users = users
+        self.original = {}
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(users))
+        for row, user in enumerate(users):
+            on = sg_people.on_project(user, self.project_id)
+            rmit = sg_people.normal_id(user.get("sg_rmit_id")) or (user.get("sg_rmit_id") or "")
+            self.original[user["id"]] = (on, rmit)
+            check = _item("", data=user["id"])
+            check.setFlags(QtCore.Qt.ItemIsUserCheckable | QtCore.Qt.ItemIsEnabled)
+            check.setCheckState(QtCore.Qt.Checked if on else QtCore.Qt.Unchecked)
+            self.table.setItem(row, 0, check)
+            self.table.setItem(row, 1, _item(user.get("name")))
+            self.table.setItem(row, 2, _item(user.get("login")))
+            self.table.setItem(row, 3, _item(rmit, editable=True))
+            self.table.setItem(row, 4, _item((user.get("permission_rule_set") or {}).get("name")))
+            self.table.setItem(row, 5, _item(""))
+        self.table.blockSignals(False)
+        self.table.resizeColumnsToContents()
+        self._notes()
+        self._filter()
+        on = sum(1 for v in self.original.values() if v[0])
+        self.status.setText("%d people on the site, %d on this film." % (len(users), on))
+        self.update_buttons()
+
+    def _row_of(self, user_id):
+        for row in range(self.table.rowCount()):
+            if self.table.item(row, 0).data(QtCore.Qt.UserRole) == user_id:
+                return row
+        return -1
+
+    def _state(self):
+        """{user id: (ticked, RMIT ID text)} as the table shows now."""
+        return dict((self.table.item(r, 0).data(QtCore.Qt.UserRole),
+                     (self.table.item(r, 0).checkState() == QtCore.Qt.Checked,
+                      self.table.item(r, 3).text().strip()))
+                    for r in range(self.table.rowCount()))
+
+    def _changed(self, item):
+        self._notes()
+        if item.column() == 0:
+            self._filter()
+
+    def _notes(self):
+        """Say per person what Save will do, and what's wrong."""
+        state = self._state()
+        typed = dict((uid, rmit) for uid, (_, rmit) in state.items()
+                     if rmit != self.original[uid][1])
+        plan = sg_people.plan_rmit_ids(self.users, typed)
+        filled = dict((u["id"], new) for u, new, _ in plan["fill"])
+        clash = set(u["id"] for us in plan["clashes"].values() for u in us)
+        bad = set(u["id"] for u, _ in plan["bad"])
+        missing = set(u["id"] for u in plan["missing"])
+        bold = QtGui.QFont()
+        bold.setBold(True)
+        self.table.blockSignals(True)
+        for row in range(self.table.rowCount()):
+            uid = self.table.item(row, 0).data(QtCore.Qt.UserRole)
+            on, _ = state[uid]
+            notes = []
+            if on != self.original[uid][0]:
+                notes.append("will be added to the film" if on else "will be taken off the film")
+            if uid in bad:
+                notes.append("not an RMIT ID (s1234567 / e123456)")
+            elif uid in clash:
+                notes.append("RMIT ID clashes with someone else's")
+            elif uid in filled and uid in typed:
+                notes.append("RMIT ID will be saved")
+            elif uid in missing:
+                notes.append("no RMIT ID: type it in" if on else "no RMIT ID")
+            note = self.table.item(row, 5)
+            note.setText("; ".join(notes))
+            changed = bool(notes) and uid not in missing
+            for col in (1, 3, 5):
+                self.table.item(row, col).setFont(bold if changed else QtGui.QFont())
+        self.table.blockSignals(False)
+
+    def _filter(self):
+        only_film = self.show_all.currentIndex() == 1
+        state = self._state()
+        for row in range(self.table.rowCount()):
+            uid = self.table.item(row, 0).data(QtCore.Qt.UserRole)
+            self.table.setRowHidden(row, only_film and not (state[uid][0] or self.original[uid][0]))
+
+    # -- actions -------------------------------------------------------------
+
+    def fill(self):
+        """Students' RMIT IDs from their logins into the table (saved on Save)."""
+        count = 0
+        self.table.blockSignals(True)
+        for user in self.users:
+            row = self._row_of(user["id"])
+            cell = self.table.item(row, 3)
+            sid = sg_people.student_id_of(user)
+            if sid and not cell.text().strip():
+                cell.setText(sid)
+                count += 1
+        self.table.blockSignals(False)
+        self._notes()
+        staff = [u["name"] for u in self.users if not self.table.item(self._row_of(u["id"]), 3)
+                 .text().strip() and sg_people.on_project(u, self.project_id)]
+        self.status.setText("Filled %d student RMIT ID(s) from their logins (Save to keep them)."
+                            % count + ("  Still blank on this film: %s: type theirs in."
+                                       % _short(staff) if staff else ""))
+
+    def class_list(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Class list", self.settings.value("class_list_dir", ""),
+            "Class lists (*.csv *.txt);;All files (*)")
+        if not path:
+            return
+        self.settings.setValue("class_list_dir", os.path.dirname(path))
+        try:
+            students = sg_people.read_class_list(path)
+        except (OSError, UnicodeDecodeError) as e:
+            _warn(self, "Couldn't read %s:\n%s" % (path, e))
+            return
+        if not students:
+            _warn(self, "No student numbers (s1234567 or 1234567) found in %s." % path)
+            return
+        match = sg_people.match_class_list(students, self.users, self.project_id)
+        self.table.blockSignals(True)
+        for _, user in match["matched"]:
+            self.table.item(self._row_of(user["id"]), 0).setCheckState(QtCore.Qt.Checked)
+        self.table.blockSignals(False)
+        lines = ["%s: %d students." % (os.path.basename(path), len(students)),
+                 "%d are on ShotGrid: ticked for this film." % len(match["matched"])]
+        if match["not_on_site"]:
+            lines.append("\n%d aren't on ShotGrid yet. Add them on the ShotGrid site (it sends "
+                         "an invite and uses a seat), then load and tick them here:\n  %s"
+                         % (len(match["not_on_site"]), _short(
+                             ("%s %s" % (s["id"], s["name"])).strip()
+                             for s in match["not_on_site"])))
+            self.out.appendPlainText("Not on ShotGrid yet (from %s):\n%s" % (
+                os.path.basename(path), "\n".join("  %s  %s  %s" % (s["id"], s["name"], s["email"])
+                                                  for s in match["not_on_site"])))
+        if match["not_in_list"]:
+            names = [u["name"] for u in match["not_in_list"]]
+            lines.append("\n%d students on this film aren't on the list:\n  %s\n\nUntick them "
+                         "(take them off the film when you Save)?" % (len(names), _short(names)))
+            if _ask(self, "\n".join(lines)):
+                self.table.blockSignals(True)
+                for user in match["not_in_list"]:
+                    self.table.item(self._row_of(user["id"]), 0).setCheckState(QtCore.Qt.Unchecked)
+                self.table.blockSignals(False)
+        else:
+            QtWidgets.QMessageBox.information(self, _app(), "\n".join(lines))
+        self._notes()
+        self._filter()
+        self.status.setText("Class list read: check the ticks, then Save changes.")
+
+    def save(self):
+        state = self._state()
+        add = [uid for uid, (on, _) in state.items() if on and not self.original[uid][0]]
+        remove = [uid for uid, (on, _) in state.items() if not on and self.original[uid][0]]
+        typed = dict((uid, rmit) for uid, (_, rmit) in state.items()
+                     if rmit != self.original[uid][1])
+        plan = sg_people.plan_rmit_ids(self.users, typed)
+        if plan["bad"]:
+            _warn(self, "These aren't RMIT IDs (s1234567 or e123456):\n  %s" % _short(
+                "%s: %s" % (u["name"], t) for u, t in plan["bad"]))
+            return
+        if plan["clashes"]:
+            _warn(self, "Two people can't share an RMIT ID. Fix these first:\n  %s" % "\n  ".join(
+                "%s: %s" % (sid, ", ".join(u["name"] for u in us))
+                for sid, us in sorted(plan["clashes"].items())))
+            return
+        fill = [f for f in plan["fill"] if f[0]["id"] in typed]
+        name = dict((u["id"], u["name"]) for u in self.users)
+        lines = []
+        if add:
+            lines.append("Add to the film: %s" % _short(name[i] for i in add))
+        if remove:
+            lines.append("Take off the film: %s" % _short(name[i] for i in remove))
+        if fill:
+            lines.append("RMIT IDs: %s" % _short("%s %s" % (u["name"], new) for u, new, _ in fill))
+        if not lines:
+            self.status.setText("Nothing to save.")
+            return
+        if not _ask(self, "Change ShotGrid?\n\n" + "\n\n".join(lines) +
+                    "\n\nTheir permission groups stay as they are."):
+            return
+        self.out.appendPlainText("\nSaving...")
+        self.work(save_people, self.project_id, add, remove, fill,
+                  done=lambda _: (self.out.appendPlainText("Saved."), self.load()),
+                  say="Saving to ShotGrid...")
+
+    def _save_me(self):
+        try:
+            path = sg_people.set_computer_login(self.me.text())
+        except (ValueError, OSError) as e:
+            _warn(self, str(e))
+            return
+        self.me_note.setText("(saved in %s; Maya's pipe tools use it too)" % path)
+
+
+# ---------------------------------------------------------------------------
+# Shots & assets
+# ---------------------------------------------------------------------------
+
+def load_contents(project_id, log):
+    sg = h_sync.connect()
+    data = sg_shots.contents(sg, project_id)
+    users = sg_people.site_people(sg)
+    data["people"] = [u for u in users if sg_people.on_project(u, project_id)]
+    return data
+
+
+def make_shots(project_id, sequence, codes, log):
+    sg_shots.create_shots(h_sync.connect(), project_id, sequence, codes, log=log)
+
+
+def make_assets(project_id, asset_type, names, log):
+    sg_shots.create_assets(h_sync.connect(), project_id, asset_type, names, log=log)
+
+
+def make_missing_tasks(project_id, shot_todo, asset_todo, log):
+    sg = h_sync.connect()
+    sg_shots.create_tasks(sg, project_id, shot_todo, "Shot", log=log)
+    sg_shots.create_tasks(sg, project_id, asset_todo, "Asset", log=log)
+
+
+def assign_tasks(task_ids, user_ids, remove, log):
+    count = sg_shots.assign(h_sync.connect(), task_ids, user_ids, remove=remove)
+    log("%s %d Task(s)." % ("Unassigned on" if remove else "Assigned", count))
+
+
+class ShotsTab(FilmBoundTab):
+
+    def __init__(self, run, settings):
+        super().__init__(run, settings)
+        self.data = None
+        self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
+        self.load_btn.clicked.connect(self.load)
+
+        # New shots
+        self.sequence = QtWidgets.QComboBox()
+        self.sequence.setEditable(True)
+        self.sequence.setMinimumWidth(120)
+        self.first = QtWidgets.QSpinBox()
+        self.first.setRange(0, 9990)
+        self.first.setValue(10)
+        self.count = QtWidgets.QSpinBox()
+        self.count.setRange(1, 999)
+        self.count.setValue(10)
+        self.step = QtWidgets.QSpinBox()
+        self.step.setRange(1, 1000)
+        self.step.setValue(10)
+        self.shot_preview = QtWidgets.QLabel()
+        self.shot_preview.setWordWrap(True)
+        self.shots_btn = QtWidgets.QPushButton("Create shots")
+        self.shots_btn.clicked.connect(self.create_shots)
+        for w in (self.first, self.count, self.step):
+            w.valueChanged.connect(self._preview)
+        self.sequence.editTextChanged.connect(self._preview)
+        shots_box = QtWidgets.QGroupBox("New shots (each gets its %s Tasks)"
+                                        % ", ".join(n for n, _ in sg_shots.SHOT_TASKS))
+        form = QtWidgets.QFormLayout(shots_box)
+        form.addRow("Sequence:", self.sequence)
+        nums = QtWidgets.QHBoxLayout()
+        for label, w in (("First", self.first), ("How many", self.count), ("Every", self.step)):
+            nums.addWidget(QtWidgets.QLabel(label))
+            nums.addWidget(w)
+        form.addRow(nums)
+        form.addRow(self.shot_preview)
+        form.addRow(self.shots_btn)
+
+        # New assets
+        self.asset_type = QtWidgets.QComboBox()
+        self.asset_type.addItems(sg_shots.ASSET_TYPES)
+        self.asset_names = QtWidgets.QPlainTextEdit()
+        self.asset_names.setPlaceholderText("One name per line, e.g.\nScout\nBackpack")
+        self.asset_names.setMaximumHeight(90)
+        self.asset_names.textChanged.connect(self._preview)
+        self.asset_preview = QtWidgets.QLabel()
+        self.asset_preview.setWordWrap(True)
+        self.assets_btn = QtWidgets.QPushButton("Create assets")
+        self.assets_btn.clicked.connect(self.create_assets)
+        self.asset_type.currentIndexChanged.connect(self._preview)
+        assets_box = QtWidgets.QGroupBox("New assets (with their department Tasks)")
+        form = QtWidgets.QFormLayout(assets_box)
+        form.addRow("Type:", self.asset_type)
+        form.addRow("Names:", self.asset_names)
+        form.addRow(self.asset_preview)
+        form.addRow(self.assets_btn)
+
+        # Missing Tasks
+        self.tasks_note = QtWidgets.QLabel()
+        self.tasks_note.setWordWrap(True)
+        self.tasks_btn = QtWidgets.QPushButton("Make missing Tasks")
+        self.tasks_btn.clicked.connect(self.make_tasks)
+        tasks_box = QtWidgets.QGroupBox("Missing Tasks (shots and assets ShotGrid already has)")
+        tl = QtWidgets.QVBoxLayout(tasks_box)
+        tl.addWidget(self.tasks_note)
+        tl.addWidget(self.tasks_btn)
+
+        # Assign
+        self.filter = QtWidgets.QLineEdit()
+        self.filter.setPlaceholderText("Filter, e.g. SEQ010 or Lighting or Scout")
+        self.filter.textChanged.connect(self._filter_tasks)
+        self.task_table = QtWidgets.QTableWidget(0, 3)
+        self.task_table.setHorizontalHeaderLabels(("Shot / asset", "Task", "Assigned to"))
+        self.task_table.verticalHeader().setVisible(False)
+        self.task_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.task_table.horizontalHeader().setStretchLastSection(True)
+        self.task_table.setSortingEnabled(True)
+        self.task_table.itemSelectionChanged.connect(self.update_buttons)
+        self.person = QtWidgets.QComboBox()
+        self.person.setMinimumWidth(160)
+        self.assign_btn = QtWidgets.QPushButton("Assign")
+        self.assign_btn.clicked.connect(lambda: self.assign(False))
+        self.unassign_btn = QtWidgets.QPushButton("Unassign")
+        self.unassign_btn.clicked.connect(lambda: self.assign(True))
+        assign_box = QtWidgets.QGroupBox("Assign Tasks (select rows, pick someone on the film)")
+        al = QtWidgets.QVBoxLayout(assign_box)
+        al.addWidget(self.filter)
+        al.addWidget(self.task_table, 1)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.person, 1)
+        row.addWidget(self.assign_btn)
+        row.addWidget(self.unassign_btn)
+        al.addLayout(row)
+
+        left = QtWidgets.QVBoxLayout()
+        left.addWidget(shots_box)
+        left.addWidget(assets_box)
+        left.addWidget(tasks_box)
+        left.addStretch()
+        body = QtWidgets.QHBoxLayout()
+        body.addLayout(left, 2)
+        body.addWidget(assign_box, 3)
+        bar = QtWidgets.QHBoxLayout()
+        bar.addWidget(self.load_btn)
+        bar.addWidget(self.status, 1)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Makes sequences, shots, assets and their Tasks on the film's ShotGrid project, and "
+            "assigns Tasks. Only adds: nothing on ShotGrid is renamed or removed.\nThen Film "
+            "folders > Check builds their folders on H."))
+        lay.addWidget(self.header)
+        lay.addLayout(bar)
+        lay.addLayout(body, 3)
+        lay.addWidget(self.out, 1)
+        self._preview()
+        self.update_buttons()
+
+    def film_changed(self):
+        self.data = None
+        self.task_table.setRowCount(0)
+        self.person.clear()
+        self.sequence.clear()
+        self.tasks_note.setText("")
+        self.status.setText("")
+        self.update_buttons()
+        self.load_when_shown()
+
+    def update_buttons(self):
+        on = self.ready() and self.data is not None
+        self.load_btn.setEnabled(self.ready())
+        self.shots_btn.setEnabled(on and bool(self._shot_plan()[0]))
+        self.assets_btn.setEnabled(on and bool(self._asset_plan()[0]))
+        self.tasks_btn.setEnabled(on and bool(self._task_plan()[0] or self._task_plan()[1]))
+        selected = bool(self.task_table.selectionModel().selectedRows())
+        self.assign_btn.setEnabled(on and selected and self.person.count() > 0)
+        self.unassign_btn.setEnabled(on and selected and self.person.count() > 0)
+
+    def load(self):
+        if self.ready():
+            self.work(load_contents, self.project_id, done=self._loaded,
+                      say="Loading the film from ShotGrid...")
+
+    def _loaded(self, data):
+        self.data = data
+        current = self.sequence.currentText()
+        self.sequence.blockSignals(True)
+        self.sequence.clear()
+        self.sequence.addItems([s["code"] for s in data["sequences"]])
+        self.sequence.setEditText(current or (data["sequences"][-1]["code"]
+                                              if data["sequences"] else "SEQ010"))
+        self.sequence.blockSignals(False)
+        self.person.clear()
+        for u in sorted(data["people"], key=lambda u: (u.get("name") or "").lower()):
+            self.person.addItem("%s  (%s)" % (u["name"], u.get("sg_rmit_id") or u.get("login")),
+                                u["id"])
+        self._fill_tasks()
+        self.status.setText("%d sequences, %d shots, %d assets, %d Tasks; %d people on the film."
+                            % (len(data["sequences"]), len(data["shots"]), len(data["assets"]),
+                               len(data["tasks"]), len(data["people"])))
+        self._preview()
+
+    # -- plans --------------------------------------------------------------
+
+    def _shot_plan(self):
+        try:
+            codes = sg_shots.shot_codes(self.sequence.currentText().strip(), self.first.value(),
+                                        self.count.value(), self.step.value())
+        except ValueError as e:
+            return [], [], str(e)
+        new, have = sg_shots.plan_shots(codes, (self.data or {}).get("shots", []))
+        return new, have, ""
+
+    def _asset_plan(self):
+        names = sg_shots.asset_names(self.asset_names.toPlainText())
+        new, have = sg_shots.plan_assets(names, (self.data or {}).get("assets", []))
+        return new, have
+
+    def _task_plan(self):
+        if not self.data:
+            return [], []
+        return (sg_shots.plan_shot_tasks(self.data["shots"], self.data["tasks"]),
+                sg_shots.plan_asset_tasks(self.data["assets"], self.data["tasks"]))
+
+    def _preview(self):
+        new, have, error = self._shot_plan()
+        self.shot_preview.setText(error or ("Makes %s" % _short(new, 6) if new else "") +
+                                  ("%sAlready on ShotGrid (left alone): %s" % (
+                                      "\n" if new else "", _short(have, 6)) if have else ""))
+        new, have = self._asset_plan()
+        self.asset_preview.setText(("Makes %d %s(s)" % (len(new), self.asset_type.currentText()
+                                                         .lower()) if new else "") +
+                                   ("%sAlready on ShotGrid: %s" % ("\n" if new else "",
+                                                                   _short(have, 6))
+                                    if have else ""))
+        shot_todo, asset_todo = self._task_plan()
+        if self.data is not None:
+            self.tasks_note.setText(
+                "Every shot and asset has its Tasks." if not (shot_todo or asset_todo) else
+                "Missing: %d shot Task(s) on %d shot(s), %d asset Task(s) on %d asset(s)." % (
+                    len(shot_todo), len(set(s["id"] for s, _ in shot_todo)),
+                    len(asset_todo), len(set(a["id"] for a, _ in asset_todo))))
+        self.update_buttons()
+
+    # -- actions ------------------------------------------------------------
+
+    def create_shots(self):
+        new, have, _ = self._shot_plan()
+        seq = self.sequence.currentText().strip()
+        known = [s["code"] for s in self.data["sequences"]]
+        if not new or not _ask(self, "Make %d shot(s) in %s%s on ShotGrid?\n\n%s\n\nEach gets "
+                               "its Tasks: %s." % (len(new), seq, "" if seq in known else
+                                                   " (a new sequence)", _short(new),
+                                                   ", ".join(n for n, _ in sg_shots.SHOT_TASKS))):
+            return
+        self.work(make_shots, self.project_id, seq, new, done=self._made, say="Making shots...")
+
+    def create_assets(self):
+        new, _ = self._asset_plan()
+        kind = self.asset_type.currentText()
+        tasks = asset_tasks_for(kind)
+        if not new or not _ask(self, "Make %d %s asset(s) on ShotGrid?\n\n%s\n\n%s" % (
+                len(new), kind, _short(new),
+                "Each gets its Tasks: %s." % ", ".join(tasks) if tasks else
+                "%s assets get no department Tasks." % kind)):
+            return
+        self.work(make_assets, self.project_id, kind, new, done=self._made,
+                  say="Making assets...")
+
+    def make_tasks(self):
+        shot_todo, asset_todo = self._task_plan()
+        if not _ask(self, "Make %d missing Task(s) on ShotGrid?\n\n%s" % (
+                len(shot_todo) + len(asset_todo), _short(
+                    "%s %s" % (e["code"], n) for e, n in shot_todo + asset_todo))):
+            return
+        self.work(make_missing_tasks, self.project_id, shot_todo, asset_todo, done=self._made,
+                  say="Making Tasks...")
+
+    def _made(self, _):
+        self.out.appendPlainText("Done. Film folders > Check builds their folders on H.")
+        self.asset_names.clear()
+        self.load()
+
+    def _fill_tasks(self):
+        names = dict((u["id"], u["name"]) for u in self.data["people"])
+        tasks = [t for t in self.data["tasks"] if t.get("entity")]
+        self.task_table.setSortingEnabled(False)
+        self.task_table.setRowCount(len(tasks))
+        for row, task in enumerate(sorted(tasks, key=lambda t: ((t["entity"].get("name") or "")
+                                                                 .lower(), t["content"] or ""))):
+            people = [names.get(u["id"], u.get("name") or "?")
+                      for u in task.get("task_assignees") or []]
+            self.task_table.setItem(row, 0, _item(task["entity"].get("name"), data=task["id"]))
+            self.task_table.setItem(row, 1, _item(task["content"]))
+            self.task_table.setItem(row, 2, _item(", ".join(people)))
+        self.task_table.setSortingEnabled(True)
+        self.task_table.resizeColumnsToContents()
+        self._filter_tasks()
+
+    def _filter_tasks(self):
+        words = self.filter.text().lower().split()
+        for row in range(self.task_table.rowCount()):
+            text = " ".join(self.task_table.item(row, c).text().lower() for c in range(3))
+            self.task_table.setRowHidden(row, not all(w in text for w in words))
+
+    def assign(self, remove):
+        rows = [i.row() for i in self.task_table.selectionModel().selectedRows()
+                if not self.task_table.isRowHidden(i.row())]
+        task_ids = [self.task_table.item(r, 0).data(QtCore.Qt.UserRole) for r in rows]
+        user_id = self.person.currentData()
+        if not task_ids or user_id is None:
+            return
+        who = self.person.currentText().split("  (")[0]
+        if not _ask(self, "%s %s %s %d Task(s)?" % ("Take" if remove else "Assign", who,
+                                                    "off" if remove else "to", len(task_ids))):
+            return
+        self.work(assign_tasks, task_ids, [user_id], remove, done=lambda _: self.load(),
+                  say="Updating Tasks...")
+
+
+def asset_tasks_for(asset_type):
+    import asset_tasks
+    return asset_tasks.TASKS_BY_TYPE.get(asset_type.lower(), ())
+
+
+# ---------------------------------------------------------------------------
+# Edit
+# ---------------------------------------------------------------------------
+
+def read_edl(project_id, path, fps, log):
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+        parsed = sg_edit.parse_edl(f.read(), fps)
+    shots = sg_edit.project_shots(h_sync.connect(), project_id)
+    matched, unmatched = sg_edit.match_shots(parsed["events"], list(shots))
+    cuts = sg_edit.plan_cuts(matched, shots, fps)
+    return {"title": parsed["title"], "events": parsed["events"], "matched": matched,
+            "unmatched": unmatched, "cuts": cuts}
+
+
+def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
+                 update_shots, log):
+    return sg_edit.publish_edit(h_sync.connect(), project_id, h_root, film, login, edl, cuts, fps,
+                                project_file=project_file, title=title,
+                                update_shots=update_shots, log=log)
+
+
+class EditTab(FilmBoundTab):
+
+    def __init__(self, run, settings):
+        super().__init__(run, settings)
+        self.plan = None
+        login, _ = sg_people.computer_login()
+        self.login = QtWidgets.QLineEdit(settings.value("edit_login", "") or login or "")
+        self.login.setPlaceholderText("e.g. e131988")
+        self.login.setMaximumWidth(120)
+        self.login.editingFinished.connect(self._paths_changed)
+        self.edl = QtWidgets.QLineEdit()
+        self.edl.setPlaceholderText("The EDL (CMX 3600) exported from Premiere or Resolve")
+        self.project_file = QtWidgets.QLineEdit()
+        self.project_file.setPlaceholderText("Optional: the edit's .prproj or Resolve .drp")
+        self.fps = QtWidgets.QDoubleSpinBox()
+        self.fps.setRange(1, 120)
+        self.fps.setDecimals(3)
+        self.fps.setValue(float(settings.value("edit_fps", 24)))
+        self.update_shots = QtWidgets.QCheckBox("Also set each shot's cut in/out/duration on "
+                                                "ShotGrid")
+        self.update_shots.setChecked(True)
+        edl_btn = QtWidgets.QPushButton("Choose...")
+        edl_btn.clicked.connect(lambda: self._choose(self.edl, "EDL (*.edl);;All files (*)"))
+        proj_btn = QtWidgets.QPushButton("Choose...")
+        proj_btn.clicked.connect(lambda: self._choose(
+            self.project_file, "Edit projects (*.prproj *.drp);;All files (*)"))
+        self.read_btn = QtWidgets.QPushButton("Read EDL")
+        self.read_btn.clicked.connect(self.read)
+        self.publish_btn = QtWidgets.QPushButton("Publish edit")
+        self.publish_btn.clicked.connect(self.publish)
+        self.dest = QtWidgets.QLabel()
+        self.dest.setWordWrap(True)
+        self.dest.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        for w in (self.edl, self.project_file):
+            w.editingFinished.connect(self._paths_changed)
+        self.fps.valueChanged.connect(lambda *_: self._paths_changed())
+
+        self.table = QtWidgets.QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(("#", "Clip", "Shot", "Source in-out", "Edit in-out",
+                                              "Frames"))
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setStretchLastSection(True)
+
+        grid = QtWidgets.QGridLayout()
+        grid.addWidget(QtWidgets.QLabel("Your RMIT ID:"), 0, 0)
+        grid.addWidget(self.login, 0, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("EDL:"), 1, 0)
+        grid.addWidget(self.edl, 1, 1)
+        grid.addWidget(edl_btn, 1, 2)
+        grid.addWidget(QtWidgets.QLabel("Project file:"), 2, 0)
+        grid.addWidget(self.project_file, 2, 1)
+        grid.addWidget(proj_btn, 2, 2)
+        grid.addWidget(QtWidgets.QLabel("Frame rate:"), 3, 0)
+        grid.addWidget(self.fps, 3, 1, QtCore.Qt.AlignLeft)
+        actions = QtWidgets.QHBoxLayout()
+        actions.addWidget(self.read_btn)
+        actions.addWidget(self.update_shots)
+        actions.addStretch()
+        actions.addWidget(self.publish_btn)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Publishes an edit: the EDL (and the edit project) go to H, versioned, and the "
+            "picture cut goes to ShotGrid as a Cut per sequence,\nwhere Publish and renderSub "
+            "read each shot's edit range. Clips that aren't shots (music, titles) are left out."))
+        lay.addWidget(self.header)
+        lay.addLayout(grid)
+        lay.addLayout(actions)
+        lay.addWidget(self.dest)
+        lay.addWidget(self.status)
+        lay.addWidget(self.table, 3)
+        lay.addWidget(self.out, 1)
+        self.update_buttons()
+
+    def film_changed(self):
+        self._paths_changed()
+
+    def _choose(self, field, filters):
+        start = os.path.dirname(field.text()) or self.settings.value("edit_dir", "")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Choose", start, filters)
+        if path:
+            field.setText(os.path.normpath(path))
+            self.settings.setValue("edit_dir", os.path.dirname(path))
+            self._paths_changed()
+
+    def _login(self):
+        return sg_people.normal_id(self.login.text())
+
+    def _paths_changed(self):
+        self.plan = None
+        self.table.setRowCount(0)
+        self.settings.setValue("edit_fps", self.fps.value())
+        if self._login():
+            self.settings.setValue("edit_login", self._login())
+        self._show_dest()
+        self.status.setText("")
+        self.update_buttons()
+
+    def _show_dest(self):
+        if not (self.project_id and self._login() and self.edl.text().strip()):
+            self.dest.setText("" if self._login() or not self.login.text() else
+                              "Your RMIT ID is s1234567 or e123456.")
+            return
+        names = sg_edit.publish_names(self.h_root, self.film, self._login(), self.edl.text(),
+                                      self.project_file.text().strip() or None)
+        files = [names["edl"]] + ([names["project"]] if names["project"] else [])
+        self.dest.setText("Goes to H as:\n  " + "\n  ".join(files))
+
+    def update_buttons(self):
+        on = self.ready()
+        edl = self.edl.text().strip()
+        self.read_btn.setEnabled(on and os.path.isfile(edl))
+        self.publish_btn.setEnabled(on and bool(self.plan and self.plan["cuts"]) and
+                                    bool(self._login()))
+
+    def read(self):
+        path = self.edl.text().strip()
+        if not os.path.isfile(path):
+            _warn(self, "Can't find the EDL:\n%s" % path)
+            return
+        self.work(read_edl, self.project_id, path, self.fps.value(), done=self._read,
+                  say="Reading the EDL and matching its clips to the film's shots...")
+
+    def _read(self, plan):
+        self.plan = plan
+        shot_of = dict((id(e), code) for e, code in plan["matched"])
+        rows = sorted(plan["events"], key=lambda e: e["rec_in"])
+        start = min((e["rec_in"] for e in rows), default=0)
+        grey = QtGui.QBrush(QtGui.QColor(128, 128, 128))
+        self.table.setRowCount(len(rows))
+        for row, e in enumerate(rows):
+            code = shot_of.get(id(e))
+            values = (e["event"], e["clip"] or e["reel"], code or "not a shot: left out",
+                      "%d-%d" % (e["src_in"], e["src_out"] - 1),
+                      "%d-%d" % (e["rec_in"] - start + 1, e["rec_out"] - start),
+                      e["rec_out"] - e["rec_in"])
+            for col, value in enumerate(values):
+                item = _item(value)
+                if not code:
+                    item.setForeground(grey)
+                self.table.setItem(row, col, item)
+        self.table.resizeColumnsToContents()
+        cuts = plan["cuts"]
+        shots = sum(len(c["items"]) for c in cuts)
+        repeats = sg_edit.repeated_shots(cuts)
+        text = ("%s: %d shot(s) in %d sequence(s) (%s). " % (
+            plan["title"] or os.path.basename(self.edl.text()), shots, len(cuts),
+            ", ".join(c["sequence"].get("name") or "?" for c in cuts)) if cuts else
+            "No clip in this EDL is one of the film's shots: nothing to publish. ")
+        if plan["unmatched"]:
+            text += "%d clip(s) aren't shots and are left out. " % len(plan["unmatched"])
+        if repeats:
+            text += "Used more than once: %s (each use is recorded; the shot's own fields take " \
+                    "its first). " % _short(repeats)
+        self.status.setText(text)
+        self._show_dest()
+        self.update_buttons()
+
+    def publish(self):
+        login, edl = self._login(), self.edl.text().strip()
+        project_file = self.project_file.text().strip() or None
+        if project_file and not os.path.isfile(project_file):
+            _warn(self, "Can't find the project file:\n%s" % project_file)
+            return
+        names = sg_edit.publish_names(self.h_root, self.film, login, edl, project_file)
+        cuts = self.plan["cuts"]
+        if not _ask(self, "Publish this edit as v%03d?\n\nTo H:\n  %s\n\nTo ShotGrid: %d Cut(s), "
+                    "%d shot(s)%s." % (names["version"], "\n  ".join(
+                        [names["edl"]] + ([names["project"]] if names["project"] else [])),
+                        len(cuts), sum(len(c["items"]) for c in cuts),
+                        ", and the shots' cut in/out" if self.update_shots.isChecked() else "")):
+            return
+        self.out.appendPlainText("\nPublishing...")
+        self.work(publish_edit, self.project_id, self.h_root, self.film, login, edl, cuts,
+                  self.fps.value(), project_file, self.plan["title"],
+                  self.update_shots.isChecked(), done=self._published,
+                  say="Publishing the edit...")
+
+    def _published(self, names):
+        self.out.appendPlainText("Published %s." % names["base"])
+        self.status.setText("Published %s. Publish and renderSub now read these shots' "
+                            "ranges from it." % names["base"])
+        self.plan = None
+        self._show_dest()
+        self.update_buttons()

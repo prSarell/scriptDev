@@ -110,8 +110,44 @@ The project lead: "It's going to need a UI for a few things."
   H (remembered), pick a film or **New film...** (pick the ShotGrid
   project, film code and type: makes `<FILM>_<TYPE>\pipeline.json`),
   **Check against ShotGrid** (h_sync's dry run), **Build** (asks
-  first). ShotGrid and disk work run off the window's thread. The other
-  tabs say what's coming.
+  first). ShotGrid and disk work run off the window's thread.
+- **People, Shots & assets, Edit tabs** (built 2026-12-02, user: "move on
+  adding the functionality for People Shots & Assets and Edit").
+  `desktop_tabs.py` is the window; the work is in `sg_people.py`,
+  `sg_shots.py`, `sg_edit.py` (no Qt, for the student app later); tested
+  by `test_desktop_tabs.py` (fake ShotGrid). Each tab works on the film
+  picked in Film folders, loads when first opened, and asks before any
+  write.
+  - **People:** everyone active on the site, ticked if on the film. Tick /
+    untick to add / take off (Project.users add/remove, permission groups
+    untouched); type staff RMIT IDs; **Fill in RMIT IDs** fills students'
+    from their logins; **Class list CSV** ticks the listed students on
+    ShotGrid, lists who isn't on ShotGrid yet (never created here), offers
+    to untick students not on the list. Save refuses clashing or malformed
+    IDs. **This computer's RMIT ID** saves `shotgrid_as` in the pipe's
+    settings (People rule 4).
+  - **Shots & assets:** new shots (sequence made if new, codes
+    `<SEQ>_<NNN>` from first / how many / every) each with the six Tasks
+    every NWF shot has (Layout, Blocking, Final, VFX, Lighting,
+    Compositing, under their Shot Steps); new assets by type with
+    `asset_tasks.py`'s Tasks; **Make missing Tasks** for what ShotGrid
+    already has (the FULL_CUT reference shot gets none); **Assign /
+    Unassign** selected Tasks to someone on the film. Only adds.
+  - **Edit:** EDL (CMX 3600) + optional `.prproj` / `.drp`. Read matches
+    clips to shots by clip name (else reel), picture only, non-shots
+    (music, titles, black) left out. Publish copies to
+    `<film>\premiere\cuts\<login>\<FILM>_<login>_edit_v###.edl` (+ project;
+    `davinciResolve\` for a `.drp`), read-only, never replacing; then one
+    ShotGrid Cut per sequence (code = the file name, + `_<SEQ>` when the
+    edit spans several; revision = version; EDL attached) with a CutItem
+    per shot, and (ticked by default) the shots' `sg_cut_in/out/duration/
+    order`. Source frames as the EDL gives them (shot movies start at 0,
+    like NWF's cut fields); edit in/out from 1. The login is this
+    computer's RMIT ID (editable).
+  - Smoke-tested read-only on NWF 2026-12-02. **Nothing has been written
+    to ShotGrid by the tabs yet:** first real Save / Create / Publish is
+    the hand test. NWF has 73 asset Tasks missing by `asset_tasks.py`'s
+    rules (never applied there); Make missing Tasks would add them.
 - `h_sync.py`: a new film needs no existing project on H. It uses the
   built-in Maya project (`mayaProjectTemplate\workspace.mel` +
   `TEMPLATE_FOLDERS`, Maya's own default project), then copies the
