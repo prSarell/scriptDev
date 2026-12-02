@@ -140,47 +140,26 @@ xl_students = sg_people.read_class_list(xl_path)
 check("Excel class list: title row skipped, numbers read, names split for ShotGrid",
       [(s["id"], s["first"], s["last"], s["email"]) for s in xl_students]
       == [("s1234567", "Ann", "Lee", ""), ("s1111111", "Cat Van", "Wu", "cat@example.com")])
-made = sg_people.new_people_csv(xl_path, xl_students)
+made = sg_people.new_people_csv(xl_students + [{"id": "e102587", "first": "Luke",
+                                                 "last": "Richardson", "email": ""}],
+                               os.path.join(tmp, sg_people.people_csv_name(xl_path)))
 with open(made, encoding="utf-8", newline="") as f:
     people_csv = f.read()
-check("not on ShotGrid -> a People Import CSV beside the list, ShotGrid's field names",
-      os.path.basename(made) == "class list_not_on_shotgrid_shotgrid.csv"
-      and people_csv == "First Name,Last Name,Email,RMIT ID\r\n"
-      "Ann,Lee,s1234567@student.rmit.edu.au,s1234567\r\n"
-      "Cat Van,Wu,cat@example.com,s1111111\r\n")
-# New people on the site (staff only; user 2026-12-03)
-site = FakeShotgun()
-site.add("PermissionRuleSet", code="admin", display_name="Admin", entity_type="HumanUser")
-site.add("PermissionRuleSet", code="artist", display_name="Artist", entity_type="HumanUser")
-proj = site.add("Project", name="Class", users=[])
-old = site.add("HumanUser", name="Old Gone", login="old@rmit.edu.au", email="old@rmit.edu.au",
-               sg_status_list="dis", sg_rmit_id=None, projects=[])
-check("permission groups: Artist first", [g[1] for g in sg_people.permission_groups(site)]
-      == ["artist", "admin"])
-quiet = []
-done = sg_people.add_to_site(site, proj["id"], [
-    {"first": "Cat Van", "last": "Wu", "email": "S1111111@student.rmit.edu.au", "id": "s1111111"},
-    {"first": "Old", "last": "Gone", "email": "old@rmit.edu.au", "id": "e100000"},
-    {"first": "No", "last": "Mail", "email": "", "id": "s2222222"}], log=quiet.append)
-made_user = next(u for u in site.db["HumanUser"] if u.get("firstname") == "Cat Van")
-check("a new person: made with login = email, RMIT ID, Artist, on the project",
-      made_user["login"] == made_user["email"] == "s1111111@student.rmit.edu.au"
-      and made_user["sg_rmit_id"] == "s1111111"
-      and made_user["permission_rule_set"]["id"] == site.db["PermissionRuleSet"][1]["id"]
-      and made_user["id"] in [u["id"] for u in proj["users"]])
-check("someone switched off is switched back on, never made twice",
-      old["sg_status_list"] == "act" and old["sg_rmit_id"] == "e100000"
-      and len([u for u in site.db["HumanUser"] if u.get("email") == "old@rmit.edu.au"]) == 1
-      and old["id"] in [u["id"] for u in proj["users"]])
-check("no email: not added, and said why", done[2][1] is None and "email" in done[2][2]
-      and len(site.db["HumanUser"]) == 2)
-check("a name and an email are needed; an RMIT ID must look like one",
-      sg_people.check_new_person({"first": "A", "email": "a@b.co", "id": ""}) is None
-      and sg_people.check_new_person({"first": "", "last": "", "email": "a@b.co"}) == "a name"
-      and "RMIT ID" in sg_people.check_new_person({"first": "A", "email": "a@b.co", "id": "x1"}))
-check("... never replacing one already there",
-      sg_people.new_people_csv(xl_path, xl_students) != made
-      and sg_people.new_people_csv(xl_path, []) is None)
+check("not on ShotGrid -> a People Import CSV where staff save it, ShotGrid's field names; "
+      "students are Artists, staff's group is left to whoever uploads it",
+      os.path.basename(made) == "class list_for_shotgrid.csv"
+      and people_csv == "First Name,Last Name,Email,RMIT ID,Permission Group\r\n"
+      "Ann,Lee,s1234567@student.rmit.edu.au,s1234567,Artist\r\n"
+      "Cat Van,Wu,cat@example.com,s1111111,Artist\r\n"
+      "Luke,Richardson,,e102587,\r\n")
+check("no one missing: no CSV", sg_people.new_people_csv([], made) is None)
+# pipingHot never creates people: dsc only lets its website add them
+# (tried 2026-12-03).
+check("nothing left that creates people on the site",
+      not any(hasattr(sg_people, n) for n in ("add_to_site", "check_new_person"))
+      and "NewPersonDialog" not in open(
+          os.path.join(os.path.dirname(os.path.abspath(__file__)), "desktop_tabs.py"),
+          encoding="utf-8").read())
 
 # ---------------------------------------------------------------------------
 # Shots & assets

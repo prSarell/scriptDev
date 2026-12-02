@@ -8,11 +8,14 @@ The rules (DESKTOP_TOOL.md "People", DECIDED 2026-12-01/02):
   Students' is also in their ShotGrid login (s1234567@student.rmit.edu.au),
   so it's filled from that; staff's is typed in once.
 - Report anyone it can't fill in, and anyone whose RMIT ID clashes.
-- Staff add whoever they need to the ShotGrid site (user 2026-12-03:
-  "Students never get this tool. This is staff only. they should be able
-  to add whom they need"; it replaced "never create ShotGrid people").
-  Each new person gets ShotGrid's invite and uses a seat, so pipingHot
-  always asks first; students are Artists, login = email.
+- pipingHot never creates people on the ShotGrid site. The dsc site signs
+  people in with Autodesk accounts, so no API key may ("User promotion to
+  active is permitted only for Identity Users", tried 2026-12-03). A class
+  list makes a CSV of who isn't on ShotGrid yet, saved where staff choose,
+  and staff upload it on the site's People page by hand (as on the old nfw
+  site). User 2026-12-03: "it just needs to be able to create a csv
+  document from an exel document that shotgrid will read and export it to
+  a place a staff member can upload manually."
 - Adding someone to a project never changes their permission group (it's
   site-wide).
 - Tell this computer who its user is when its OS user name isn't their RMIT
@@ -82,7 +85,7 @@ def project_people_ids(sg, project_id):
 def find_people(users, text):
     """The site people a typed RMIT ID, login, email or name means.
     An exact RMIT ID / login / email wins; otherwise every name containing
-    the text. Never looks beyond the site (add_to_site adds new people)."""
+    the text. Never looks beyond the site."""
     text = (text or "").strip().lower()
     if not text:
         return []
@@ -146,7 +149,7 @@ def apply_rmit_ids(sg, fill):
 
 def set_project_people(sg, project_id, add_ids=(), remove_ids=()):
     """Add and remove people on a Project's People list (Project.users),
-    leaving everyone else as they are. Never creates people (add_to_site does)."""
+    leaving everyone else as they are. Never creates people."""
     add_ids, remove_ids = sorted(set(add_ids)), sorted(set(remove_ids) - set(add_ids))
     for ids, mode in ((add_ids, "add"), (remove_ids, "remove")):
         if ids:
@@ -156,89 +159,7 @@ def set_project_people(sg, project_id, add_ids=(), remove_ids=()):
     return len(add_ids), len(remove_ids)
 
 
-# ---------------------------------------------------------------------------
-# New people on the ShotGrid site (staff only; user 2026-12-03)
-# ---------------------------------------------------------------------------
-
 STUDENT_EMAIL = "%s@student.rmit.edu.au"
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def permission_groups(sg):
-    """[(display name, code)] of the site's permission groups for people,
-    Artist first."""
-    groups = sg.find("PermissionRuleSet", [["entity_type", "is", "HumanUser"]],
-                     ["code", "display_name"])
-    return sorted(((g["display_name"], g["code"]) for g in groups),
-                  key=lambda g: (g[1] != "artist", g[0].lower()))
-
-
-def check_new_person(person):
-    """What's wrong with a new person's details, or None. person: {first,
-    last, email, id (RMIT ID, may be empty)}."""
-    if not (person.get("first") or "").strip() and not (person.get("last") or "").strip():
-        return "a name"
-    if not EMAIL.match((person.get("email") or "").strip()):
-        return "an email address"
-    if (person.get("id") or "").strip() and not normal_id(person["id"]):
-        return "an RMIT ID like s1234567 or e131988 (or none)"
-    return None
-
-
-def add_to_site(sg, project_id, people, permission="artist", log=print):
-    """Put people who aren't on the ShotGrid site yet on it, and on the
-    project: each one gets ShotGrid's emailed invite and uses a seat. Their
-    login is their email (as everyone's is on the site), their RMIT ID is
-    kept, students are Artists unless staff pick otherwise. Someone already
-    on the site with that email (even switched off) is never made twice: a
-    switched-off account is switched back on instead. Returns [(person,
-    user id or None, what happened)]; one failing doesn't stop the rest."""
-    group = sg.find_one("PermissionRuleSet", [["entity_type", "is", "HumanUser"],
-                                              ["code", "is", permission]], ["code"])
-    if not group:
-        raise RuntimeError("ShotGrid has no '%s' permission group for people." % permission)
-    project = {"type": "Project", "id": project_id}
-    done = []
-    for person in people:
-        problem = check_new_person(person)
-        label = ("%s %s" % (person.get("first") or "", person.get("last") or "")).strip()
-        if problem:
-            done.append((person, None, "not added: needs %s" % problem))
-            log("  %s: not added, needs %s" % (label or person.get("email"), problem))
-            continue
-        email = person["email"].strip().lower()
-        rmit = normal_id(person.get("id")) or ""
-        try:
-            there = sg.find_one("HumanUser", [{"filter_operator": "any", "filters": [
-                ["login", "is", email], ["email", "is", email]]}],
-                ["name", "sg_status_list", "sg_rmit_id"])
-            if there:
-                data = {"sg_status_list": "act"}
-                if rmit and not there.get("sg_rmit_id"):
-                    data["sg_rmit_id"] = rmit
-                if there.get("sg_status_list") != "act":
-                    sg.update("HumanUser", there["id"], data)
-                    what = "already on ShotGrid but switched off: switched back on"
-                else:
-                    what = "already on ShotGrid"
-                uid = there["id"]
-            else:
-                data = {"firstname": (person.get("first") or "").strip(),
-                        "lastname": (person.get("last") or "").strip(),
-                        "email": email, "login": email, "sg_status_list": "act",
-                        "permission_rule_set": {"type": "PermissionRuleSet", "id": group["id"]},
-                        "projects": [project]}
-                if rmit:
-                    data["sg_rmit_id"] = rmit
-                uid = sg.create("HumanUser", data)["id"]
-                what = "added to ShotGrid (invite sent)"
-            set_project_people(sg, project_id, [uid])
-            done.append((person, uid, what))
-            log("  %s <%s>: %s, on the project" % (label, email, what))
-        except Exception as e:      # noqa: BLE001 (said, and the rest still go)
-            done.append((person, None, "not added: %s" % e))
-            log("  %s <%s>: ShotGrid refused: %s" % (label, email, e))
-    return done
 
 
 # ---------------------------------------------------------------------------
@@ -327,24 +248,29 @@ def _class_rows(rows, seen):
 
 
 # ShotGrid's own names for a person's fields (its People Import matches them).
-PEOPLE_CSV_HEADER = ("First Name", "Last Name", "Email", "RMIT ID")
+PEOPLE_CSV_HEADER = ("First Name", "Last Name", "Email", "RMIT ID", "Permission Group")
 
 
-def new_people_csv(source, students):
-    """A CSV for ShotGrid's People Import of the students on a class list
-    who aren't on ShotGrid yet, beside the class list (never replacing a
-    file): <list>_not_on_shotgrid_shotgrid.csv. Staff import it on the
-    ShotGrid site (each one an invite and a seat); pipingHot never makes
-    people. A student with no email on the list gets their RMIT student
-    address. Returns its path, or None if there's no one."""
+def people_csv_name(source):
+    """The suggested name of a class list's CSV: <list>_for_shotgrid.csv."""
+    return os.path.splitext(os.path.basename(source))[0] + "_for_shotgrid.csv"
+
+
+def new_people_csv(students, path):
+    """Write a CSV for ShotGrid's People Import of the people on a class
+    list who aren't on ShotGrid yet, to path (staff choose where; they
+    upload it on the site, each one an invite and a seat). A student with
+    no email on the list gets their RMIT student address; students are
+    Artists, staff's group is left for whoever uploads it. Returns path,
+    or None if there's no one."""
     if not students:
         return None
     import sheet_csv
     rows = [(s.get("first", ""), s.get("last", ""),
-             s.get("email") or student_email(s["id"]), s["id"])
+             s.get("email") or student_email(s["id"]), s["id"],
+             "Artist" if STUDENT_ID.match(s["id"]) else "")
             for s in students]
-    return sheet_csv.write_csv(sheet_csv.out_path(source, "not on shotgrid", several=True),
-                               PEOPLE_CSV_HEADER, rows)
+    return sheet_csv.write_csv(path, PEOPLE_CSV_HEADER, rows)
 
 
 def match_class_list(students, users, project_id):

@@ -158,85 +158,6 @@ def save_people(project_id, add, remove, fill, h_root, film, log):
         follow_students(sg, project_id, h_root, film, log)
 
 
-def load_groups(log):
-    return sg_people.permission_groups(h_sync.connect())
-
-
-def add_new_people(project_id, people, permission, h_root, film, log):
-    """New people on the ShotGrid site and the project (staff only, user
-    2026-12-03); students added get their assignment shots."""
-    sg = h_sync.connect()
-    done = sg_people.add_to_site(sg, project_id, people, permission, log=log)
-    if any(uid for _, uid, _ in done):
-        follow_students(sg, project_id, h_root, film, log)
-    return done
-
-
-class NewPersonDialog(QtWidgets.QDialog):
-    """Someone who isn't on the ShotGrid site yet: their name, email, RMIT
-    ID and permission group (Artist unless staff pick otherwise)."""
-
-    def __init__(self, parent, person, groups):
-        super().__init__(parent)
-        self.setWindowTitle("Add to ShotGrid")
-        self.first = QtWidgets.QLineEdit(person.get("first", ""))
-        self.last = QtWidgets.QLineEdit(person.get("last", ""))
-        self.email = QtWidgets.QLineEdit(person.get("email", ""))
-        self.email.setPlaceholderText("their RMIT email: their ShotGrid login")
-        self.rmit = QtWidgets.QLineEdit(person.get("id", ""))
-        self.rmit.setPlaceholderText("s1234567 or e131988")
-        self.group = QtWidgets.QComboBox()
-        for label, code in groups:
-            self.group.addItem(label, code)
-        self.note = QtWidgets.QLabel()
-        form = QtWidgets.QFormLayout()
-        form.addRow("First name:", self.first)
-        form.addRow("Last name:", self.last)
-        form.addRow("Email:", self.email)
-        form.addRow("RMIT ID:", self.rmit)
-        form.addRow("Permission:", self.group)
-        self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
-                                                  | QtWidgets.QDialogButtonBox.Cancel)
-        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Add to ShotGrid")
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(
-            "They aren't on the ShotGrid site yet. Adding them puts them on the site and on\n"
-            "this project: ShotGrid emails them an invite, and they use one of the site's "
-            "seats."))
-        lay.addLayout(form)
-        lay.addWidget(self.note)
-        lay.addWidget(self.buttons)
-        for w in (self.first, self.last, self.email, self.rmit):
-            w.textChanged.connect(self._update)
-        self._update()
-
-    def person(self):
-        return {"first": self.first.text().strip(), "last": self.last.text().strip(),
-                "email": self.email.text().strip(), "id": self.rmit.text().strip()}
-
-    def _update(self):
-        problem = sg_people.check_new_person(self.person())
-        self.note.setText("Needs %s." % problem if problem else "")
-        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(not problem)
-
-
-def guess_person(text):
-    """A new person's details from what was typed in Add person: an RMIT
-    ID, an email, or a name."""
-    text = (text or "").strip()
-    rmit = sg_people.normal_id(text)
-    if rmit:
-        return {"id": rmit, "email": sg_people.STUDENT_EMAIL % rmit
-                if sg_people.STUDENT_ID.match(rmit) else ""}
-    if sg_people.EMAIL.match(text):
-        found = sg_people.student_id_of({"email": text})
-        return {"email": text, "id": found or ""}
-    first, _, last = text.rpartition(" ") if " " in text else (text, "", "")
-    return {"first": first, "last": last}
-
-
 def follow_students(sg, project_id, h_root, film, log):
     """Assignment shots follow the students on the project (decided
     2026-12-02): a shot each in every assignment for students added,
@@ -263,7 +184,6 @@ class PeopleTab(FilmBoundTab):
     def __init__(self, run, settings):
         super().__init__(run, settings)
         self.users, self.original = [], {}
-        self._after_new = None          # a class list to read again once its people are added
         self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
         self.load_btn.clicked.connect(self.load)
         self.fill_btn = QtWidgets.QPushButton("Fill in RMIT IDs")
@@ -272,12 +192,12 @@ class PeopleTab(FilmBoundTab):
         self.fill_btn.clicked.connect(self.fill)
         self.csv_btn = QtWidgets.QPushButton("Class list...")
         self.csv_btn.setToolTip("Tick everyone on a class list (Excel or CSV; or drop it on "
-                                "this tab); offers to add who isn't on ShotGrid yet.")
+                                "this tab) and save a CSV of who isn't on ShotGrid yet, for "
+                                "the ShotGrid site's People page.")
         self.csv_btn.clicked.connect(self.class_list)
         self.add_btn = QtWidgets.QPushButton("Add person...")
-        self.add_btn.setToolTip("Add someone to this project: type their RMIT ID, login, "
-                                "email or name. Someone not on the ShotGrid site yet can be "
-                                "added to it (an invite and a seat). Asks first.")
+        self.add_btn.setToolTip("Add someone on the ShotGrid site to this project: type "
+                                "their RMIT ID, login, email or name. Asks first.")
         self.add_btn.clicked.connect(self.add_person)
         self.remove_btn = QtWidgets.QPushButton("Remove")
         self.remove_btn.setToolTip("Take the selected people off this project on ShotGrid "
@@ -317,8 +237,8 @@ class PeopleTab(FilmBoundTab):
             "Who's on this project's ShotGrid project, and their RMIT IDs (their pipe login).\n"
             "Add person adds anyone on the ShotGrid site; Remove (or untick) takes them off; "
             "type staff RMIT IDs.\nDrop a class list (Excel or CSV) here to tick everyone "
-            "on it. People not on ShotGrid yet can be added to it from here (each gets an "
-            "invite and uses a seat)\nor put in a CSV for the ShotGrid site's People Import."))
+            "on it. Who isn't on ShotGrid yet goes in a CSV you save,\nto upload on the "
+            "ShotGrid site's People page (only the site can add new people)."))
         lay.addWidget(self.header)
         lay.addLayout(bar)
         lay.addWidget(self.status)
@@ -490,10 +410,10 @@ class PeopleTab(FilmBoundTab):
     def _add(self, text):
         found = sg_people.find_people(self.users, text)
         if not found:
-            # Staff add whoever they need (user 2026-12-03).
-            if _ask(self, "No one on the ShotGrid site matches '%s'.\n\nAdd them to ShotGrid? "
-                    "(ShotGrid emails them an invite; they use a seat.)" % text.strip()):
-                self.new_people([guess_person(text)], one=True)
+            _warn(self, "No one on the ShotGrid site matches '%s'.\n\nNew people are added on "
+                  "the ShotGrid website (People page): add them there, or drop a class list "
+                  "here to make a CSV for its import. Then Load here and add them."
+                  % text.strip())
             return
         if len(found) > 1:
             labels = ["%s  (%s)" % (u.get("name"), u.get("login")) for u in found]
@@ -525,47 +445,6 @@ class PeopleTab(FilmBoundTab):
                   done=lambda _: (self.out.appendPlainText("Added %s." % user["name"]),
                                   self.load()),
                   say="Adding %s on ShotGrid..." % user["name"])
-
-    def new_people(self, people, one=False):
-        """Put people who aren't on the site on ShotGrid and this project.
-        One person: a dialog for their details and permission. Several
-        (a class list): asked once, as Artists."""
-        if self._unsaved():
-            _warn(self, "Save changes (or Load from ShotGrid to drop them) first: adding "
-                  "people reloads the list.")
-            return
-        if one:
-            self.work(load_groups, done=lambda groups: self._new_person(people[0], groups),
-                      say="Reading ShotGrid's permission groups...")
-            return
-        self._add_new(people, "artist")
-
-    def _new_person(self, person, groups):
-        dialog = NewPersonDialog(self, person, groups)
-        if dialog.exec() == QtWidgets.QDialog.Accepted:
-            self._add_new([dialog.person()], dialog.group.currentData())
-
-    def _add_new(self, people, permission):
-        self.out.appendPlainText("\nAdding %d to ShotGrid..." % len(people))
-        self.work(add_new_people, self.project_id, people, permission, self.h_root, self.film,
-                  done=self._added_new, say="Adding to ShotGrid...")
-
-    def _added_new(self, done):
-        added = [p for p, uid, _ in done if uid]
-        refused = [(p, why) for p, uid, why in done if not uid]
-        self.out.appendPlainText("Added %d to ShotGrid and this project." % len(added))
-        if refused:
-            _warn(self, "%d not added:\n  %s" % (len(refused), "\n  ".join(
-                "%s %s: %s" % (p.get("first", ""), p.get("last", ""), why)
-                for p, why in refused)))
-        after = self._after_new
-        self._after_new = None
-        if after:
-            self.work(load_people, self.project_id,
-                      done=lambda users: (self._loaded(users), after()),
-                      say="Loading people from ShotGrid...")
-        else:
-            self.load()
 
     def _unsaved(self, ignore=()):
         """True if ticks / RMIT IDs were changed and not saved (Add and
@@ -643,7 +522,7 @@ class PeopleTab(FilmBoundTab):
 
     def read_list(self, path):
         """Ticks everyone on the class list who's on ShotGrid; the rest go in
-        a CSV for ShotGrid's People Import, beside the list."""
+        a CSV for ShotGrid's People Import, saved where staff choose."""
         if not self.project_id:
             _warn(self, self.header.text() if self.film else
                   "Pick a project on the Project Build tab first.")
@@ -667,20 +546,19 @@ class PeopleTab(FilmBoundTab):
             return
         self._match_list(path, students)
 
-    def _match_list(self, path, students, offer=True):
+    def csv_path(self, class_list, count):
+        """Where to save a class list's CSV for ShotGrid (staff choose; None
+        if cancelled)."""
+        folder = self.settings.value("people_csv_dir", "") or os.path.dirname(class_list)
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Save the CSV of the %d not on ShotGrid yet" % count,
+            os.path.join(folder, sg_people.people_csv_name(class_list)), "CSV (*.csv)")
+        if path:
+            self.settings.setValue("people_csv_dir", os.path.dirname(path))
+        return os.path.normpath(path) if path else None
+
+    def _match_list(self, path, students):
         match = sg_people.match_class_list(students, self.users, self.project_id)
-        missing = match["not_on_site"]
-        if offer and missing and not self._unsaved() and _ask(
-                self, "%s: %d of its %d students aren't on ShotGrid yet:\n  %s\n\nAdd them to "
-                "ShotGrid now, as Artists? ShotGrid emails each an invite, and each uses a "
-                "seat.\n\nNo: they go in a CSV for the ShotGrid site's People Import instead."
-                % (os.path.basename(path), len(missing), len(students), _short(
-                    ("%s %s" % (s["id"], s["name"])).strip() for s in missing))):
-            people = [dict(s, email=s.get("email") or sg_people.student_email(s["id"]))
-                      for s in missing]
-            self._after_new = lambda: self._match_list(path, students, offer=False)
-            self._add_new(people, "artist")
-            return
         self.table.blockSignals(True)
         for _, user in match["matched"]:
             self.table.item(self._row_of(user["id"]), 0).setCheckState(QtCore.Qt.Checked)
@@ -688,19 +566,21 @@ class PeopleTab(FilmBoundTab):
         lines = ["%s: %d students." % (os.path.basename(path), len(students)),
                  "%d are on ShotGrid: ticked for this project." % len(match["matched"])]
         if match["not_on_site"]:
-            try:
-                made = sg_people.new_people_csv(path, match["not_on_site"])
-            except OSError as e:
-                made = None
-                self.out.appendPlainText("Couldn't write the CSV for ShotGrid: %s" % e)
-            lines.append("\n%d aren't on ShotGrid yet:\n  %s\n\n%sImport it on the ShotGrid "
-                         "site's People page (each one gets an invite and uses a seat), then "
-                         "Load here and tick them."
+            made = self.csv_path(path, len(match["not_on_site"]))
+            if made:
+                try:
+                    sg_people.new_people_csv(match["not_on_site"], made)
+                except OSError as e:
+                    made = None
+                    self.out.appendPlainText("Couldn't write the CSV for ShotGrid: %s" % e)
+            lines.append("\n%d aren't on ShotGrid yet:\n  %s\n\n%s"
                          % (len(match["not_on_site"]), _short(
                              ("%s %s" % (s["id"], s["name"])).strip()
                              for s in match["not_on_site"]),
-                            "Their CSV for ShotGrid is beside the list:\n  %s\n"
-                            % os.path.basename(made) if made else ""))
+                            "Their CSV is saved:\n  %s\n\nUpload it on the ShotGrid site's "
+                            "People page (each one gets an invite and uses a seat), then Load "
+                            "here and tick them." % made if made else
+                            "No CSV saved: read the list again to save one."))
             self.out.appendPlainText("Not on ShotGrid yet (from %s):\n%s%s" % (
                 os.path.basename(path), "\n".join("  %s  %s  %s" % (s["id"], s["name"], s["email"])
                                                   for s in match["not_on_site"]),

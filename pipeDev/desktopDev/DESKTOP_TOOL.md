@@ -37,11 +37,17 @@ be something the desktop tool would handle going forward."
      list).
   2. Report anyone it can't fill in, and anyone whose RMIT ID clashes
      with someone else's.
-  3. ~~Never create ShotGrid people itself~~ CHANGED 2026-12-03: staff
-     add whoever they need to the ShotGrid site from People ("Students
-     never get this tool. This is staff only. they should be able to add
-     whom they need"). Each new person gets ShotGrid's invite and uses a
-     seat, so pipingHot asks first.
+  3. Never create ShotGrid people itself. Staff may add whoever they
+     need ("Students never get this tool. This is staff only. they should
+     be able to add whom they need", 2026-12-03), but the dsc site signs
+     people in with Autodesk accounts and refuses any API key ("User
+     promotion to active is permitted only for Identity Users": tried on
+     Gina Moore, Luke Richardson and Lily Moloney, 2026-12-03). So
+     pipingHot makes the CSV and staff upload it on the site's People
+     page, as was done on the old nfw site (all its students were created
+     by Patrick's own login). User 2026-12-03: "it just needs to be able to
+     create a csv document from an exel document that shotgrid will read
+     and export it to a place a staff member can upload manually."
   4. Tell each machine who its user is if the OS user name isn't their
      RMIT ID (the pipe's `pipeline_config.json`, `publish_as`), e.g.
      staff or home machines. On RMIT lab machines the Windows user name
@@ -393,31 +399,26 @@ button was hidden in the dialog), so (user 2026-12-03):
   tab is gone. Drop a class list (Excel .xlsx/.xlsm or CSV) on People, or
   use **Class list...** (on at any time; it loads ShotGrid first):
   - everyone on it who's on ShotGrid is ticked for the project (then Save);
-  - everyone who isn't goes in `<list>_not_on_shotgrid_shotgrid.csv`
-    beside the list, headed with ShotGrid's own field names (First Name,
-    Last Name, Email, RMIT ID), for the ShotGrid site's People Import.
-    Staff import it there (an invite and a seat each); pipingHot never
-    makes people. A student with no email on the list gets
-    `<number>@student.rmit.edu.au`;
+  - everyone who isn't goes in a CSV for the ShotGrid site's People
+    Import, saved where staff choose (a Save dialog, suggesting
+    `<list>_for_shotgrid.csv` in the last folder used). It's headed with
+    ShotGrid's own field names (First Name, Last Name, Email, RMIT ID,
+    Permission Group); students are Artists, staff's group is left blank
+    for whoever uploads it. Staff upload it on the site (an invite and a
+    seat each). A student with no email on the list gets
+    `<number>@student.rmit.edu.au`; staff (e-numbers) never get a guessed
+    email;
   - a title row or empty rows above the header are skipped, and a Name
     column is split into first and last names (last word = last name).
-  Not yet tried against ShotGrid's real People Import: the hand test.
+  - staff e-numbers are read too (the e is needed), so a staff list works.
+  Not yet tried against ShotGrid's real People Import: the hand test
+  (does it map RMIT ID and Permission Group?).
 
-- **Adding people to the ShotGrid site** (user 2026-12-03, staff only):
-  - **Add person...** with someone not on the site: asks, then a dialog
-    filled in from what was typed (a student number gives their ID and
-    student email; a name gives first / last). Name, email (= their
-    ShotGrid login, as everyone's is on this site), RMIT ID and
-    permission group (the site's groups, Artist first).
-  - **A class list** with students not on the site: asks once to add them
-    all as Artists (email from the list, else their student email); then
-    the list is read again and they're ticked. No: the People Import CSV,
-    as before.
-  - Someone already on the site with that email is never made twice; a
-    switched-off account is switched back on. One refused doesn't stop
-    the rest; each is said. New people go straight onto the project (and
-    students get their assignment shots).
-  - Not yet tried live: whether the shared script key may create people.
+- **Adding people to the ShotGrid site: REMOVED 2026-12-03.** Built the
+  same day (a New person dialog, and a class list offering to add who was
+  missing), then taken out: the dsc site refuses API keys (rule 3).
+  **Add person...** with someone not on the site now says to add them on
+  the ShotGrid website, or drop a class list for the CSV.
 
 ## Still open
 
