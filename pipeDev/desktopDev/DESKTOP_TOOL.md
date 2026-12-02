@@ -60,7 +60,10 @@ be something the desktop tool would handle going forward."
 
 The project lead: "It's going to need a UI for a few things."
 
-- **Teachers use it too, and may not have Maya.** So it's a standalone
+- **For teachers (staff) only.** "There will be a student app that is
+  similar, but that will come later." Keep the code that doesn't depend
+  on the window shareable with that student app.
+- **Teachers may not have Maya.** So it's a standalone
   app for Windows and macOS with its own Python, not something run
   through mayapy. Nothing in its code may import Maya.
 - **It has a window.** The first version covers:
