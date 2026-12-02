@@ -191,6 +191,14 @@ class PeopleTab(FilmBoundTab):
         self.csv_btn.setToolTip("Tick everyone on a class list for this film, and list who "
                                 "isn't on ShotGrid yet.")
         self.csv_btn.clicked.connect(self.class_list)
+        self.add_btn = QtWidgets.QPushButton("Add person...")
+        self.add_btn.setToolTip("Add one person on the ShotGrid site to this film: type their "
+                                "RMIT ID, login, email or name.")
+        self.add_btn.clicked.connect(self.add_person)
+        self.remove_btn = QtWidgets.QPushButton("Remove")
+        self.remove_btn.setToolTip("Take the selected people off this film (their assignment "
+                                   "shots are omitted, never deleted).")
+        self.remove_btn.clicked.connect(self.remove_people)
         self.save_btn = QtWidgets.QPushButton("Save changes")
         self.save_btn.clicked.connect(self.save)
 
@@ -211,7 +219,8 @@ class PeopleTab(FilmBoundTab):
         me_save.clicked.connect(self._save_me)
 
         bar = QtWidgets.QHBoxLayout()
-        for w in (self.load_btn, self.show_all, self.fill_btn, self.csv_btn):
+        for w in (self.load_btn, self.show_all, self.add_btn, self.remove_btn, self.fill_btn,
+                  self.csv_btn):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.save_btn)
@@ -244,7 +253,7 @@ class PeopleTab(FilmBoundTab):
     def update_buttons(self):
         on = self.ready()
         self.load_btn.setEnabled(on)
-        for b in (self.fill_btn, self.csv_btn, self.save_btn):
+        for b in (self.add_btn, self.remove_btn, self.fill_btn, self.csv_btn, self.save_btn):
             b.setEnabled(on and bool(self.users))
 
     # -- table -------------------------------------------------------------
@@ -359,6 +368,54 @@ class PeopleTab(FilmBoundTab):
         self.status.setText("Filled %d student RMIT ID(s) from their logins (Save to keep them)."
                             % count + ("  Still blank on this film: %s: type theirs in."
                                        % _short(staff) if staff else ""))
+
+    def _tick(self, user_ids, on):
+        self.table.blockSignals(True)
+        for uid in user_ids:
+            self.table.item(self._row_of(uid), 0).setCheckState(
+                QtCore.Qt.Checked if on else QtCore.Qt.Unchecked)
+        self.table.blockSignals(False)
+        self._notes()
+        self._filter()
+
+    def add_person(self):
+        text, ok = QtWidgets.QInputDialog.getText(
+            self, _app(), "Add to this film: RMIT ID, ShotGrid login, email or name")
+        if not ok or not text.strip():
+            return
+        found = sg_people.find_people(self.users, text)
+        if not found:
+            _warn(self, "No one on the ShotGrid site matches '%s'.\n\nNew people are added on "
+                  "the ShotGrid site itself (it sends an invite and uses a seat); then Load "
+                  "here and add them." % text.strip())
+            return
+        if len(found) > 1:
+            labels = ["%s  (%s)" % (u.get("name"), u.get("login")) for u in found]
+            pick, ok = QtWidgets.QInputDialog.getItem(
+                self, _app(), "More than one person matches '%s':" % text.strip(), labels, 0,
+                False)
+            if not ok:
+                return
+            found = [found[labels.index(pick)]]
+        user = found[0]
+        self._tick([user["id"]], True)
+        row = self._row_of(user["id"])
+        self.table.selectRow(row)
+        self.table.scrollToItem(self.table.item(row, 1))
+        self.status.setText("%s ticked for this film: Save changes to add them." % user["name"])
+
+    def remove_people(self):
+        rows = sorted(set(i.row() for i in self.table.selectedIndexes()
+                          if not self.table.isRowHidden(i.row())))
+        uids = [self.table.item(r, 0).data(QtCore.Qt.UserRole) for r in rows]
+        state = self._state()
+        uids = [u for u in uids if state[u][0]]
+        if not uids:
+            self.status.setText("Select the people to take off this film first.")
+            return
+        self._tick(uids, False)
+        self.status.setText("%d unticked: Save changes to take them off the film."
+                            % len(uids))
 
     def class_list(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(

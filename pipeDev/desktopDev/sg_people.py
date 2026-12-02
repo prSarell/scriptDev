@@ -71,6 +71,21 @@ def project_people_ids(sg, project_id):
     return set(u["id"] for u in project.get("users") or [] if u.get("type") == "HumanUser")
 
 
+def find_people(users, text):
+    """The site people a typed RMIT ID, login, email or name means.
+    An exact RMIT ID / login / email wins; otherwise every name containing
+    the text. Never looks beyond the site: new people are added there."""
+    text = (text or "").strip().lower()
+    if not text:
+        return []
+    exact = [u for u in users if text in (
+        normal_id(u.get("sg_rmit_id")), student_id_of(u),
+        (u.get("login") or "").strip().lower(), (u.get("email") or "").strip().lower())]
+    if exact:
+        return exact
+    return [u for u in users if text in (u.get("name") or "").lower()]
+
+
 def on_project(user, project_id):
     return any(p.get("id") == project_id for p in user.get("projects") or [])
 

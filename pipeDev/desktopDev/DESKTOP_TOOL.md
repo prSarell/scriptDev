@@ -120,7 +120,11 @@ The project lead: "It's going to need a UI for a few things."
   write.
   - **People:** everyone active on the site, ticked if on the film. Tick /
     untick to add / take off (Project.users add/remove, permission groups
-    untouched); type staff RMIT IDs; **Fill in RMIT IDs** fills students'
+    untouched); **Add person...** finds one person on the site by RMIT ID,
+    login, email or part of a name and ticks them (picks if several match;
+    no match = add them on the ShotGrid site first, never created here);
+    **Remove** unticks the selected people (user 2026-12-02); both apply
+    on Save like the ticks. Type staff RMIT IDs; **Fill in RMIT IDs** fills students'
     from their logins; **Class list CSV** ticks the listed students on
     ShotGrid, lists who isn't on ShotGrid yet (never created here), offers
     to untick students not on the list. Save refuses clashing or malformed

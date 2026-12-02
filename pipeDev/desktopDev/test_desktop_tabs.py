@@ -43,6 +43,14 @@ P["users"] = [{"type": "HumanUser", "id": patrick["id"]}, {"type": "HumanUser", 
 people = sg_people.site_people(sg)
 check("site people leave out ShotGrid's own accounts", [u["name"] for u in people] ==
       ["Andy", "Ann", "Bob", "Patrick"])
+find = lambda t: [u["name"] for u in sg_people.find_people(people, t)]
+check("add person: by RMIT ID, login, email or student number",
+      find(" E131988 ") == ["Patrick"] and find("andy@rmit.edu.au") == ["Andy"]
+      and find("s7654321") == ["Bob"])
+check("add person: an ID two people claim finds both (staff pick one)",
+      sorted(find("s1234567")) == ["Ann", "Bob"])
+check("add person: part of a name; nothing for no one or blank",
+      find("an") == ["Andy", "Ann"] and find("zoe") == [] and find("  ") == [])
 check("IDs: student from login; e/s shapes; rubbish refused",
       sg_people.student_id_of(ann) == "s1234567" and sg_people.normal_id(" E131988 ") == "e131988"
       and sg_people.normal_id("scout") is None and sg_people.is_staff(andy)
