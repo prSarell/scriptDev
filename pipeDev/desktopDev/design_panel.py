@@ -123,6 +123,7 @@ class DesignPanel(QtWidgets.QGroupBox):
         self.apply_btn.setToolTip("Shows what it will make on ShotGrid and asks first.")
         self.apply_btn.clicked.connect(self.apply)
         self.state = QtWidgets.QLabel()
+        self.state.setWordWrap(True)
 
         seq_buttons = QtWidgets.QVBoxLayout()
         for b in (add_film, add_assign, remove_seq):
@@ -156,15 +157,20 @@ class DesignPanel(QtWidgets.QGroupBox):
     def set_film(self, h_root, film):
         self.h_root, self.film, self.project_id = h_root, film, None
         design = sg_design.new_design()
+        borrowed = ""
         if film:
             try:
-                self.project_id = h_sync.film_project_id(h_root, film)
+                self.project_id = h_sync.own_project_id(h_root, film)
                 design = sg_design.load_design(h_root, film)
+            except RuntimeError as e:
+                borrowed = str(e)
             except (OSError, ValueError, KeyError):
                 pass
         self.show_design(design)
         self.dirty = False
         self._enable()
+        if borrowed:
+            self.state.setText(borrowed)
 
     def _enable(self):
         on = bool(self.project_id)

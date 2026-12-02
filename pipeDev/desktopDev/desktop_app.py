@@ -66,7 +66,7 @@ class _Job(QtCore.QRunnable):
     def run(self):
         try:
             self.signals.done.emit(self.fn(*self.args, log=self.signals.log.emit))
-        except SystemExit as e:             # h_sync's messages for the user
+        except (SystemExit, RuntimeError) as e:     # messages for the user (h_sync)
             self.signals.failed.emit(str(e))
         except Exception as e:              # noqa: BLE001 (shown, never swallowed)
             traceback.print_exc()
@@ -86,7 +86,7 @@ def shotgrid_site():
 
 def check_film(h_root, film, log):
     sg = h_sync.connect()
-    shots, assets = h_sync.shotgrid_contents(sg, h_sync.film_project_id(h_root, film))
+    shots, assets = h_sync.shotgrid_contents(sg, h_sync.own_project_id(h_root, film))
     plan = h_sync.plan_sync(h_root, film, shots, assets)
     h_sync.report(plan, log=log)
     return plan

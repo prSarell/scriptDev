@@ -226,6 +226,38 @@ def film_project_id(h_root, film):
         return json.load(f)["shotgrid_project_id"]
 
 
+def _built(h_root, film):
+    """True if the film has anything on H beyond its pipeline.json."""
+    try:
+        return any(n != FILM_CONFIG for n in os.listdir(os.path.join(h_root, film)))
+    except OSError:
+        return False
+
+
+def borrowed_from(h_root, film):
+    """The films whose ShotGrid project this film is only borrowing, or [].
+    A film never shows or builds another film's shots and assets (user
+    2026-12-02: NUL_SHF showed NWF's). Of films sharing a project, the
+    built ones own it; one with nothing on H but its pipeline.json borrows."""
+    try:
+        project_id = film_project_id(h_root, film)
+    except (OSError, ValueError, KeyError):
+        return []
+    sharers = [f for f in films_by_project(h_root).get(project_id, []) if f != film]
+    return [] if not sharers or _built(h_root, film) else sharers
+
+
+def own_project_id(h_root, film):
+    """film_project_id, refusing a project the film borrows from another."""
+    others = borrowed_from(h_root, film)
+    if others:
+        raise RuntimeError(
+            "%s is linked to %s's ShotGrid project, so it shows nothing until it has its own. "
+            "Use New film... in Film folders: type its code and pick New ShotGrid project "
+            "(it relinks %s)." % (film, ", ".join(others), film))
+    return film_project_id(h_root, film)
+
+
 def library_folders(maya_dir, shots, characters):
     """Every Studio Library end folder the show should have: for each
     character (folder name), show-wide and per (sequence, shot)."""

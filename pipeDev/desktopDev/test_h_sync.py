@@ -161,9 +161,18 @@ with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG)) as f:
 before["design"] = {"sequences": []}
 with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG), "w") as f:
     json.dump(before, f)
+check("neither film built: both borrow (both refused until one is relinked)",
+      h_sync.borrowed_from(H, WRONG) == [NEW] and h_sync.borrowed_from(H, NEW) == [WRONG])
+os.makedirs(os.path.join(H, NEW, "maya"), exist_ok=True)
 check("films_by_project: two films on project 157 show up",
       sorted(h_sync.films_by_project(H).get(157, [])) == [NEW, WRONG])
+check("a film with nothing built borrows the project: refused, the built one keeps it",
+      h_sync.borrowed_from(H, WRONG) == [NEW] and h_sync.borrowed_from(H, NEW) == []
+      and _raises(lambda: h_sync.own_project_id(H, WRONG))
+      and h_sync.own_project_id(H, NEW) == 157)
 h_sync.new_film(H, WRONG, 200, "Nullarbor", relink=True)
+check("... and after relinking it has its own",
+      h_sync.borrowed_from(H, WRONG) == [] and h_sync.own_project_id(H, WRONG) == 200)
 with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG)) as f:
     after = json.load(f)
 check("relink changes only the project link; the design stays",

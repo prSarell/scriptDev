@@ -116,6 +116,13 @@ The project lead: "It's going to need a UI for a few things."
   projects), marks projects another film uses and refuses them, and
   relinks a film already sharing another film's project (only the link
   in pipeline.json changes, its design stays).
+  **A film only ever shows its own data** (user 2026-12-02: "It's
+  confusing seeing data connected to another film when you are trying to
+  create something new. I immediatly assumed it was just going to
+  replicate everything the same as NWF"). If films share a project, the
+  built one(s) own it; one with nothing on H but its pipeline.json is
+  borrowing: every tab, the design panel and Check refuse it, with how
+  to give it its own project (`h_sync.own_project_id`).
   **Check against ShotGrid** (h_sync's dry run), **Build** (asks
   first). ShotGrid and disk work run off the window's thread.
 - **People, Shots & assets, Edit tabs** (built 2026-12-02, user: "move on

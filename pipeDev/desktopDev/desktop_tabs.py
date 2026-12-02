@@ -70,13 +70,18 @@ class FilmBoundTab(QtWidgets.QWidget):
 
     def set_film(self, h_root, film):
         self.h_root, self.film, self.project_id = h_root, film, None
+        borrowed = None
         if film:
             try:
-                self.project_id = h_sync.film_project_id(h_root, film)
+                self.project_id = h_sync.own_project_id(h_root, film)
+            except RuntimeError as e:
+                borrowed = str(e)
             except (OSError, ValueError, KeyError):
                 pass
         if not film:
             self.header.setText("Pick a film in the Film folders tab first.")
+        elif borrowed:
+            self.header.setText(borrowed)
         elif not self.project_id:
             self.header.setText("%s has no ShotGrid project in its pipeline.json: set it up "
                                 "with New film... in Film folders." % film)
