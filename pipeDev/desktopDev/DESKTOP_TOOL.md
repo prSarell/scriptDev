@@ -107,8 +107,15 @@ The project lead: "It's going to need a UI for a few things."
 ## Built so far (2026-12-02, `pipe/desktop-tool-ui`)
 
 - `desktop_app.py`: the window (PySide6). **Film folders** tab: choose
-  H (remembered), pick a film or **New film...** (pick the ShotGrid
-  project, film code and type: makes `<FILM>_<TYPE>\pipeline.json`),
+  H (remembered), pick a film or **New film...** (film code and type,
+  and its ShotGrid project: makes `<FILM>_<TYPE>\pipeline.json`),
+  **One ShotGrid project per film** (2026-12-02: NUL_SHF landed on NWF's
+  project because New film could only pick an existing one): New film
+  offers "New ShotGrid project" (makes it, named by staff; projects use
+  no seats; first live try will show whether the script key may create
+  projects), marks projects another film uses and refuses them, and
+  relinks a film already sharing another film's project (only the link
+  in pipeline.json changes, its design stays).
   **Check against ShotGrid** (h_sync's dry run), **Build** (asks
   first). ShotGrid and disk work run off the window's thread.
 - **People, Shots & assets, Edit tabs** (built 2026-12-02, user: "move on

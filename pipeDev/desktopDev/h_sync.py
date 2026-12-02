@@ -474,26 +474,59 @@ def film_folder_name(code, film_type):
     return "%s_%s" % (code, film_type)
 
 
-def new_film(h_root, film, project_id, project_name=""):
+def new_film(h_root, film, project_id, project_name="", relink=False):
     """Start a film on H: its folder and pipeline.json, linking it to its
     ShotGrid project. Only adds: refuses if the film already has a
-    pipeline.json. Returns the pipeline.json path. h_sync then builds the
-    rest (film_skeleton, every asset and shot)."""
+    pipeline.json, unless relink (a film linked to the wrong project: only
+    the project link changes; the rest, its design included, stays).
+    Returns the pipeline.json path. h_sync then builds the rest
+    (film_skeleton, every asset and shot)."""
     folder = os.path.join(h_root, film)
     path = os.path.join(folder, FILM_CONFIG)
+    data = {"film": film}
     if os.path.exists(path):
-        raise RuntimeError("%s already has a %s: not touched." % (film, FILM_CONFIG))
+        if not relink:
+            raise RuntimeError("%s already has a %s: not touched." % (film, FILM_CONFIG))
+        with open(path, "r") as f:
+            data = json.load(f)
+        data.pop("shotgrid_project_name", None)
     if not os.path.isdir(h_root):
         raise RuntimeError("Can't find the H drive at %s." % h_root)
     if not os.path.isdir(folder):
         os.makedirs(folder)
-    data = {"film": film, "shotgrid_project_id": int(project_id)}
+    data["shotgrid_project_id"] = int(project_id)
     if project_name:
         data["shotgrid_project_name"] = project_name
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
     return path
+
+
+def films_by_project(h_root):
+    """{ShotGrid project id: [films on H linked to it]}. A project holds one
+    film: two films on one project would share every shot and asset."""
+    linked = {}
+    for film in films_on(h_root):
+        try:
+            linked.setdefault(film_project_id(h_root, film), []).append(film)
+        except (OSError, ValueError, KeyError):
+            pass
+    return linked
+
+
+def create_project(sg, name):
+    """A new ShotGrid project for a new film: {id, name}. Refuses a name a
+    project (archived ones included) already has. Projects use no seats;
+    people are added on pipingHot's People tab."""
+    name = (name or "").strip()
+    if not name:
+        raise RuntimeError("Give the new ShotGrid project a name.")
+    if sg.find("Project", [["name", "is", name]], ["name"]):
+        raise RuntimeError("ShotGrid already has a project called %s: pick it instead, or "
+                           "choose another name." % name)
+    made = sg.create("Project", {"name": name})
+    return {"id": made["id"], "name": name}
 
 
 def films_on(h_root):

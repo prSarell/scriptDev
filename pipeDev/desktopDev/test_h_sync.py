@@ -151,6 +151,34 @@ check("new_film writes pipeline.json with the ShotGrid project",
                                "shotgrid_project_name": "Not Worth Fixing"}
       and NEW in h_sync.films_on(H))
 check("... and refuses a second time (only adds)", _raises(lambda: h_sync.new_film(H, NEW, 1)))
+
+# One ShotGrid project per film; relink a film made on the wrong one, and
+# make a new project (user 2026-12-02: NUL_SHF landed on NWF's project).
+WRONG = "WRG_SHF"
+h_sync.new_film(H, WRONG, 157, "Not Worth Fixing")
+with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG)) as f:
+    before = json.load(f)
+before["design"] = {"sequences": []}
+with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG), "w") as f:
+    json.dump(before, f)
+check("films_by_project: two films on project 157 show up",
+      sorted(h_sync.films_by_project(H).get(157, [])) == [NEW, WRONG])
+h_sync.new_film(H, WRONG, 200, "Nullarbor", relink=True)
+with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG)) as f:
+    after = json.load(f)
+check("relink changes only the project link; the design stays",
+      after == {"film": WRONG, "shotgrid_project_id": 200, "shotgrid_project_name": "Nullarbor",
+                "design": {"sequences": []}} and h_sync.films_by_project(H)[157] == [NEW])
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_shotgun import FakeShotgun
+fsg = FakeShotgun()
+fsg.add("Project", name="Not Worth Fixing")
+made = h_sync.create_project(fsg, " Nullarbor ")
+check("create_project makes one named project",
+      made["name"] == "Nullarbor" and [w[:2] for w in fsg.writes] == [("create", "Project")])
+check("... refusing a name ShotGrid already has, or none",
+      _raises(lambda: h_sync.create_project(fsg, "Not Worth Fixing"))
+      and _raises(lambda: h_sync.create_project(fsg, "  ")) and len(fsg.writes) == 1)
 check("an empty film uses the built-in Maya project",
       h_sync.template_project(H, NEW, "shot") == h_sync.BUILTIN_TEMPLATE)
 plan = h_sync.plan_sync(H, NEW, [{"code": "SEQ010_010", "sequence": "SEQ010"}],

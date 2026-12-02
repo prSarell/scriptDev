@@ -109,15 +109,22 @@ def load_projects(log):
 # ---------------------------------------------------------------------------
 
 class NewFilmDialog(QtWidgets.QDialog):
-    """Pick the film's ShotGrid project and name its folder."""
+    """Name the film's folder and pick (or make) its ShotGrid project. One
+    project per film: a project another film on H uses can't be picked. A
+    film already linked to another film's project can be relinked."""
+
+    NEW = "new project"     # the combo's data for "make one" (Qt copies dicts)
 
     def __init__(self, parent, h_root, run):
         super().__init__(parent)
         self.setWindowTitle("New film")
         self.h_root = h_root
+        self.linked = h_sync.films_by_project(h_root) if os.path.isdir(h_root) else {}
         self.project = QtWidgets.QComboBox()
         self.project.addItem("Loading ShotGrid projects...")
         self.project.setEnabled(False)
+        self.project_name = QtWidgets.QLineEdit()
+        self.project_name.setPlaceholderText("e.g. Nullarbor")
         self.code = QtWidgets.QLineEdit()
         self.code.setPlaceholderText("e.g. NWF")
         self.code.setMaxLength(8)
@@ -127,10 +134,12 @@ class NewFilmDialog(QtWidgets.QDialog):
         self.preview = QtWidgets.QLabel()
         self.preview.setWordWrap(True)
         form = QtWidgets.QFormLayout()
-        form.addRow("ShotGrid project:", self.project)
         form.addRow("Film code:", self.code)
         form.addRow("Type:", self.kind)
+        form.addRow("ShotGrid project:", self.project)
+        form.addRow("New project's name:", self.project_name)
         form.addRow("", self.preview)
+        self.form = form
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
                                                   | QtWidgets.QDialogButtonBox.Cancel)
         self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create film")
@@ -138,21 +147,27 @@ class NewFilmDialog(QtWidgets.QDialog):
         self.buttons.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(
-            "Makes the film's folder on H and its pipeline.json, which links it to the\n"
-            "ShotGrid project. Then Check builds its shots and assets."))
+            "Makes the film's folder on H and its pipeline.json, which links it to its own\n"
+            "ShotGrid project (a new one, or one made on the site). Then Check builds its\n"
+            "shots and assets."))
         lay.addLayout(form)
         lay.addWidget(self.buttons)
         self.code.textChanged.connect(self._update)
         self.kind.currentIndexChanged.connect(self._update)
         self.project.currentIndexChanged.connect(self._update)
+        self.project_name.textChanged.connect(self._update)
         self.film = None
+        self.relink = False
         self._update()
         run(load_projects, done=self._projects_loaded, failed=self._projects_failed)
 
     def _projects_loaded(self, projects):
         self.project.clear()
+        self.project.addItem("New ShotGrid project", self.NEW)
         for p in projects:
-            self.project.addItem("%s  (id %d)" % (p["name"], p["id"]), p)
+            used = self.linked.get(p["id"])
+            self.project.addItem("%s  (id %d)%s" % (
+                p["name"], p["id"], "  - used by %s" % ", ".join(used) if used else ""), p)
         self.project.setEnabled(True)
         self._update()
 
@@ -162,23 +177,65 @@ class NewFilmDialog(QtWidgets.QDialog):
         self.preview.setText(message)
 
     def _update(self):
-        ok = self.project.isEnabled() and self.project.currentData() is not None
+        p = self.project.currentData() if self.project.isEnabled() else None
+        new = p == self.NEW
+        self.form.setRowVisible(self.project_name, new)
+        ok = p is not None and (not new or bool(self.project_name.text().strip()))
+        self.relink = False
         try:
             self.film = h_sync.film_folder_name(self.code.text(), self.kind.currentData())
-            path = os.path.join(self.h_root, self.film)
-            note = (" It's already on H: only its pipeline.json is added."
-                    if os.path.isdir(path) else "")
-            if os.path.isfile(os.path.join(path, h_sync.FILM_CONFIG)):
-                note, ok = " It's already set up: pick it from the Film list instead.", False
-            self.preview.setText("Folder: %s%s" % (path, note))
         except ValueError as e:
-            self.film, ok = None, False
+            self.film = None
             self.preview.setText(str(e) if self.code.text().strip() else "")
-        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(bool(ok and self.film))
+            self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(False)
+            return
+        path = os.path.join(self.h_root, self.film)
+        notes = []
+        if os.path.isfile(os.path.join(path, h_sync.FILM_CONFIG)):
+            try:
+                now = h_sync.film_project_id(self.h_root, self.film)
+            except (OSError, ValueError, KeyError):
+                now = None
+            shared = [f for f in self.linked.get(now, []) if f != self.film]
+            if shared:
+                self.relink = True
+                notes.append("It's already on H but shares ShotGrid project %s with %s: Create "
+                             "film relinks it (its design stays)." % (now, ", ".join(shared)))
+            else:
+                notes.append("It's already set up: pick it from the Film list instead.")
+                ok = False
+        elif os.path.isdir(path):
+            notes.append("It's already on H: only its pipeline.json is added.")
+        if p and not new:
+            other = [f for f in self.linked.get(p["id"], []) if f != self.film]
+            if other:
+                notes.append("%s is %s's project: a film needs its own (two films on one "
+                             "project share every shot and asset)."
+                             % (p["name"], ", ".join(other)))
+                ok = False
+        if new and ok:
+            notes.append("Makes ShotGrid project '%s' (uses no seats; add people on the "
+                         "People tab)." % self.project_name.text().strip())
+        self.preview.setText("Folder: %s\n%s" % (path, "\n".join(notes)))
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(ok)
 
     def chosen(self):
+        """(film, {id, name} or {"new": name}, relink)."""
         p = self.project.currentData()
-        return self.film, p["id"], p["name"]
+        if p == self.NEW:
+            p = {"new": self.project_name.text().strip()}
+        return self.film, p, self.relink
+
+
+def make_film(h_root, film, project, relink, log):
+    """The film on H, making its ShotGrid project first if it's new."""
+    if "new" in project:
+        project = h_sync.create_project(h_sync.connect(), project["new"])
+        log("Made ShotGrid project %s (id %d)." % (project["name"], project["id"]))
+    path = h_sync.new_film(h_root, film, project["id"], project["name"], relink=relink)
+    log("%s %s\nLinked to ShotGrid project %s (id %d)."
+        % ("Relinked" if relink else "Made", path, project["name"], project["id"]))
+    return film
 
 
 # ---------------------------------------------------------------------------
@@ -302,16 +359,12 @@ class FilmTab(QtWidgets.QWidget):
         dialog = NewFilmDialog(self, h_root, self.run)
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return
-        film, project_id, name = dialog.chosen()
-        try:
-            path = h_sync.new_film(h_root, film, project_id, name)
-        except (RuntimeError, OSError) as e:
-            QtWidgets.QMessageBox.warning(self, APP_NAME, str(e))
-            return
-        self.out.setPlainText("Made %s\nLinked to ShotGrid project %s (id %d).\n"
-                              % (path, name, project_id))
-        self._load_films(select=film)
-        self._check()
+        film, project, relink = dialog.chosen()
+        self.out.setPlainText("")
+        self.run(make_film, h_root, film, project, relink,
+                 done=lambda film: (self._load_films(select=film), self._check()),
+                 failed=lambda message: QtWidgets.QMessageBox.warning(self, APP_NAME, message),
+                 log=self.out.appendPlainText)
 
     # -- Check and Build ---------------------------------------------------
 
