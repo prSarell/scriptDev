@@ -282,14 +282,13 @@ class FilmTab(QtWidgets.QWidget):
         self.film = QtWidgets.QComboBox()
         self.film.setMinimumWidth(200)
         self.film.currentIndexChanged.connect(self._film_changed)
-        self.kind = QtWidgets.QLabel()       # Class / Film / Major project
         # What it's made in (user 2026-12-02); saved as soon as it's picked.
         self.medium = QtWidgets.QComboBox()
         self.medium.addItem("Medium...", "")
         for medium in h_sync.MEDIUMS:
             self.medium.addItem(medium, medium)
-        self.medium.setToolTip("What this project is made in: Stop-motion, 2D, 3D or AI. "
-                               "Saved in its pipeline.json straight away.")
+        self.medium.setToolTip("What this project is made in: Stop-motion, 2D, 3D, AI or a "
+                               "mashup. Saved in its pipeline.json straight away.")
         self.medium.currentIndexChanged.connect(self._medium_changed)
         self.new_btn = QtWidgets.QPushButton("New project...")
         self.new_btn.setToolTip("A new class, film or major project, with its own ShotGrid "
@@ -333,7 +332,6 @@ class FilmTab(QtWidgets.QWidget):
         grid.addWidget(QtWidgets.QLabel("Project:"), 1, 0)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.film)
-        row.addWidget(self.kind)
         row.addWidget(self.medium)
         row.addWidget(self.new_btn)
         row.addSpacing(16)
@@ -399,8 +397,6 @@ class FilmTab(QtWidgets.QWidget):
         self.build_btn.setEnabled(False)
         if self.film.currentText():
             self.settings.setValue("film", self.film.currentText())
-        kind = h_sync.project_type(self.film.currentText())
-        self.kind.setText("(%s)" % kind if kind else "")
         film = self.film.currentText()
         medium = h_sync.film_medium(self.h_root.text().strip(), film) if film else ""
         self.medium.blockSignals(True)

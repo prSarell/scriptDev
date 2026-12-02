@@ -80,7 +80,7 @@ OLD_TYPES = {"GSF": "group short film"}
 
 
 # What a project is made in (user 2026-12-02), set on pipingHot's first tab.
-MEDIUMS = ("Stop-motion", "2D", "3D", "AI")
+MEDIUMS = ("Stop-motion", "2D", "3D", "AI", "Mashup")
 
 
 def film_medium(h_root, film):
@@ -345,7 +345,7 @@ def own_project_id(h_root, film):
     if others:
         raise RuntimeError(
             "%s is linked to %s's ShotGrid project, so it shows nothing until it has its own. "
-            "Use New film... in Film folders: type its code and pick New ShotGrid project "
+            "Use New project... in Film folders: type its code and pick New ShotGrid project "
             "(it relinks %s)." % (film, ", ".join(others), film))
     return film_project_id(h_root, film)
 

@@ -289,14 +289,14 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
   film"): the label, **New project...**, the dialog and its messages.
 - **What a project is, first:** New project starts with "It's a:"
   **Class / Film / Major project** (folder codes `CLA` / `SHF` / `MAJ`;
-  `GSF` is still read in old names but no longer offered). The type shows
-  beside the project on Film folders. A new ShotGrid project gets it as
+  `GSF` is still read in old names but no longer offered). The type is in
+  the folder name (no label on Film folders: the medium dropdown took its place, user 2026-12-02). A new ShotGrid project gets it as
   its Type (Class / Film / Major Project added to the site's list once; if
   ShotGrid refuses, the project is made without it). `MAJ` is pipingHot's
   choice of code: change it before the first major project if you want
   another.
-- **Medium:** Stop-motion / 2D / 3D / AI ("We need to be able to define if
-  a project is stopmo 2D 3D or AI on the first tab"): a dropdown beside the
+- **Medium:** Stop-motion / 2D / 3D / AI / Mashup ("We need to be able to define if
+  a project is stopmo 2D 3D or AI on the first tab"; Mashup added the same night): a dropdown beside the
   project (and "Made in:" in New project), saved in `pipeline.json` as
   `"medium"` as soon as it's picked. Not on ShotGrid yet.
 - **Project due date:** its own box next to New project. Saved in the
