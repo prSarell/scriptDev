@@ -293,8 +293,10 @@ def thumbnail_dir(h_root, film):
     return os.path.join(h_root, film, PIPINGHOT_DIR, "thumbnails")
 
 
-def latest_thumbnail(h_root, film):
-    """The newest thumbnail on H for the project, or None."""
+CLEARED = ".cleared"     # a numbered marker: the thumbnail was cleared (H is add only)
+
+
+def _newest_thumbnail_file(h_root, film):
     folder = thumbnail_dir(h_root, film)
     try:
         found = [n for n in os.listdir(folder) if re.search(r"_v(\d+)\.\w+$", n)]
@@ -304,6 +306,26 @@ def latest_thumbnail(h_root, film):
         return None
     newest = max(found, key=lambda n: int(re.search(r"_v(\d+)\.\w+$", n).group(1)))
     return os.path.join(folder, newest)
+
+
+def latest_thumbnail(h_root, film):
+    """The project's thumbnail on H (the newest image), or None if it has
+    none or the newest entry is a 'cleared' marker."""
+    newest = _newest_thumbnail_file(h_root, film)
+    return None if not newest or newest.endswith(CLEARED) else newest
+
+
+def clear_thumbnail(h_root, film):
+    """Mark the thumbnail cleared on H: adds <film>_thumbnail_v###.cleared
+    (the images stay; nothing on H is deleted). None if there was none."""
+    if not latest_thumbnail(h_root, film):
+        return None
+    newest = _newest_thumbnail_file(h_root, film)
+    n = int(re.search(r"_v(\d+)\.\w+$", newest).group(1)) + 1
+    path = os.path.join(thumbnail_dir(h_root, film), "%s_thumbnail_v%03d%s" % (film, n, CLEARED))
+    with open(path, "w") as f:
+        f.write("Thumbnail cleared in pipingHot.\n")
+    return path
 
 
 def save_thumbnail(h_root, film, source):
@@ -316,8 +338,8 @@ def save_thumbnail(h_root, film, source):
     folder = thumbnail_dir(h_root, film)
     if not os.path.isdir(folder):
         os.makedirs(folder)
-    latest = latest_thumbnail(h_root, film)
-    n = int(re.search(r"_v(\d+)\.\w+$", latest).group(1)) + 1 if latest else 1
+    newest = _newest_thumbnail_file(h_root, film)       # a 'cleared' marker counts
+    n = int(re.search(r"_v(\d+)\.\w+$", newest).group(1)) + 1 if newest else 1
     path = os.path.join(folder, "%s_thumbnail_v%03d%s" % (film, n, ext))
     while os.path.exists(path):
         n += 1

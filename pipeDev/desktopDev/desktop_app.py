@@ -116,6 +116,22 @@ def set_thumbnail(h_root, film, source, log):
     return path
 
 
+def clear_thumbnail(h_root, film, log):
+    """Clear the project's thumbnail: a 'cleared' marker on H (its images
+    stay) and no image on its ShotGrid project (user 2026-12-02: right
+    click to clear it if you don't like the image you dropped)."""
+    marker = h_sync.clear_thumbnail(h_root, film)
+    if marker:
+        log("Thumbnail cleared on H (the images stay): %s" % os.path.basename(marker))
+    try:
+        project_id = h_sync.own_project_id(h_root, film)
+    except RuntimeError:
+        return marker                   # borrowing: nothing of its own on ShotGrid
+    h_sync.connect().update("Project", project_id, {"image": None})
+    log("Thumbnail cleared on ShotGrid project %d." % project_id)
+    return marker
+
+
 # ---------------------------------------------------------------------------
 # New film
 # ---------------------------------------------------------------------------
@@ -320,6 +336,8 @@ class FilmTab(QtWidgets.QWidget):
         self.thumb.setStyleSheet("QLabel { border: 2px dashed palette(mid); border-radius: 6px; }")
         self.thumb.setToolTip("Drop an image here for the project's thumbnail: kept on H and "
                               "set on its ShotGrid project.")
+        self.thumb.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.thumb.customContextMenuRequested.connect(self._thumb_menu)
         grid.addWidget(self.thumb, 0, 3, 2, 1)
         self.setAcceptDrops(True)
         for w in (self.h_root, self.out):        # would take a dropped image as text
@@ -488,6 +506,24 @@ class FilmTab(QtWidgets.QWidget):
             self.thumb.setPixmap(image.scaled(self.thumb.size() - QtCore.QSize(6, 6),
                                               QtCore.Qt.KeepAspectRatio,
                                               QtCore.Qt.SmoothTransformation))
+
+    def _thumb_menu(self, pos):
+        film = self.film.currentText()
+        menu = QtWidgets.QMenu(self)
+        clear = menu.addAction("Clear thumbnail")
+        clear.setEnabled(bool(film and h_sync.latest_thumbnail(self.h_root.text().strip(),
+                                                               film)))
+        if menu.exec(self.thumb.mapToGlobal(pos)) is clear:
+            self._clear_thumbnail()
+
+    def _clear_thumbnail(self):
+        film = self.film.currentText()
+        self.out.appendPlainText("\nClearing %s's thumbnail..." % film)
+        self.run(clear_thumbnail, self.h_root.text().strip(), film,
+                 done=lambda _: self._show_thumbnail(),
+                 failed=lambda message: (self._show_thumbnail(),
+                                         QtWidgets.QMessageBox.warning(self, APP_NAME, message)),
+                 log=self.out.appendPlainText)
 
     def _dropped_image(self, event):
         paths = [os.path.normpath(u.toLocalFile()) for u in event.mimeData().urls()

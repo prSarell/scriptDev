@@ -227,6 +227,15 @@ check("thumbnails kept on H, numbered, never replaced; the newest is found",
       os.path.basename(first) == "EMP_SHF_thumbnail_v001.png"
       and os.path.basename(second) == "EMP_SHF_thumbnail_v002.png"
       and h_sync.latest_thumbnail(H, EMPTY) == second and h_sync.latest_thumbnail(H, NEW) is None)
+marker = h_sync.clear_thumbnail(H, EMPTY)
+check("clearing adds a numbered marker; the images stay; no thumbnail now",
+      os.path.basename(marker) == "EMP_SHF_thumbnail_v003.cleared"
+      and os.path.isfile(first) and os.path.isfile(second)
+      and h_sync.latest_thumbnail(H, EMPTY) is None and h_sync.clear_thumbnail(H, EMPTY) is None)
+third = h_sync.save_thumbnail(H, EMPTY, PIC)
+check("... and the next image dropped after it is v004 and shows",
+      os.path.basename(third) == "EMP_SHF_thumbnail_v004.png"
+      and h_sync.latest_thumbnail(H, EMPTY) == third)
 check("... only images; and a thumbnail doesn't make a project 'built' (still borrowing)",
       _raises(lambda: h_sync.save_thumbnail(H, EMPTY, cfg))
       and h_sync.borrowed_from(H, EMPTY) == [NEW])

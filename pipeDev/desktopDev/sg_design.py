@@ -56,6 +56,37 @@ FILM_SHOT_STEP = 10
 TEMPLATES = os.path.join("_pipingHot", "templates")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august",
+                "september", "october", "november", "december")
+
+
+def parse_date(text):
+    """A date as staff type it -> 'YYYY-MM-DD', or None if it isn't one.
+    Day first, as in Australia (user 2026-12-02: a typed 30/06/2027 was
+    silently not saved): 30/06/2027, 30-6-27, 30.6.2027, 30 June 2027,
+    30 Jun 27; and 2027-06-30. Never month first."""
+    text = (text or "").strip().lower().rstrip(".")
+    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", text)
+    if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.match(r"^(\d{1,2})[-/. ](\d{1,2}|[a-z]+)[-/., ]+(\d{2}|\d{4})$", text)
+        if not m:
+            return None
+        d, y = int(m.group(1)), int(m.group(3))
+        month = m.group(2)
+        if month.isdigit():
+            mo = int(month)
+        else:                           # jun, june, sept: 3+ letters of the name
+            mo = next((i + 1 for i, name in enumerate(_MONTH_NAMES)
+                       if len(month) >= 3 and name.startswith(month)), None)
+            if mo is None:
+                return None
+        y += 2000 if y < 100 else 0
+    try:
+        return datetime.date(y, mo, d).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -106,9 +137,9 @@ def validate(design):
             problems.append("%s: shots can't be fewer than 0." % name)
         for ms in _seq_milestones(seq):
             if ms["due"] and not _DATE.match(ms["due"]):
-                problems.append("%s: '%s' isn't a date (YYYY-MM-DD)." % (name, ms["due"]))
+                problems.append("%s: '%s' isn't a date (day first: 30/06/2027)." % (name, ms["due"]))
     if d["due"] and not _DATE.match(d["due"]):
-        problems.append("Project due date: '%s' isn't a date (YYYY-MM-DD)." % d["due"])
+        problems.append("Project due date: '%s' isn't a date (day first: 30/06/2027)." % d["due"])
     for ms in d["milestones"]:
         if not (ms.get("name") or "").strip():
             problems.append("A project milestone has no name.")
@@ -116,7 +147,7 @@ def validate(design):
             problems.append("'%s' is the project's own due date (next to New project): give "
                             "the milestone another name." % PROJECT_DUE)
         if ms.get("due") and not _DATE.match(ms["due"]):
-            problems.append("%s: '%s' isn't a date (YYYY-MM-DD)." % (ms.get("name"), ms["due"]))
+            problems.append("%s: '%s' isn't a date (day first: 30/06/2027)." % (ms.get("name"), ms["due"]))
     return problems
 
 
@@ -149,9 +180,10 @@ def save_design(h_root, film, design):
 def save_due(h_root, film, due):
     """Only the project's due date into its saved design (the rest of the
     saved design, and any unsaved edits in the window, untouched)."""
-    due = (due or "").strip()
-    if due and not _DATE.match(due):
-        raise ValueError("'%s' isn't a date (YYYY-MM-DD)." % due)
+    typed = (due or "").strip()
+    due = parse_date(typed) or ""
+    if typed and not due:
+        raise ValueError("'%s' isn't a date (day first: 30/06/2027)." % typed)
     design = load_design(h_root, film)
     if design["due"] == due:
         return None

@@ -26,10 +26,12 @@ class DateField(QtWidgets.QWidget):
 
     def __init__(self, value=""):
         super().__init__()
-        self.edit = QtWidgets.QLineEdit(value or "")
-        self.edit.setPlaceholderText("no date")
+        self.edit = QtWidgets.QLineEdit(self.shown(value))
+        self.edit.setPlaceholderText("dd/mm/yyyy")
+        self.edit.setToolTip("Day first: 30/06/2027, 30-6-27 or 30 June 2027.")
         self.edit.setMaximumWidth(100)
-        self.edit.textChanged.connect(self.changed)
+        self.edit.textChanged.connect(self._typed)
+        self.edit.editingFinished.connect(self._tidy)
         pick = QtWidgets.QToolButton()
         pick.setText("...")
         pick.setToolTip("Pick a date")
@@ -39,7 +41,7 @@ class DateField(QtWidgets.QWidget):
         action.setDefaultWidget(self.calendar)
         menu.addAction(action)
         menu.aboutToShow.connect(self._show)
-        self.calendar.clicked.connect(lambda d: (self.edit.setText(d.toString("yyyy-MM-dd")),
+        self.calendar.clicked.connect(lambda d: (self.edit.setText(d.toString("dd/MM/yyyy")),
                                                  menu.close()))
         pick.setMenu(menu)
         pick.setPopupMode(QtWidgets.QToolButton.InstantPopup)
@@ -49,12 +51,37 @@ class DateField(QtWidgets.QWidget):
         lay.addWidget(pick)
         lay.addStretch()            # the calendar button stays beside the date
 
+    @staticmethod
+    def shown(value):
+        """A stored YYYY-MM-DD as staff read it (30/06/2027)."""
+        iso = sg_design.parse_date(value)
+        return "%s/%s/%s" % (iso[8:], iso[5:7], iso[:4]) if iso else (value or "")
+
+    def set_value(self, value):
+        self.edit.setText(self.shown(value))
+        self.edit.setStyleSheet("")
+
+    def _typed(self, _text):
+        bad = bool(self.edit.text().strip()) and not sg_design.parse_date(self.edit.text())
+        self.edit.setStyleSheet("QLineEdit { border: 1px solid #d33; }" if bad else "")
+        self.changed.emit()
+
+    def _tidy(self):
+        """Once typing's done, show the date the one way (30/06/2027)."""
+        iso = sg_design.parse_date(self.edit.text())
+        if iso and self.edit.text().strip() != self.shown(iso):
+            self.edit.setText(self.shown(iso))
+
     def _show(self):
-        d = QtCore.QDate.fromString(self.edit.text().strip(), "yyyy-MM-dd")
+        iso = sg_design.parse_date(self.edit.text())
+        d = QtCore.QDate.fromString(iso, "yyyy-MM-dd") if iso else QtCore.QDate()
         self.calendar.setSelectedDate(d if d.isValid() else QtCore.QDate.currentDate())
 
     def value(self):
-        return self.edit.text().strip()
+        """YYYY-MM-DD (what's stored and sent to ShotGrid), '' for none, or
+        the text as typed if it isn't a date (the design check names it)."""
+        text = self.edit.text().strip()
+        return sg_design.parse_date(text) or text
 
 
 class DesignPanel(QtWidgets.QGroupBox):
@@ -226,7 +253,7 @@ class DesignPanel(QtWidgets.QGroupBox):
         self.extra.setText(", ".join(d["extra_tasks"]))
         self.extra.blockSignals(False)
         self.due.edit.blockSignals(True)
-        self.due.edit.setText(d["due"])
+        self.due.set_value(d["due"])
         self.due.edit.blockSignals(False)
         self.seqs.setRowCount(0)
         for seq in d["sequences"]:

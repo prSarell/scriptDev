@@ -308,6 +308,15 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
   (`<project>\_pipingHot\thumbnails\<project>_thumbnail_v###.png`), and
   set as the ShotGrid project's thumbnail. `_pipingHot` doesn't count as a
   built project (a borrowing project stays refused).
+- **Dates are day first** (user 2026-12-02: a due date typed 30/06/2027
+  was silently not saved, so Apply put nothing on ShotGrid): every date
+  box takes 30/06/2027, 30-6-27, 30.6.2027, 30 June 2027 or 2027-06-30,
+  shows 30/06/2027, turns red when it can't read the text, and stores /
+  sends YYYY-MM-DD (`sg_design.parse_date`). Never month first.
+- **Clear thumbnail:** right click the thumbnail box ("if you don't like
+  the image you dropped there"). H stays add only: a numbered
+  `<project>_thumbnail_v###.cleared` marker is added (the images stay), and
+  the ShotGrid project's image is cleared.
 - **People:** the "Everyone on the ShotGrid site" dropdown is gone: the
   list is the project's people only. **Add person** is never greyed out
   ("You should just be able to add a person at any stage"): it loads the

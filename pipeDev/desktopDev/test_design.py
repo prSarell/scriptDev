@@ -180,6 +180,18 @@ check("the due date field saves only the date (the rest of the saved design stay
       after["design"]["due"] == "2027-11-11"
       and after["design"]["sequences"] == saved["design"]["sequences"]
       and sg_design.save_due(H, "TST_CLA", "2027-11-11") is None)
+pd = sg_design.parse_date
+check("dates as staff type them, day first (30/06/2027 was silently not saved)",
+      [pd(t) for t in ("30/06/2027", "30-6-27", "30.6.2027", "30 June 2027", "30 jun 27",
+                       "1 Sept 2027", "2027-06-30", "2027/6/30", " 30/06/2027 ")]
+      == ["2027-06-30"] * 5 + ["2027-09-01"] + ["2027-06-30"] * 3)
+check("... never month first, and not-dates refused",
+      [pd(t) for t in ("06/30/2027", "31/02/2027", "next week", "30/06", "", "30 Ju 2027")]
+      == [None] * 6)
+sg_design.save_due(H, "TST_CLA", "1/12/2027")
+check("the due box saves 1/12/2027 as 2027-12-01",
+      sg_design.load_design(H, "TST_CLA")["due"] == "2027-12-01")
+sg_design.save_due(H, "TST_CLA", "2027-11-11")
 try:
     sg_design.save_due(H, "TST_CLA", "2027-11")
     half = False
