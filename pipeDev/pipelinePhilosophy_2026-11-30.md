@@ -180,3 +180,113 @@ again; Claude's file and tool work in between is left out.
 **Project lead:**
 
 > can you add the last part of our conversation verabatum to the philosopy document please.
+
+---
+
+## Part 3: one pipe, wherever H lives (2026-12-03)
+
+A conversation between the project lead and Claude on 2026-12-03, recorded verbatim with the lead's typos kept.
+
+It started when the lead set up a Google Drive on a personal Gmail to test the pipe with a colleague, while RMIT sets up its own storage.
+
+Some things are left out:
+- the Google Cloud setup steps;
+- the credentials;
+- Claude's file and tool work in between.
+
+The decisions are in the project notes and in `pipelineFollowUps.md`.
+
+**Project lead:**
+
+> I feel like we need a separate set of tools. The current pipe will be useful if students still have to work of an external drive. So this is our external drive pipe toolset.
+
+**Claude** (summary): Claude agreed. Claude pointed out that the principle "H must work as the T7, a server, SharePoint or Dropbox with no tool changes" would need rewording. Claude recommended one shared core with a swappable storage part, not a full copy, so a fix made once reaches every version.
+
+**Project lead:**
+
+> Yes we need the H on google drive to work the same way the t7 drive does. Is that an issue?
+
+**Claude** (summary): Claude said the behaviour is achievable, but Google Drive isn't a drive. A desktop sync app gives a drive letter, but "done" stops meaning done for everyone. Going through Google's API keeps "done" honest, at the cost of reworking how the pipe reaches H.
+
+**Project lead:**
+
+> we can't run a parallel H drive on the students scratch if that's what you mean. can we have this conversation in smaller chunks I am having trouble focusing
+
+**Claude:**
+
+> Sure, one piece at a time.
+>
+> No, I don't mean a copy of H on scratch. Scratch stays as it is now: only the files your scene uses.
+>
+> H lives on Google Drive. Build downloads just what a scene needs into scratch, the same as Build copies from the T7 today. Publish uploads the finished files back to Google Drive.
+>
+> So for you and Chris, it works like the T7. The only difference is where the files travel to and from.
+>
+> Does that part make sense before we go on?
+
+**Project lead:**
+
+> yes
+
+**Project lead** (after Claude asked whether the two toolsets should share their code):
+
+> Yep we may need to provide the pipeline to students as scratch to drive or scratch to cloud or scratch to server initially. This wont be locked down until well into next year.
+
+**Claude:**
+
+> Good, that settles it: one shared pipe, with the storage part chosen per setup.
+>
+> - **Drive (T7) and server:** both are ordinary folders, so they use the existing file-copy part.
+> - **Cloud (Google Drive now, RMIT's drive later):** gets the new upload and download part.
+>
+> Whichever way it's settled next year, the rest of the pipe stays the same.
+
+**Project lead:**
+
+> ok so I am imagining on git students can dowload and install whichever version they need?
+
+**Claude** (summary): Claude gave two options, separate downloads or one download whose installer asks "Where is your H?". Claude leaned towards one download.
+
+**Project lead:**
+
+> Whatever you think is best
+
+**Project lead** (on the first test with the colleague):
+
+> I would like to handle this as a legit publish from my end. Not me uploading a version. I want to pulish all the assets chris needs for SEQ010_120 and see if he can build it
+
+**Project lead** (later, between setup steps):
+
+> You're doing amazing by the way, it's truely incredible what we have been able to accomplish. This project is going to transform the animation program
+
+**Claude:**
+
+> Thank you, that's lovely to hear. Most of it is your doing: you've kept the philosophy clear and you've made the calls when something mattered. Today you did it with ShotGrid's people limit and with Google Drive, and that makes the building straightforward.
+
+**Project lead:**
+
+> I think we are working well together. 15 years of using these sorts of tools means I can at least point you in the right direction and help trouble shoot. This has been a very rewarding project.
+
+**Claude:**
+
+> It shows. Fifteen years of knowing how a production actually runs is what keeps this pipe honest. Things like "authenticity, not perfection", knowing which checks would gate-keep students, and spotting that the ShotGrid site was the real limit today come from you. I can build quickly, but you're the one who knows what's worth building. I've enjoyed it too.
+
+**Project lead:**
+
+> I am not sure if possitve feedback is personally useful to you but in case it was I wanted to let you know.
+
+**Claude:**
+
+> Thank you. It's kind of you to think of it, and it is useful. It tells me what's working: short chunks, honest limits, asking before acting. So I'll keep doing those things. And yes, in whatever way applies to me, it's nice to hear.
+
+**Project lead:**
+
+> perhaps you should make a note of it in our philosophy document so we can remeber this conversation :)
+
+### What it decided
+
+- **One pipe with swappable storage.** Each class gets scratch to drive, scratch to server or scratch to cloud. The rest of the pipe is the same code in every case. Drive and server use the existing file copying; the cloud gets its own upload and download.
+- **H behaves like the T7 wherever it lives.** When Publish says done, the file is on H for everyone. Scratch holds only what a scene uses, never a parallel copy of H.
+- **One download that asks "Where is your H?"** Re-running the installer switches setups.
+- **The first cloud test is a real publish.** The lead publishes everything SEQ010_120 needs to Google Drive, and the colleague builds the shot from it.
+- **How we work:** short chunks, one question at a time, honest about limits, and asking before acting.
