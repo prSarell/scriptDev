@@ -1,7 +1,7 @@
 """
 pipingHot's People, Shots & assets and Edit tabs (PySide6). The work itself
 is in sg_people, sg_shots and sg_edit (no Qt), so the student app can
-share it. Every tab works on the film picked in Film folders; ShotGrid and
+share it. Every tab works on the project picked on Project Build; ShotGrid and
 disk work run off the window's thread (MainWindow.run). Anything that
 writes asks first and says exactly what it will do.
 """
@@ -55,7 +55,7 @@ def _short(names, limit=12):
 
 
 class FilmBoundTab(QtWidgets.QWidget):
-    """A tab working on the film picked in Film folders: knows its H, film
+    """A tab working on the film picked on Project Build: knows its H, film
     and ShotGrid project, has a status line and a log."""
 
     def __init__(self, run, settings):
@@ -80,12 +80,12 @@ class FilmBoundTab(QtWidgets.QWidget):
             except (OSError, ValueError, KeyError):
                 pass
         if not film:
-            self.header.setText("Pick a film in the Film folders tab first.")
+            self.header.setText("Pick a project on the Project Build tab first.")
         elif borrowed:
             self.header.setText(borrowed)
         elif not self.project_id:
             self.header.setText("%s has no ShotGrid project in its pipeline.json: set it up "
-                                "with New film... in Film folders." % film)
+                                "on the Create tab." % film)
         else:
             self.header.setText("Film <b>%s</b> (ShotGrid project id %d)" % (film, self.project_id))
         self.film_changed()
@@ -158,6 +158,85 @@ def save_people(project_id, add, remove, fill, h_root, film, log):
         follow_students(sg, project_id, h_root, film, log)
 
 
+def load_groups(log):
+    return sg_people.permission_groups(h_sync.connect())
+
+
+def add_new_people(project_id, people, permission, h_root, film, log):
+    """New people on the ShotGrid site and the project (staff only, user
+    2026-12-03); students added get their assignment shots."""
+    sg = h_sync.connect()
+    done = sg_people.add_to_site(sg, project_id, people, permission, log=log)
+    if any(uid for _, uid, _ in done):
+        follow_students(sg, project_id, h_root, film, log)
+    return done
+
+
+class NewPersonDialog(QtWidgets.QDialog):
+    """Someone who isn't on the ShotGrid site yet: their name, email, RMIT
+    ID and permission group (Artist unless staff pick otherwise)."""
+
+    def __init__(self, parent, person, groups):
+        super().__init__(parent)
+        self.setWindowTitle("Add to ShotGrid")
+        self.first = QtWidgets.QLineEdit(person.get("first", ""))
+        self.last = QtWidgets.QLineEdit(person.get("last", ""))
+        self.email = QtWidgets.QLineEdit(person.get("email", ""))
+        self.email.setPlaceholderText("their RMIT email: their ShotGrid login")
+        self.rmit = QtWidgets.QLineEdit(person.get("id", ""))
+        self.rmit.setPlaceholderText("s1234567 or e131988")
+        self.group = QtWidgets.QComboBox()
+        for label, code in groups:
+            self.group.addItem(label, code)
+        self.note = QtWidgets.QLabel()
+        form = QtWidgets.QFormLayout()
+        form.addRow("First name:", self.first)
+        form.addRow("Last name:", self.last)
+        form.addRow("Email:", self.email)
+        form.addRow("RMIT ID:", self.rmit)
+        form.addRow("Permission:", self.group)
+        self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                                  | QtWidgets.QDialogButtonBox.Cancel)
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Add to ShotGrid")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "They aren't on the ShotGrid site yet. Adding them puts them on the site and on\n"
+            "this project: ShotGrid emails them an invite, and they use one of the site's "
+            "seats."))
+        lay.addLayout(form)
+        lay.addWidget(self.note)
+        lay.addWidget(self.buttons)
+        for w in (self.first, self.last, self.email, self.rmit):
+            w.textChanged.connect(self._update)
+        self._update()
+
+    def person(self):
+        return {"first": self.first.text().strip(), "last": self.last.text().strip(),
+                "email": self.email.text().strip(), "id": self.rmit.text().strip()}
+
+    def _update(self):
+        problem = sg_people.check_new_person(self.person())
+        self.note.setText("Needs %s." % problem if problem else "")
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(not problem)
+
+
+def guess_person(text):
+    """A new person's details from what was typed in Add person: an RMIT
+    ID, an email, or a name."""
+    text = (text or "").strip()
+    rmit = sg_people.normal_id(text)
+    if rmit:
+        return {"id": rmit, "email": sg_people.STUDENT_EMAIL % rmit
+                if sg_people.STUDENT_ID.match(rmit) else ""}
+    if sg_people.EMAIL.match(text):
+        found = sg_people.student_id_of({"email": text})
+        return {"email": text, "id": found or ""}
+    first, _, last = text.rpartition(" ") if " " in text else (text, "", "")
+    return {"first": first, "last": last}
+
+
 def follow_students(sg, project_id, h_root, film, log):
     """Assignment shots follow the students on the project (decided
     2026-12-02): a shot each in every assignment for students added,
@@ -184,20 +263,21 @@ class PeopleTab(FilmBoundTab):
     def __init__(self, run, settings):
         super().__init__(run, settings)
         self.users, self.original = [], {}
+        self._after_new = None          # a class list to read again once its people are added
         self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
         self.load_btn.clicked.connect(self.load)
         self.fill_btn = QtWidgets.QPushButton("Fill in RMIT IDs")
         self.fill_btn.setToolTip("Students' from their ShotGrid login. Staff's: type them in "
                                  "the RMIT ID column.")
         self.fill_btn.clicked.connect(self.fill)
-        self.csv_btn = QtWidgets.QPushButton("Class list CSV...")
-        self.csv_btn.setToolTip("Tick everyone on a class list for this film, and list who "
-                                "isn't on ShotGrid yet.")
+        self.csv_btn = QtWidgets.QPushButton("Class list...")
+        self.csv_btn.setToolTip("Tick everyone on a class list (Excel or CSV; or drop it on "
+                                "this tab); offers to add who isn't on ShotGrid yet.")
         self.csv_btn.clicked.connect(self.class_list)
         self.add_btn = QtWidgets.QPushButton("Add person...")
-        self.add_btn.setToolTip("Add anyone on the ShotGrid site to this project: type their "
-                                "RMIT ID, login, email or name. Works at any time; asks, "
-                                "then adds them on ShotGrid.")
+        self.add_btn.setToolTip("Add someone to this project: type their RMIT ID, login, "
+                                "email or name. Someone not on the ShotGrid site yet can be "
+                                "added to it (an invite and a seat). Asks first.")
         self.add_btn.clicked.connect(self.add_person)
         self.remove_btn = QtWidgets.QPushButton("Remove")
         self.remove_btn.setToolTip("Take the selected people off this project on ShotGrid "
@@ -236,14 +316,18 @@ class PeopleTab(FilmBoundTab):
         lay.addWidget(QtWidgets.QLabel(
             "Who's on this project's ShotGrid project, and their RMIT IDs (their pipe login).\n"
             "Add person adds anyone on the ShotGrid site; Remove (or untick) takes them off; "
-            "type staff RMIT IDs. Nothing changes on ShotGrid until Save.\nPeople new to "
-            "ShotGrid are added on the ShotGrid site itself (an invite, a seat), never here."))
+            "type staff RMIT IDs.\nDrop a class list (Excel or CSV) here to tick everyone "
+            "on it. People not on ShotGrid yet can be added to it from here (each gets an "
+            "invite and uses a seat)\nor put in a CSV for the ShotGrid site's People Import."))
         lay.addWidget(self.header)
         lay.addLayout(bar)
         lay.addWidget(self.status)
         lay.addWidget(self.table, 3)
         lay.addLayout(me)
         lay.addWidget(self.out, 1)
+        self.setAcceptDrops(True)
+        for w in (self.me, self.out, self.table):    # pass dropped files to the tab
+            w.setAcceptDrops(False)
         self.update_buttons()
 
     def film_changed(self):
@@ -259,7 +343,8 @@ class PeopleTab(FilmBoundTab):
         # Add person works at any stage (user 2026-12-02): it loads first if
         # it has to, and says why if the project can't have people yet.
         self.add_btn.setEnabled(not self._busy)
-        for b in (self.remove_btn, self.fill_btn, self.csv_btn, self.save_btn):
+        self.csv_btn.setEnabled(not self._busy)         # loads first, like Add person
+        for b in (self.remove_btn, self.fill_btn, self.save_btn):
             b.setEnabled(on and bool(self.users))
 
     # -- table -------------------------------------------------------------
@@ -389,7 +474,7 @@ class PeopleTab(FilmBoundTab):
     def add_person(self):
         if not self.project_id:
             _warn(self, self.header.text() if self.film else
-                  "Pick a project in the Film folders tab first.")
+                  "Pick a project on the Project Build tab first.")
             return
         text, ok = QtWidgets.QInputDialog.getText(
             self, _app(), "Add to this project: RMIT ID, ShotGrid login, email or name")
@@ -405,9 +490,10 @@ class PeopleTab(FilmBoundTab):
     def _add(self, text):
         found = sg_people.find_people(self.users, text)
         if not found:
-            _warn(self, "No one on the ShotGrid site matches '%s'.\n\nNew people are added on "
-                  "the ShotGrid site itself (it sends an invite and uses a seat); then Load "
-                  "here and add them." % text.strip())
+            # Staff add whoever they need (user 2026-12-03).
+            if _ask(self, "No one on the ShotGrid site matches '%s'.\n\nAdd them to ShotGrid? "
+                    "(ShotGrid emails them an invite; they use a seat.)" % text.strip()):
+                self.new_people([guess_person(text)], one=True)
             return
         if len(found) > 1:
             labels = ["%s  (%s)" % (u.get("name"), u.get("login")) for u in found]
@@ -439,6 +525,47 @@ class PeopleTab(FilmBoundTab):
                   done=lambda _: (self.out.appendPlainText("Added %s." % user["name"]),
                                   self.load()),
                   say="Adding %s on ShotGrid..." % user["name"])
+
+    def new_people(self, people, one=False):
+        """Put people who aren't on the site on ShotGrid and this project.
+        One person: a dialog for their details and permission. Several
+        (a class list): asked once, as Artists."""
+        if self._unsaved():
+            _warn(self, "Save changes (or Load from ShotGrid to drop them) first: adding "
+                  "people reloads the list.")
+            return
+        if one:
+            self.work(load_groups, done=lambda groups: self._new_person(people[0], groups),
+                      say="Reading ShotGrid's permission groups...")
+            return
+        self._add_new(people, "artist")
+
+    def _new_person(self, person, groups):
+        dialog = NewPersonDialog(self, person, groups)
+        if dialog.exec() == QtWidgets.QDialog.Accepted:
+            self._add_new([dialog.person()], dialog.group.currentData())
+
+    def _add_new(self, people, permission):
+        self.out.appendPlainText("\nAdding %d to ShotGrid..." % len(people))
+        self.work(add_new_people, self.project_id, people, permission, self.h_root, self.film,
+                  done=self._added_new, say="Adding to ShotGrid...")
+
+    def _added_new(self, done):
+        added = [p for p, uid, _ in done if uid]
+        refused = [(p, why) for p, uid, why in done if not uid]
+        self.out.appendPlainText("Added %d to ShotGrid and this project." % len(added))
+        if refused:
+            _warn(self, "%d not added:\n  %s" % (len(refused), "\n  ".join(
+                "%s %s: %s" % (p.get("first", ""), p.get("last", ""), why)
+                for p, why in refused)))
+        after = self._after_new
+        self._after_new = None
+        if after:
+            self.work(load_people, self.project_id,
+                      done=lambda users: (self._loaded(users), after()),
+                      say="Loading people from ShotGrid...")
+        else:
+            self.load()
 
     def _unsaved(self, ignore=()):
         """True if ticks / RMIT IDs were changed and not saved (Add and
@@ -476,41 +603,113 @@ class PeopleTab(FilmBoundTab):
                   done=lambda _: (self.out.appendPlainText("Done."), self.load()),
                   say="Taking %d off the project on ShotGrid..." % len(uids))
 
+    # -- class lists: Class list... or drop a spreadsheet (user 2026-12-03) --
+
+    @staticmethod
+    def class_lists_in(paths):
+        return [p for p in paths
+                if os.path.splitext(p)[1].lower() in sg_people.CLASS_LIST_TYPES + (".xls",)]
+
+    def _urls(self, event):
+        return [os.path.normpath(u.toLocalFile()) for u in event.mimeData().urls()
+                if u.isLocalFile()]
+
+    def dragEnterEvent(self, event):
+        if not self._busy and self.class_lists_in(self._urls(event)):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        paths = self.class_lists_in(self._urls(event))
+        if self._busy or not paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        if len(paths) > 1:
+            _warn(self, "Drop one class list at a time.")
+            return
+        self.read_list(paths[0])
+
     def class_list(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Class list", self.settings.value("class_list_dir", ""),
-            "Class lists (*.csv *.txt);;All files (*)")
-        if not path:
+            "Class lists (*.xlsx *.xlsm *.csv *.txt);;All files (*)")
+        if path:
+            self.read_list(os.path.normpath(path))
+
+    def read_list(self, path):
+        """Ticks everyone on the class list who's on ShotGrid; the rest go in
+        a CSV for ShotGrid's People Import, beside the list."""
+        if not self.project_id:
+            _warn(self, self.header.text() if self.film else
+                  "Pick a project on the Project Build tab first.")
             return
         self.settings.setValue("class_list_dir", os.path.dirname(path))
         try:
             students = sg_people.read_class_list(path)
+        except sheet_csv.SheetError as e:
+            _warn(self, str(e))
+            return
         except (OSError, UnicodeDecodeError) as e:
             _warn(self, "Couldn't read %s:\n%s" % (path, e))
             return
         if not students:
             _warn(self, "No student numbers (s1234567 or 1234567) found in %s." % path)
             return
+        if not self.users:          # not loaded yet: load, then read it
+            self.work(load_people, self.project_id,
+                      done=lambda users: (self._loaded(users), self._match_list(path, students)),
+                      say="Loading people from ShotGrid...")
+            return
+        self._match_list(path, students)
+
+    def _match_list(self, path, students, offer=True):
         match = sg_people.match_class_list(students, self.users, self.project_id)
+        missing = match["not_on_site"]
+        if offer and missing and not self._unsaved() and _ask(
+                self, "%s: %d of its %d students aren't on ShotGrid yet:\n  %s\n\nAdd them to "
+                "ShotGrid now, as Artists? ShotGrid emails each an invite, and each uses a "
+                "seat.\n\nNo: they go in a CSV for the ShotGrid site's People Import instead."
+                % (os.path.basename(path), len(missing), len(students), _short(
+                    ("%s %s" % (s["id"], s["name"])).strip() for s in missing))):
+            people = [dict(s, email=s.get("email") or sg_people.STUDENT_EMAIL % s["id"])
+                      for s in missing]
+            self._after_new = lambda: self._match_list(path, students, offer=False)
+            self._add_new(people, "artist")
+            return
         self.table.blockSignals(True)
         for _, user in match["matched"]:
             self.table.item(self._row_of(user["id"]), 0).setCheckState(QtCore.Qt.Checked)
         self.table.blockSignals(False)
         lines = ["%s: %d students." % (os.path.basename(path), len(students)),
-                 "%d are on ShotGrid: ticked for this film." % len(match["matched"])]
+                 "%d are on ShotGrid: ticked for this project." % len(match["matched"])]
         if match["not_on_site"]:
-            lines.append("\n%d aren't on ShotGrid yet. Add them on the ShotGrid site (it sends "
-                         "an invite and uses a seat), then load and tick them here:\n  %s"
+            try:
+                made = sg_people.new_people_csv(path, match["not_on_site"])
+            except OSError as e:
+                made = None
+                self.out.appendPlainText("Couldn't write the CSV for ShotGrid: %s" % e)
+            lines.append("\n%d aren't on ShotGrid yet:\n  %s\n\n%sImport it on the ShotGrid "
+                         "site's People page (each one gets an invite and uses a seat), then "
+                         "Load here and tick them."
                          % (len(match["not_on_site"]), _short(
                              ("%s %s" % (s["id"], s["name"])).strip()
-                             for s in match["not_on_site"])))
-            self.out.appendPlainText("Not on ShotGrid yet (from %s):\n%s" % (
+                             for s in match["not_on_site"]),
+                            "Their CSV for ShotGrid is beside the list:\n  %s\n"
+                            % os.path.basename(made) if made else ""))
+            self.out.appendPlainText("Not on ShotGrid yet (from %s):\n%s%s" % (
                 os.path.basename(path), "\n".join("  %s  %s  %s" % (s["id"], s["name"], s["email"])
-                                                  for s in match["not_on_site"])))
+                                                  for s in match["not_on_site"]),
+                "\nCSV for ShotGrid's People Import: %s" % made if made else ""))
         if match["not_in_list"]:
             names = [u["name"] for u in match["not_in_list"]]
-            lines.append("\n%d students on this film aren't on the list:\n  %s\n\nUntick them "
-                         "(take them off the film when you Save)?" % (len(names), _short(names)))
+            lines.append("\n%d students on this project aren't on the list:\n  %s\n\nUntick them "
+                         "(take them off the project when you Save)?"
+                         % (len(names), _short(names)))
             if _ask(self, "\n".join(lines)):
                 self.table.blockSignals(True)
                 for user in match["not_in_list"]:
@@ -583,7 +782,7 @@ def load_contents(project_id, h_root, film, log):
 
 
 def film_design(h_root, film):
-    """The film's saved design (Film folders), or None if it has none:
+    """The film's saved design (Project Build), or None if it has none:
     then shots get every NWF shot's Tasks and assets asset_tasks.py's."""
     try:
         with open(os.path.join(h_root, film, h_sync.FILM_CONFIG), "r") as f:
@@ -848,7 +1047,7 @@ class ShotsTab(FilmBoundTab):
         new, have, error = self._shot_plan()
         if self.sequence.currentText().strip().lower() in self._assignments():
             new, error = [], ("%s is an assignment: its shots are one per student, made from the "
-                              "People tab and Film folders > Apply." % self.sequence.currentText())
+                              "People tab and Project Build > Apply." % self.sequence.currentText())
         self.shot_tasks.setText("Each gets: %s%s." % (
             ", ".join(sg_shots.task_names(self._names())),
             "" if self._design() else " (no saved design: every NWF shot's Tasks)"))
@@ -910,7 +1109,7 @@ class ShotsTab(FilmBoundTab):
                   say="Making Tasks...")
 
     def _made(self, _):
-        self.out.appendPlainText("Done. Film folders > Check builds their folders on H.")
+        self.out.appendPlainText("Done. Project Build > Check builds their folders on H.")
         self.asset_names.clear()
         self.load()
 
@@ -1135,7 +1334,7 @@ class EditTab(FilmBoundTab):
         if edl and self.ready():
             self.read()                         # dropped: read it straight away
         elif edl:
-            self.status.setText("EDL set: pick a project in Film folders to read it.")
+            self.status.setText("EDL set: pick a project on Project Build to read it.")
 
     def film_changed(self):
         self._paths_changed()
@@ -1248,171 +1447,3 @@ class EditTab(FilmBoundTab):
         self.plan = None
         self._show_dest()
         self.update_buttons()
-
-
-# ---------------------------------------------------------------------------
-# Spreadsheets -> ShotGrid CSV
-# ---------------------------------------------------------------------------
-
-def convert_sheets(paths, entity, project_id, log):
-    """Each spreadsheet -> ShotGrid CSV(s) beside it. Header names are
-    matched to the site's own field names for the entity (read only); if
-    ShotGrid can't be reached, the sheet's names are kept and that's said."""
-    fields = None
-    if entity:
-        try:
-            sg = h_sync.connect()
-            project = {"type": "Project", "id": project_id} if project_id else None
-            fields = sheet_csv.field_names(sg.schema_field_read(entity, project_entity=project),
-                                           entity)
-        except (SystemExit, Exception) as e:      # noqa: BLE001 (still converts)
-            log("Couldn't read ShotGrid's %s fields (%s): kept the sheet's own column names."
-                % (entity, e))
-    results = []
-    for path in paths:
-        try:
-            results.extend(dict(r, source=path) for r in sheet_csv.convert(path, fields, log=log))
-        except sheet_csv.SheetError as e:
-            log(str(e))
-    return results
-
-
-class SheetsTab(FilmBoundTab):
-    """Drop Excel spreadsheets; get CSVs ShotGrid's importer takes (user
-    2026-12-02). Doesn't need a project: the one picked only narrows which
-    fields count as ShotGrid's."""
-
-    def __init__(self, run, settings):
-        super().__init__(run, settings)
-        self.results = []
-        self.entity = QtWidgets.QComboBox()
-        for label, entity in sheet_csv.ENTITIES:
-            self.entity.addItem(label, entity)
-        self.entity.addItem("Something else (keep the sheet's column names)", "")
-        self.entity.setCurrentIndex(max(0, self.entity.findData(
-            settings.value("sheet_entity", "Shot"))))
-        self.entity.currentIndexChanged.connect(
-            lambda *_: self.settings.setValue("sheet_entity", self.entity.currentData()))
-        self.drop = QtWidgets.QLabel("Drop Excel spreadsheets (.xlsx) here\n\nor")
-        self.drop.setAlignment(QtCore.Qt.AlignCenter)
-        self.drop.setMinimumHeight(110)
-        self.drop.setFrameShape(QtWidgets.QFrame.StyledPanel)
-        self.drop.setStyleSheet("QLabel { border: 2px dashed palette(mid); border-radius: 8px; }")
-        self.choose_btn = QtWidgets.QPushButton("Choose spreadsheets...")
-        self.choose_btn.clicked.connect(self.choose)
-        self.open_btn = QtWidgets.QPushButton("Show the CSVs")
-        self.open_btn.setEnabled(False)
-        self.open_btn.clicked.connect(self.show_folder)
-        self.preview = QtWidgets.QTableWidget(0, 0)
-        self.preview.verticalHeader().setVisible(False)
-        self.preview.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-
-        kind = QtWidgets.QHBoxLayout()
-        kind.addWidget(QtWidgets.QLabel("The rows are:"))
-        kind.addWidget(self.entity)
-        kind.addStretch()
-        drop = QtWidgets.QVBoxLayout()
-        drop.addWidget(self.drop)
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.addStretch()
-        buttons.addWidget(self.choose_btn)
-        buttons.addWidget(self.open_btn)
-        buttons.addStretch()
-        drop.addLayout(buttons)
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(
-            "Turns Excel spreadsheets into CSV files ShotGrid's Import takes: one header row "
-            "named with ShotGrid's own field names, no empty rows or columns,\ndates as "
-            "YYYY-MM-DD, one line per cell, UTF-8. Each sheet becomes a CSV next to the "
-            "spreadsheet (never replacing a file). Import it on ShotGrid's page for those rows."))
-        lay.addLayout(kind)
-        lay.addLayout(drop)
-        lay.addWidget(self.status)
-        lay.addWidget(self.preview, 3)
-        lay.addWidget(self.out, 1)
-        self.setAcceptDrops(True)
-        for w in (self.out, self.preview):
-            w.setAcceptDrops(False)
-
-    def ready(self):
-        return not self._busy                   # no project needed
-
-    def update_buttons(self):
-        self.choose_btn.setEnabled(not self._busy)
-
-    # -- files in --------------------------------------------------------------
-
-    @staticmethod
-    def sheets_in(paths):
-        return [p for p in paths if os.path.splitext(p)[1].lower() in sheet_csv.READS + (".xls",)]
-
-    def _urls(self, event):
-        return [os.path.normpath(u.toLocalFile()) for u in event.mimeData().urls()
-                if u.isLocalFile()]
-
-    def dragEnterEvent(self, event):
-        if self.sheets_in(self._urls(event)) and self.ready():
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event):
-        self.dragEnterEvent(event)
-
-    def dropEvent(self, event):
-        paths = self.sheets_in(self._urls(event))
-        if not paths:
-            event.ignore()
-            return
-        event.acceptProposedAction()
-        self.convert(paths)
-
-    def choose(self):
-        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
-            self, "Spreadsheets", self.settings.value("sheet_dir", ""),
-            "Spreadsheets (*.xlsx *.xlsm *.csv *.xls);;All files (*)")
-        if paths:
-            self.convert([os.path.normpath(p) for p in paths])
-
-    def convert(self, paths):
-        self.settings.setValue("sheet_dir", os.path.dirname(paths[0]))
-        self.out.appendPlainText("\n%s as %s:" % (", ".join(os.path.basename(p) for p in paths),
-                                                  self.entity.currentText()))
-        self.work(convert_sheets, paths, self.entity.currentData(), self.project_id,
-                  done=self._converted, say="Converting...")
-
-    def _converted(self, results):
-        self.results = results
-        written = [r for r in results if r["csv"]]
-        refused = [r for r in results if r["problems"]]
-        self.open_btn.setEnabled(bool(written))
-        if refused:
-            self.status.setText("%d sheet(s) not written: fix them in the spreadsheet (see "
-                                "below) and drop it again." % len(refused))
-        elif written:
-            self.status.setText("Wrote %d CSV(s): %s" % (len(written), ", ".join(
-                os.path.basename(r["csv"]) for r in written)))
-        else:
-            self.status.setText("Nothing to convert.")
-        shown = written[-1] if written else (refused[-1] if refused else None)
-        self._preview(shown)
-
-    def _preview(self, result, limit=200):
-        self.preview.clear()
-        if not result:
-            self.preview.setRowCount(0)
-            self.preview.setColumnCount(0)
-            return
-        header, rows = result["header"], result["rows"][:limit]
-        self.preview.setColumnCount(len(header))
-        self.preview.setHorizontalHeaderLabels(header)
-        self.preview.setRowCount(len(rows))
-        for r, row in enumerate(rows):
-            for c, value in enumerate(row):
-                self.preview.setItem(r, c, QtWidgets.QTableWidgetItem(value))
-        self.preview.resizeColumnsToContents()
-
-    def show_folder(self):
-        written = [r["csv"] for r in self.results if r["csv"]]
-        if written:
-            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(os.path.dirname(written[-1])))

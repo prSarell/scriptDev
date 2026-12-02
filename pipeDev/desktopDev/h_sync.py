@@ -283,7 +283,7 @@ def _built(h_root, film):
         return False
 
 
-# The project's thumbnail (dropped on Film folders; user 2026-12-02): every
+# The project's thumbnail (dropped on Project Build; user 2026-12-02): every
 # one kept on H, numbered (add only), and the newest sent to ShotGrid.
 PIPINGHOT_DIR = "_pipingHot"
 THUMBNAIL_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
@@ -367,7 +367,7 @@ def own_project_id(h_root, film):
     if others:
         raise RuntimeError(
             "%s is linked to %s's ShotGrid project, so it shows nothing until it has its own. "
-            "Use New project... in Film folders: type its code and pick New ShotGrid project "
+            "On the Create tab, type its code and pick New ShotGrid project "
             "(it relinks %s)." % (film, ", ".join(others), film))
     return film_project_id(h_root, film)
 

@@ -101,6 +101,79 @@ check("class list matched: Ann, Bob; Cat not on ShotGrid; Dan on project but not
       and [s["id"] for s in match["not_on_site"]] == ["s1111111"]
       and [u["name"] for u in match["not_in_list"]] == ["Dan"])
 
+# Class lists from Excel (dropped on People, user 2026-12-03): a title row
+# above the header, the student number as a number, one Name column.
+import zipfile  # noqa: E402
+xl_path = os.path.join(tmp, "class list.xlsx")
+MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+
+def _t(ref, text):
+    return '<c r="%s" t="inlineStr"><is><t>%s</t></is></c>' % (ref, text)
+
+
+with zipfile.ZipFile(xl_path, "w") as z:
+    z.writestr("[Content_Types].xml", "<Types/>")
+    z.writestr("xl/workbook.xml", '<workbook %s xmlns:r="http://schemas.openxmlformats.org/'
+               'officeDocument/2006/relationships"><sheets><sheet name="Class" sheetId="1" '
+               'r:id="rId1"/></sheets></workbook>' % MAIN)
+    z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats'
+               '.org/package/2006/relationships"><Relationship Id="rId1" '
+               'Target="worksheets/sheet1.xml"/></Relationships>')
+    z.writestr("xl/worksheets/sheet1.xml", "<worksheet %s><sheetData>"
+               "<row r='1'>%s</row><row r='3'>%s%s%s</row>"
+               "<row r='4'><c r='A4'><v>1234567</v></c>%s</row>"
+               "<row r='5'>%s%s%s</row></sheetData></worksheet>" % (
+                   MAIN, _t("A1", "ANIM2027 class list"),
+                   _t("A3", "Student ID"), _t("B3", "Name"), _t("C3", "Email"),
+                   _t("B4", "Ann Lee"),
+                   _t("A5", "s1111111"), _t("B5", "Cat Van Wu"), _t("C5", "cat@example.com")))
+xl_students = sg_people.read_class_list(xl_path)
+check("Excel class list: title row skipped, numbers read, names split for ShotGrid",
+      [(s["id"], s["first"], s["last"], s["email"]) for s in xl_students]
+      == [("s1234567", "Ann", "Lee", ""), ("s1111111", "Cat Van", "Wu", "cat@example.com")])
+made = sg_people.new_people_csv(xl_path, xl_students)
+with open(made, encoding="utf-8", newline="") as f:
+    people_csv = f.read()
+check("not on ShotGrid -> a People Import CSV beside the list, ShotGrid's field names",
+      os.path.basename(made) == "class list_not_on_shotgrid_shotgrid.csv"
+      and people_csv == "First Name,Last Name,Email,RMIT ID\r\n"
+      "Ann,Lee,s1234567@student.rmit.edu.au,s1234567\r\n"
+      "Cat Van,Wu,cat@example.com,s1111111\r\n")
+# New people on the site (staff only; user 2026-12-03)
+site = FakeShotgun()
+site.add("PermissionRuleSet", code="admin", display_name="Admin", entity_type="HumanUser")
+site.add("PermissionRuleSet", code="artist", display_name="Artist", entity_type="HumanUser")
+proj = site.add("Project", name="Class", users=[])
+old = site.add("HumanUser", name="Old Gone", login="old@rmit.edu.au", email="old@rmit.edu.au",
+               sg_status_list="dis", sg_rmit_id=None, projects=[])
+check("permission groups: Artist first", [g[1] for g in sg_people.permission_groups(site)]
+      == ["artist", "admin"])
+quiet = []
+done = sg_people.add_to_site(site, proj["id"], [
+    {"first": "Cat Van", "last": "Wu", "email": "S1111111@student.rmit.edu.au", "id": "s1111111"},
+    {"first": "Old", "last": "Gone", "email": "old@rmit.edu.au", "id": "e100000"},
+    {"first": "No", "last": "Mail", "email": "", "id": "s2222222"}], log=quiet.append)
+made_user = next(u for u in site.db["HumanUser"] if u.get("firstname") == "Cat Van")
+check("a new person: made with login = email, RMIT ID, Artist, on the project",
+      made_user["login"] == made_user["email"] == "s1111111@student.rmit.edu.au"
+      and made_user["sg_rmit_id"] == "s1111111"
+      and made_user["permission_rule_set"]["id"] == site.db["PermissionRuleSet"][1]["id"]
+      and made_user["id"] in [u["id"] for u in proj["users"]])
+check("someone switched off is switched back on, never made twice",
+      old["sg_status_list"] == "act" and old["sg_rmit_id"] == "e100000"
+      and len([u for u in site.db["HumanUser"] if u.get("email") == "old@rmit.edu.au"]) == 1
+      and old["id"] in [u["id"] for u in proj["users"]])
+check("no email: not added, and said why", done[2][1] is None and "email" in done[2][2]
+      and len(site.db["HumanUser"]) == 2)
+check("a name and an email are needed; an RMIT ID must look like one",
+      sg_people.check_new_person({"first": "A", "email": "a@b.co", "id": ""}) is None
+      and sg_people.check_new_person({"first": "", "last": "", "email": "a@b.co"}) == "a name"
+      and "RMIT ID" in sg_people.check_new_person({"first": "A", "email": "a@b.co", "id": "x1"}))
+check("... never replacing one already there",
+      sg_people.new_people_csv(xl_path, xl_students) != made
+      and sg_people.new_people_csv(xl_path, []) is None)
+
 # ---------------------------------------------------------------------------
 # Shots & assets
 # ---------------------------------------------------------------------------

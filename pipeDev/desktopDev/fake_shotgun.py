@@ -20,7 +20,13 @@ class FakeShotgun(object):
         return data
 
     def _match(self, row, filters):
-        for field, op, value in filters:
+        for f in filters:
+            if isinstance(f, dict):         # {"filter_operator": "any" / "all", "filters": [...]}
+                parts = [self._match(row, [g]) for g in f["filters"]]
+                if not (any(parts) if f["filter_operator"] in ("any", "or") else all(parts)):
+                    return False
+                continue
+            field, op, value = f
             have = row.get(field)
             if op == "is":
                 if isinstance(value, dict):

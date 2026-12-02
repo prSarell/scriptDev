@@ -37,8 +37,11 @@ be something the desktop tool would handle going forward."
      list).
   2. Report anyone it can't fill in, and anyone whose RMIT ID clashes
      with someone else's.
-  3. Never create ShotGrid people itself: adding a person sends an invite
-     and uses a seat (staff approve that).
+  3. ~~Never create ShotGrid people itself~~ CHANGED 2026-12-03: staff
+     add whoever they need to the ShotGrid site from People ("Students
+     never get this tool. This is staff only. they should be able to add
+     whom they need"). Each new person gets ShotGrid's invite and uses a
+     seat, so pipingHot asks first.
   4. Tell each machine who its user is if the OS user name isn't their
      RMIT ID (the pipe's `pipeline_config.json`, `publish_as`), e.g.
      staff or home machines. On RMIT lab machines the Windows user name
@@ -328,7 +331,8 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
   Ticks, RMIT IDs and the class list still wait for Save changes.
 - **Edit:** drag and drop the EDL (and the .prproj / .drp) anywhere on
   the tab; a dropped EDL is read straight away.
-- **Spreadsheets tab** ("drag and drop EXL spread sheets that the tool
+- **Spreadsheets tab** (REPLACED 2026-12-03 by class lists dropped on
+  People, see below; sheet_csv.py stays as the reader) ("drag and drop EXL spread sheets that the tool
   converts into shotgrid friendly CSV - shot grid is very particular about
   this"): `sheet_csv.py`, no Excel library (reads .xlsx itself; .xls is
   refused with "Save As .xlsx"). Pick what the rows are (Shots, Assets,
@@ -348,7 +352,72 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
 - **Why NUL_SHF was on NWF's project:** New film could only pick a
   ShotGrid project that already existed, and NWF's was the only one. Fixed
   (New project makes one; projects in use can't be picked; a borrowing
-  project shows nothing), but NUL_SHF itself still needs relinking.
+  project shows nothing). NUL_SHF was relinked 2026-12-03 to its own new
+  ShotGrid project "NUL" (id 124, Type Film): the shared script key may
+  create projects and add to the Project Type list. Nothing of NUL's was
+  on NWF's project.
+
+## Create and Project Build tabs (DECIDED + BUILT 2026-12-03)
+
+The New project... button and its dialog were confusing (the Create
+button was hidden in the dialog), so (user 2026-12-03):
+
+- **Create** is a new first tab that only makes new projects. One line:
+  It's a (Class / Film / Major project), Made in (medium), Code, Name
+  (its name on ShotGrid), then a green **Create** button at the end.
+  **Create always makes a new ShotGrid project** (no picking one: "if you
+  are using the create page you are always building a new project"). A
+  note under the line says what Create will do or why it's off (no code,
+  no name, a name ShotGrid already has, a project already set up: "pick
+  it on Project Build"); it asks once before making anything. A project
+  already on H that shares another's ShotGrid project gets its own new
+  one (relinked; its design stays). After Create, Project Build opens with
+  the new project picked and checked.
+- **Film folders is now Project Build**: its Project dropdown picks the
+  project every other tab edits (medium, due date, thumbnail, design,
+  Check / Build). No New project... button any more.
+- H is still set on Project Build; Create uses the same H.
+- **Create also makes every software folder** (user 2026-12-03, after
+  WNS_SHF came out with only pipeline.json): the film structure
+  (assets\<type>, sequences, and the edit software's cuts / edl /
+  shotgridMovs in every software folder), as Build would. Shots and
+  assets still come from Check / Build once they're on ShotGrid.
+- **The thumbnail drop box is on Create too** (user 2026-12-03): the
+  image waits there (right click clears it) and is kept on H and sent to
+  the ShotGrid project once Create has made it. If only the thumbnail
+  fails, the project stays made. Project Build keeps its own box for
+  changing a project's thumbnail later.
+
+- **Spreadsheets are part of People** (user 2026-12-03: "spreadsheets
+  drag and drop needs to be part of the people tab"). The Spreadsheets
+  tab is gone. Drop a class list (Excel .xlsx/.xlsm or CSV) on People, or
+  use **Class list...** (on at any time; it loads ShotGrid first):
+  - everyone on it who's on ShotGrid is ticked for the project (then Save);
+  - everyone who isn't goes in `<list>_not_on_shotgrid_shotgrid.csv`
+    beside the list, headed with ShotGrid's own field names (First Name,
+    Last Name, Email, RMIT ID), for the ShotGrid site's People Import.
+    Staff import it there (an invite and a seat each); pipingHot never
+    makes people. A student with no email on the list gets
+    `<number>@student.rmit.edu.au`;
+  - a title row or empty rows above the header are skipped, and a Name
+    column is split into first and last names (last word = last name).
+  Not yet tried against ShotGrid's real People Import: the hand test.
+
+- **Adding people to the ShotGrid site** (user 2026-12-03, staff only):
+  - **Add person...** with someone not on the site: asks, then a dialog
+    filled in from what was typed (a student number gives their ID and
+    student email; a name gives first / last). Name, email (= their
+    ShotGrid login, as everyone's is on this site), RMIT ID and
+    permission group (the site's groups, Artist first).
+  - **A class list** with students not on the site: asks once to add them
+    all as Artists (email from the list, else their student email); then
+    the list is read again and they're ticked. No: the People Import CSV,
+    as before.
+  - Someone already on the site with that email is never made twice; a
+    switched-off account is switched back on. One refused doesn't stop
+    the rest; each is said. New people go straight onto the project (and
+    students get their assignment shots).
+  - Not yet tried live: whether the shared script key may create people.
 
 ## Still open
 
