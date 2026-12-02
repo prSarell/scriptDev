@@ -1,0 +1,441 @@
+"""
+mpPipe Desktop: the staff desktop tool's window (DESKTOP_TOOL.md).
+
+For teachers (staff) only; a similar student app comes later. Plain
+Python 3 + PySide6, no Maya: Windows and macOS. The work itself lives in
+the window-free modules (h_sync.py, ...), so the student app and the
+command line can share it.
+
+Tabs:
+    Film folders      set up a new film on H, and build what ShotGrid has
+                      that H doesn't (h_sync). Only ever adds.
+    People            coming: staff and students on ShotGrid projects,
+                      class lists, RMIT IDs.
+    Shots & assets    coming: batch sequences, shots, assets and Tasks.
+    Edit (EDL)        coming: EDL + project file to H and ShotGrid.
+
+ShotGrid: the shared script key for now (DECIDED 2026-12-02), found the
+same way as h_sync.py (find_config). Never shown. Teachers will sign in
+through Autodesk's own page before it goes to every teacher.
+
+Run (development):
+    pipeDev/desktopDev/.venv/bin/python pipeDev/desktopDev/desktop_app.py
+Set up that environment once with setup_desktop_env.sh (macOS) or .bat.
+"""
+
+import os
+import sys
+import json
+import traceback
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import h_sync  # noqa: E402
+
+APP_NAME = "mpPipe Desktop"
+SETTINGS = ("RMIT", "mpPipeDesktop")
+
+
+# ---------------------------------------------------------------------------
+# Running ShotGrid and disk work off the window's thread
+# ---------------------------------------------------------------------------
+
+class _Signals(QtCore.QObject):
+    done = QtCore.Signal(object)
+    failed = QtCore.Signal(str)
+    log = QtCore.Signal(str)
+
+
+class _Job(QtCore.QRunnable):
+    """fn(*args, log=...) on a pool thread; its log lines, result or error
+    come back to the window as signals."""
+
+    def __init__(self, fn, *args):
+        super().__init__()
+        self.fn, self.args, self.signals = fn, args, _Signals()
+
+    def run(self):
+        try:
+            self.signals.done.emit(self.fn(*self.args, log=self.signals.log.emit))
+        except SystemExit as e:             # h_sync's messages for the user
+            self.signals.failed.emit(str(e))
+        except Exception as e:              # noqa: BLE001 (shown, never swallowed)
+            traceback.print_exc()
+            self.signals.failed.emit("%s: %s" % (type(e).__name__, e))
+
+
+def shotgrid_site():
+    """The ShotGrid site the shared key is for, or None if there's no key."""
+    try:
+        with open(h_sync.find_config(), "r") as f:
+            return json.load(f).get("site_url")
+    except SystemExit:
+        return None
+
+
+# The jobs (no Qt in here)
+
+def check_film(h_root, film, log):
+    sg = h_sync.connect()
+    shots, assets = h_sync.shotgrid_contents(sg, h_sync.film_project_id(h_root, film))
+    plan = h_sync.plan_sync(h_root, film, shots, assets)
+    h_sync.report(plan, log=log)
+    return plan
+
+
+def plan_size(plan):
+    return sum(len(plan.get(k) or []) for k in ("build", "library", "work", "apps", "skeleton"))
+
+
+def build_film(h_root, film, plan, log):
+    h_sync.apply_sync(h_root, film, plan, log=log)
+
+
+def load_projects(log):
+    return h_sync.shotgrid_projects(h_sync.connect())
+
+
+# ---------------------------------------------------------------------------
+# New film
+# ---------------------------------------------------------------------------
+
+class NewFilmDialog(QtWidgets.QDialog):
+    """Pick the film's ShotGrid project and name its folder."""
+
+    def __init__(self, parent, h_root, run):
+        super().__init__(parent)
+        self.setWindowTitle("New film")
+        self.h_root = h_root
+        self.project = QtWidgets.QComboBox()
+        self.project.addItem("Loading ShotGrid projects...")
+        self.project.setEnabled(False)
+        self.code = QtWidgets.QLineEdit()
+        self.code.setPlaceholderText("e.g. NWF")
+        self.code.setMaxLength(8)
+        self.kind = QtWidgets.QComboBox()
+        for code, meaning in h_sync.FILM_TYPES.items():
+            self.kind.addItem("%s  (%s)" % (code, meaning), code)
+        self.preview = QtWidgets.QLabel()
+        self.preview.setWordWrap(True)
+        form = QtWidgets.QFormLayout()
+        form.addRow("ShotGrid project:", self.project)
+        form.addRow("Film code:", self.code)
+        form.addRow("Type:", self.kind)
+        form.addRow("", self.preview)
+        self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                                  | QtWidgets.QDialogButtonBox.Cancel)
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create film")
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Makes the film's folder on H and its pipeline.json, which links it to the\n"
+            "ShotGrid project. Then Check builds its shots and assets."))
+        lay.addLayout(form)
+        lay.addWidget(self.buttons)
+        self.code.textChanged.connect(self._update)
+        self.kind.currentIndexChanged.connect(self._update)
+        self.project.currentIndexChanged.connect(self._update)
+        self.film = None
+        self._update()
+        run(load_projects, done=self._projects_loaded, failed=self._projects_failed)
+
+    def _projects_loaded(self, projects):
+        self.project.clear()
+        for p in projects:
+            self.project.addItem("%s  (id %d)" % (p["name"], p["id"]), p)
+        self.project.setEnabled(True)
+        self._update()
+
+    def _projects_failed(self, message):
+        self.project.clear()
+        self.project.addItem("Couldn't reach ShotGrid")
+        self.preview.setText(message)
+
+    def _update(self):
+        ok = self.project.isEnabled() and self.project.currentData() is not None
+        try:
+            self.film = h_sync.film_folder_name(self.code.text(), self.kind.currentData())
+            path = os.path.join(self.h_root, self.film)
+            note = (" It's already on H: only its pipeline.json is added."
+                    if os.path.isdir(path) else "")
+            if os.path.isfile(os.path.join(path, h_sync.FILM_CONFIG)):
+                note, ok = " It's already set up: pick it from the Film list instead.", False
+            self.preview.setText("Folder: %s%s" % (path, note))
+        except ValueError as e:
+            self.film, ok = None, False
+            self.preview.setText(str(e) if self.code.text().strip() else "")
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(bool(ok and self.film))
+
+    def chosen(self):
+        p = self.project.currentData()
+        return self.film, p["id"], p["name"]
+
+
+# ---------------------------------------------------------------------------
+# Film folders tab
+# ---------------------------------------------------------------------------
+
+class FilmTab(QtWidgets.QWidget):
+
+    def __init__(self, run, settings):
+        super().__init__()
+        self.run, self.settings, self.plan = run, settings, None
+
+        self.h_root = QtWidgets.QLineEdit(settings.value("h_root", ""))
+        self.h_root.setPlaceholderText("The folder that holds the film folders, e.g. G:\\H")
+        choose = QtWidgets.QPushButton("Choose...")
+        choose.clicked.connect(self._choose_h)
+        self.h_root.editingFinished.connect(self._h_changed)
+
+        self.film = QtWidgets.QComboBox()
+        self.film.setMinimumWidth(200)
+        self.film.currentIndexChanged.connect(self._film_changed)
+        self.new_btn = QtWidgets.QPushButton("New film...")
+        self.new_btn.clicked.connect(self._new_film)
+
+        self.check_btn = QtWidgets.QPushButton("Check against ShotGrid")
+        self.check_btn.clicked.connect(self._check)
+        self.build_btn = QtWidgets.QPushButton("Build")
+        self.build_btn.setEnabled(False)
+        self.build_btn.clicked.connect(self._build)
+        self.summary = QtWidgets.QLabel()
+        self.summary.setWordWrap(True)
+
+        self.out = QtWidgets.QPlainTextEdit()
+        self.out.setReadOnly(True)
+        self.out.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
+        self.out.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+
+        grid = QtWidgets.QGridLayout()
+        grid.addWidget(QtWidgets.QLabel("H drive:"), 0, 0)
+        grid.addWidget(self.h_root, 0, 1)
+        grid.addWidget(choose, 0, 2)
+        grid.addWidget(QtWidgets.QLabel("Film:"), 1, 0)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.film)
+        row.addWidget(self.new_btn)
+        row.addStretch()
+        grid.addLayout(row, 1, 1, 1, 2)
+        actions = QtWidgets.QHBoxLayout()
+        actions.addWidget(self.check_btn)
+        actions.addWidget(self.build_btn)
+        actions.addWidget(self.summary, 1)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Builds the folders on H for everything in the film's ShotGrid project that\n"
+            "doesn't have one yet. Only ever adds: nothing on H is changed or deleted."))
+        lay.addLayout(grid)
+        lay.addLayout(actions)
+        lay.addWidget(self.out, 1)
+        self._load_films()
+
+    # -- H and film --------------------------------------------------------
+
+    def _choose_h(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Where is H?", self.h_root.text())
+        if path:
+            self.h_root.setText(os.path.normpath(path))
+            self._h_changed()
+
+    def _h_changed(self):
+        self.settings.setValue("h_root", self.h_root.text().strip())
+        self._load_films()
+
+    def _load_films(self, select=None):
+        h_root = self.h_root.text().strip()
+        self.film.blockSignals(True)
+        self.film.clear()
+        films = h_sync.films_on(h_root) if h_root and os.path.isdir(h_root) else []
+        self.film.addItems(films)
+        want = select or self.settings.value("film", "")
+        if want in films:
+            self.film.setCurrentText(want)
+        self.film.blockSignals(False)
+        if h_root and not os.path.isdir(h_root):
+            self._say("Can't find H at %s. Is it connected?" % h_root)
+        elif h_root and not films:
+            self._say("No films on this H yet: use New film...")
+        else:
+            self._say("")
+        self._film_changed()
+
+    def _film_changed(self):
+        self.plan = None
+        self.build_btn.setEnabled(False)
+        if self.film.currentText():
+            self.settings.setValue("film", self.film.currentText())
+        self._set_enabled(True)
+
+    def _new_film(self):
+        h_root = self.h_root.text().strip()
+        if not os.path.isdir(h_root):
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Choose where H is first.")
+            return
+        dialog = NewFilmDialog(self, h_root, self.run)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        film, project_id, name = dialog.chosen()
+        try:
+            path = h_sync.new_film(h_root, film, project_id, name)
+        except (RuntimeError, OSError) as e:
+            QtWidgets.QMessageBox.warning(self, APP_NAME, str(e))
+            return
+        self.out.setPlainText("Made %s\nLinked to ShotGrid project %s (id %d).\n"
+                              % (path, name, project_id))
+        self._load_films(select=film)
+        self._check()
+
+    # -- Check and Build ---------------------------------------------------
+
+    def _check(self):
+        h_root, film = self.h_root.text().strip(), self.film.currentText()
+        if not film:
+            return
+        self.plan = None
+        self.build_btn.setEnabled(False)
+        self._set_enabled(False)
+        self._say("Checking %s against ShotGrid..." % film)
+        self.out.appendPlainText("=== %s ===" % film)
+        self.run(check_film, h_root, film, done=self._checked, failed=self._failed,
+                 log=self.out.appendPlainText)
+
+    def _checked(self, plan):
+        self._set_enabled(True)
+        total = plan_size(plan)
+        self.plan = plan if total else None
+        self.build_btn.setEnabled(bool(total))
+        projects = len(plan.get("build") or [])
+        self._say("To build: %d new shot/asset project(s) and %d other folder(s)."
+                  % (projects, total - projects) if total
+                  else "Nothing new: H has a folder for everything in ShotGrid.")
+
+    def _build(self):
+        h_root, film, plan = self.h_root.text().strip(), self.film.currentText(), self.plan
+        if not plan:
+            return
+        answer = QtWidgets.QMessageBox.question(
+            self, APP_NAME, "Build %d folder(s) in %s?\n\nOnly adds: nothing on H is changed "
+            "or deleted." % (plan_size(plan), os.path.join(h_root, film)))
+        if answer != QtWidgets.QMessageBox.Yes:
+            return
+        self.build_btn.setEnabled(False)
+        self._set_enabled(False)
+        self._say("Building...")
+        self.out.appendPlainText("\nBuilding...")
+        self.run(build_film, h_root, film, plan, done=self._built, failed=self._failed,
+                 log=self.out.appendPlainText)
+
+    def _built(self, _):
+        self.plan = None
+        self._set_enabled(True)
+        self.out.appendPlainText("Done.")
+        self._say("Built. Check again to confirm nothing's left.")
+
+    def _failed(self, message):
+        self._set_enabled(True)
+        self.out.appendPlainText("\n" + message)
+        self._say("Stopped: see the message below.")
+
+    def _set_enabled(self, on):
+        self.check_btn.setEnabled(on and bool(self.film.currentText()))
+        self.new_btn.setEnabled(on)
+        self.film.setEnabled(on)
+        self.h_root.setEnabled(on)
+
+    def _say(self, text):
+        self.summary.setText(text)
+
+
+# ---------------------------------------------------------------------------
+# Tabs still to come
+# ---------------------------------------------------------------------------
+
+def coming_tab(text):
+    w = QtWidgets.QWidget()
+    label = QtWidgets.QLabel(text)
+    label.setWordWrap(True)
+    label.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+    lay = QtWidgets.QVBoxLayout(w)
+    lay.addWidget(label)
+    return w
+
+
+COMING = (
+    ("People", "Coming next: add and remove staff and students on a ShotGrid project, one at "
+               "a time or from a class-list CSV; fill in RMIT IDs; list anyone not on "
+               "ShotGrid yet, or whose RMIT ID clashes."),
+    ("Shots && assets", "Coming: create sequences, shots and assets in ShotGrid in batches, and "
+                        "each asset's department Tasks (asset_tasks.py)."),
+    ("Edit (EDL)", "Coming: send an edit's EDL and project file to H and ShotGrid."),
+)
+
+
+# ---------------------------------------------------------------------------
+# Window
+# ---------------------------------------------------------------------------
+
+class MainWindow(QtWidgets.QMainWindow):
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.settings = QtCore.QSettings(*SETTINGS)
+        self.pool = QtCore.QThreadPool.globalInstance()
+        self._jobs = set()
+        self.busy = 0
+        tabs = QtWidgets.QTabWidget()
+        tabs.addTab(FilmTab(self.run, self.settings), "Film folders")
+        for name, text in COMING:
+            tabs.addTab(coming_tab(text), name)
+        self.setCentralWidget(tabs)
+        site = shotgrid_site()
+        self.statusBar().showMessage(
+            "ShotGrid: %s (shared key)" % site if site else
+            "No ShotGrid settings found: put %s in ~/.mpPipe/" % h_sync.CONFIG_NAMES[0])
+        geometry = self.settings.value("geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+        else:
+            self.resize(900, 620)
+
+    def run(self, fn, *args, done=None, failed=None, log=None):
+        job = _Job(fn, *args)
+        self._jobs.add(job)
+        self.busy += 1
+
+        def finish(*_):
+            self.busy -= 1
+            self._jobs.discard(job)
+        job.signals.done.connect(finish, QtCore.Qt.QueuedConnection)
+        job.signals.failed.connect(finish, QtCore.Qt.QueuedConnection)
+        if done:
+            job.signals.done.connect(done)
+        if failed:
+            job.signals.failed.connect(failed)
+        if log:
+            job.signals.log.connect(log)
+        self.pool.start(job)
+
+    def closeEvent(self, event):
+        if self.busy and QtWidgets.QMessageBox.question(
+                self, APP_NAME, "Still working. Quit anyway? A build stopped part way "
+                "through only leaves some folders unbuilt; Check again to finish it.") \
+                != QtWidgets.QMessageBox.Yes:
+            event.ignore()
+            return
+        self.settings.setValue("geometry", self.saveGeometry())
+        event.accept()
+
+
+def main():
+    app = QtWidgets.QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    w = MainWindow()
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

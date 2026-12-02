@@ -9,3 +9,7 @@ shotSub_student.json
 
 # Pipe desktop tools (ShotGrid credentials)
 mpPipe_desktop.json
+
+# Desktop tool: its own Python environment and PyInstaller output
+pipeDev/desktopDev/.venv/
+pipeDev/desktopDev/build/

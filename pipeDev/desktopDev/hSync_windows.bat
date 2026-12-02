@@ -10,6 +10,7 @@ set "HERE=%~dp0"
 set "PY="
 rem A real Python, not Windows' "get Python from the Store" placeholder.
 python -c "import sys" >nul 2>nul && set "PY=python"
+if not defined PY if exist "C:\Program Files\Autodesk\Maya2027\bin\mayapy.exe" set "PY=C:\Program Files\Autodesk\Maya2027\bin\mayapy.exe"
 if not defined PY if exist "C:\Program Files\Autodesk\Maya2026\bin\mayapy.exe" set "PY=C:\Program Files\Autodesk\Maya2026\bin\mayapy.exe"
 if not defined PY if exist "C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe" set "PY=C:\Program Files\Autodesk\Maya2025\bin\mayapy.exe"
 if not defined PY (

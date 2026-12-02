@@ -9,6 +9,13 @@ ok = []
 def check(label, cond):
     ok.append(bool(cond)); print("PASS" if cond else "FAIL", label)
 
+def _raises(fn):
+    try:
+        fn()
+    except (ValueError, RuntimeError):
+        return True
+    return False
+
 check("names: Scout's House / AT-KS / bakedBeans_Can / scoutsHouse_landscape",
       [h_sync.asset_folder_name(c) for c in ("Scout's House", "AT-KS", "bakedBeans_Can", "scoutsHouse_landscape")]
       == ["scoutsHouse", "ATKS", "bakedBeansCan", "scoutsHouseLandscape"])
@@ -130,5 +137,36 @@ h_sync.apply_sync(H, film, plan, log=logs.append)
 check("every software: not built for an asset whose Maya folder wasn't",
       not os.path.exists(os.path.join(painter, "prop", "cabbageMoth"))
       and not os.path.exists(os.path.join(H, film, "blender", "assets", "prop", "cabbageMoth")))
+
+# -- A new film, from nothing (built-in Maya project, 2026-12-02) --------------
+import json
+check("film folder names: NWF + SHF, bad code and type refused",
+      h_sync.film_folder_name(" nwf ", "SHF") == "NWF_SHF"
+      and all(_raises(lambda c=c, t=t: h_sync.film_folder_name(c, t))
+              for c, t in (("N", "SHF"), ("NW F", "SHF"), ("NWF", "XYZ"))))
+NEW = "NEW_CLA"
+cfg = h_sync.new_film(H, NEW, 157, "Not Worth Fixing")
+check("new_film writes pipeline.json with the ShotGrid project",
+      json.load(open(cfg)) == {"film": NEW, "shotgrid_project_id": 157,
+                               "shotgrid_project_name": "Not Worth Fixing"}
+      and NEW in h_sync.films_on(H))
+check("... and refuses a second time (only adds)", _raises(lambda: h_sync.new_film(H, NEW, 1)))
+check("an empty film uses the built-in Maya project",
+      h_sync.template_project(H, NEW, "shot") == h_sync.BUILTIN_TEMPLATE)
+plan = h_sync.plan_sync(H, NEW, [{"code": "SEQ010_010", "sequence": "SEQ010"}],
+                        [{"code": "Backpack", "type": "Prop"}])
+logs = []
+h_sync.apply_sync(H, NEW, plan, log=logs.append)
+shot = os.path.join(H, NEW, "maya", "sequences", "SEQ010", "SEQ010_010")
+bag = os.path.join(H, NEW, "maya", "assets", "prop", "backpack")
+check("... a real Maya project per shot and asset, with Maya's own workspace.mel",
+      all(open(os.path.join(p, "workspace.mel")).read() == open(h_sync.TEMPLATE_WORKSPACE).read()
+          and os.path.isdir(os.path.join(p, "sourceimages")) and os.path.isdir(os.path.join(p, "scenes", "edits"))
+          for p in (shot, bag)))
+check("... plus the department work folders and every software's folders",
+      os.path.isdir(os.path.join(shot, "scenes", "anim")) and os.path.isdir(os.path.join(bag, "scenes", "rig"))
+      and os.path.isdir(os.path.join(H, NEW, "houdini", "sequences", "SEQ010", "SEQ010_010")))
+check("... and a second Build copies the film's own layout, not the built-in one",
+      h_sync.template_project(H, NEW, "shot") == shot)
 check("Maya never loaded", not any(m == "maya" or m.startswith("maya.") for m in sys.modules))
 print("%d/%d passed" % (sum(ok), len(ok)))

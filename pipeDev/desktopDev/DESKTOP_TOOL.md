@@ -84,10 +84,42 @@ The project lead: "It's going to need a UI for a few things."
      group (Admin / Manager / Artist) is site-wide, not per project, so
      assigning someone to a project never changes it.
 
+## Signing in to ShotGrid (DECIDED 2026-12-02)
+
+- **The shared script key for now**, found like h_sync's
+  (`find_config`), never shown. The project lead: "go with the shared
+  key for now".
+- **Before it goes to every teacher:** each teacher signs in through
+  Autodesk's own page in their browser (the site uses Autodesk
+  sign-in, `user_authentication_method: oxygen`, with the app session
+  launcher on). The tool never asks for a password or a staff number;
+  their RMIT ID comes from their ShotGrid person (asked once if blank).
+  Typing an Autodesk password into the tool was considered and dropped:
+  ShotGrid refuses it from scripts on Autodesk sign-in sites.
+
+## Built so far (2026-12-02, `pipe/desktop-tool-ui`)
+
+- `desktop_app.py`: the window (PySide6). **Film folders** tab: choose
+  H (remembered), pick a film or **New film...** (pick the ShotGrid
+  project, film code and type: makes `<FILM>_<TYPE>\pipeline.json`),
+  **Check against ShotGrid** (h_sync's dry run), **Build** (asks
+  first). ShotGrid and disk work run off the window's thread. The other
+  tabs say what's coming.
+- `h_sync.py`: a new film needs no existing project on H. It uses the
+  built-in Maya project (`mayaProjectTemplate\workspace.mel` +
+  `TEMPLATE_FOLDERS`, Maya's own default project), then copies the
+  film's own layout once one exists. `new_film`, `film_folder_name`,
+  `shotgrid_projects`.
+- `desktopTool_mac.command` / `desktopTool_windows.bat`: double-click.
+  The first run makes `.venv` and installs `requirements_desktop.txt`.
+  Development launchers: a packaged app (PyInstaller) comes next.
+
 ## Still open
 
-- How it's packaged and installed on staff and lab machines.
-- How teachers sign in to ShotGrid (the shared script key can't go on
-  every staff machine).
+- How it's packaged (PyInstaller app) and installed on staff machines;
+  code signing (unsigned apps are warned about on macOS and may be
+  blocked on managed Windows).
+- Teachers need Manager (or Admin) on the ShotGrid site to add people to
+  projects and create shots; check each teacher's permission group.
 - The mirror between the T7 H and the shared H (SharePoint / Dropbox),
   see `pipelineFollowUps.md` "H storage plan".

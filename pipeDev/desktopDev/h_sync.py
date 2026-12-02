@@ -53,6 +53,24 @@ import argparse
 
 WORKSPACE = "workspace.mel"
 FILM_CONFIG = "pipeline.json"
+# The Maya project every new asset and shot gets when the film has none
+# on H yet to copy (a new film): Maya's own default project, made once with
+# sp_createAndSetDefaultProject (File > Project Window > New) and kept
+# here, so the desktop tool never needs Maya (2026-12-02). Shots and assets
+# share it; their scenes\<department>\ folders are added as WORK_FOLDERS /
+# SHOT_WORK_FOLDERS.
+BUILTIN_TEMPLATE = "<built-in Maya project>"
+TEMPLATE_WORKSPACE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "mayaProjectTemplate", WORKSPACE)
+TEMPLATE_FOLDERS = (
+    "assets", "autosave", "cache", "cache/nCache", "cache/nCache/fluid", "cache/particles",
+    "clips", "data", "images", "movies", "renderData", "renderData/depth", "renderData/fur",
+    "renderData/fur/furAttrMap", "renderData/fur/furEqualMap", "renderData/fur/furFiles",
+    "renderData/fur/furImages", "renderData/fur/furShadowMap", "renderData/iprImages",
+    "renderData/shaders", "sceneAssembly", "scenes", "scenes/edits", "scripts", "sound",
+    "sourceimages", "sourceimages/3dPaintTextures", "Time Editor", "Time Editor/Clip Exports")
+# Film folder names: <FILM>_<TYPE> (spec §3f).
+FILM_TYPES = {"SHF": "short film", "GSF": "group short film", "CLA": "class assignment"}
 CONFIG_NAMES = ("mpPipe_desktop.json", "shotSub_config.json")
 # Shots that are cut references, not worked on (none get tasks either,
 # shotgridTemplate_requirements.md): no folder.
@@ -298,7 +316,9 @@ def plan_sync(h_root, film, shots, assets):
 # ---------------------------------------------------------------------------
 
 def template_project(h_root, film, kind):
-    """An existing asset (or shot) project to copy the layout from."""
+    """An existing asset (or shot) project to copy the layout from, so a
+    film keeps its own layout; else BUILTIN_TEMPLATE (a new film); else
+    None (the built-in template's files are missing)."""
     top = os.path.join(h_root, film, "maya", "assets" if kind == "asset" else "sequences")
     if os.path.isdir(top):
         for group in sorted(os.listdir(top)):
@@ -307,7 +327,7 @@ def template_project(h_root, film, kind):
                 path = os.path.join(top, group, name)
                 if os.path.isfile(os.path.join(path, WORKSPACE)):
                     return path
-    return None
+    return BUILTIN_TEMPLATE if os.path.isfile(TEMPLATE_WORKSPACE) else None
 
 
 def build_project(template, folder):
@@ -316,11 +336,19 @@ def build_project(template, folder):
     Refuses if folder exists: nothing is ever written over."""
     if os.path.exists(folder):
         raise RuntimeError("%s already exists: not touched." % folder)
+    if template == BUILTIN_TEMPLATE:
+        os.makedirs(folder)
+        for rel in TEMPLATE_FOLDERS:
+            os.makedirs(os.path.join(folder, *rel.split("/")), exist_ok=True)
+        shutil.copyfile(TEMPLATE_WORKSPACE, os.path.join(folder, WORKSPACE))
+        return 1 + len(TEMPLATE_FOLDERS)
     made = 0
     for dirpath, dirnames, filenames in os.walk(template):
         rel = os.path.relpath(dirpath, template)
         parts = [] if rel == "." else rel.split(os.sep)
-        if len(parts) >= 2 and parts[0] == "scenes":
+        # Not people's or departments' folders in scenes\; Maya's own
+        # scenes\edits (workspace offlineEdit rule) is part of the layout.
+        if len(parts) >= 2 and parts[0] == "scenes" and parts[1] != "edits":
             continue
         os.makedirs(os.path.join(folder, *parts))
         made += 1
@@ -418,6 +446,47 @@ def report(plan, log=print):
         log("Other software's asset and shot folders to add (%d): <app>\\assets\\<type>\\"
             "<asset>, <app>\\sequences\\<SEQ>\\<SHOT> for %s"
             % (len(plan["apps"]), ", ".join(APPS)))
+
+
+def shotgrid_projects(sg):
+    """Every active ShotGrid project, newest first: [{id, name}] (templates
+    left out), for picking a new film's project."""
+    found = sg.find("Project", [["is_template", "is", False], ["archived", "is", False]],
+                    ["name"], order=[{"field_name": "id", "direction": "desc"}])
+    return [{"id": p["id"], "name": p["name"]} for p in found]
+
+
+def film_folder_name(code, film_type):
+    """The film folder for a short code and type: ("nwf", "SHF") -> NWF_SHF.
+    Raises ValueError with a message for the user if either is wrong."""
+    code = (code or "").strip().upper()
+    if not re.match(r"^[A-Z0-9]{2,8}$", code):
+        raise ValueError("The film code should be 2 to 8 letters or numbers, e.g. NWF.")
+    if film_type not in FILM_TYPES:
+        raise ValueError("The film type should be one of %s." % ", ".join(FILM_TYPES))
+    return "%s_%s" % (code, film_type)
+
+
+def new_film(h_root, film, project_id, project_name=""):
+    """Start a film on H: its folder and pipeline.json, linking it to its
+    ShotGrid project. Only adds: refuses if the film already has a
+    pipeline.json. Returns the pipeline.json path. h_sync then builds the
+    rest (film_skeleton, every asset and shot)."""
+    folder = os.path.join(h_root, film)
+    path = os.path.join(folder, FILM_CONFIG)
+    if os.path.exists(path):
+        raise RuntimeError("%s already has a %s: not touched." % (film, FILM_CONFIG))
+    if not os.path.isdir(h_root):
+        raise RuntimeError("Can't find the H drive at %s." % h_root)
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
+    data = {"film": film, "shotgrid_project_id": int(project_id)}
+    if project_name:
+        data["shotgrid_project_name"] = project_name
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    return path
 
 
 def films_on(h_root):
