@@ -113,7 +113,7 @@ class _Shutil(object):
         return _real_copy2(src, dst, **kw)
 
 
-api.shutil = _Shutil()
+api.hfs.shutil = _Shutil()     # the send to H happens in hfs (storageDev, 2026-12-03)
 
 scene = model_scene()
 plan = api.plan_publish(scene, H, S, "model")

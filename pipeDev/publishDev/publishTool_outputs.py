@@ -63,14 +63,16 @@ def remembered_path(h_root, film, asset_type, asset):
 def remembered(h_root, film, asset_type, asset):
     """The formats this asset was last published with ([] if none yet)."""
     try:
-        with open(remembered_path(h_root, film, asset_type, asset), "r") as f:
-            return [k for k in json.load(f).get("formats", []) if k in FORMAT_KEYS]
-    except (IOError, OSError, ValueError, AttributeError):
+        data = api.hfs.read_json(remembered_path(h_root, film, asset_type, asset))
+        return [k for k in data.get("formats", []) if k in FORMAT_KEYS]
+    except (IOError, OSError, ValueError, AttributeError, api.hfs.HError):
         return []
 
 
 def remember(h_root, film, asset_type, asset, formats):
     path = remembered_path(h_root, film, asset_type, asset)
+    if api.hfs.is_cloud(path):
+        return      # it overwrites a file on H: not on Google Drive (OPEN)
     if not os.path.isdir(os.path.dirname(path)):
         os.makedirs(os.path.dirname(path))
     try:

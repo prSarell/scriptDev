@@ -33,6 +33,14 @@ import shutil
 import tempfile
 from datetime import datetime
 
+try:
+    import hfs                  # H as files or Google Drive (storageDev)
+except ImportError:             # running from the dev folders
+    import sys as _sys
+    _sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                  "storageDev"))
+    import hfs
+
 import maya.cmds as cmds
 
 
@@ -187,7 +195,7 @@ def who():
 
 def set_root(key, path):
     config = load_config()
-    config[key] = os.path.normpath(path)
+    config[key] = hfs.normal_root(path)
     save_config(config)
 
 
@@ -239,6 +247,14 @@ def check_roots(h_root, scratch_root):
         if not path:
             raise PublishError("The %s location isn't set yet.\nSet it at the top of "
                                "the tool (Browse...)." % name)
+        if hfs.is_cloud(path):
+            try:
+                if hfs.isdir(path):
+                    continue
+            except Exception as e:      # noqa: BLE001 (no network, not signed in...)
+                raise PublishError("Couldn't reach the H drive on Google Drive:\n%s" % e)
+            raise PublishError("The H drive on Google Drive (%s) can't be found. Is it "
+                               "shared with your Google account?" % path)
         if not os.path.isdir(path):
             # Students move between classrooms, so a saved drive may not
             # exist on this machine (spec "Scratch drive follows the work").
@@ -439,10 +455,10 @@ def published_versions(folder, asset, login, code, exts=("ma", "mb")):
         r"^%s_%s_%s_v(\d{3})\.(%s)$" % (re.escape(asset), re.escape(login),
                                         re.escape(code), "|".join(exts)),
         re.IGNORECASE)
-    if not os.path.isdir(folder):
+    if not hfs.isdir(folder):
         return []
     versions = []
-    for name in os.listdir(folder):
+    for name in hfs.listdir(folder):
         m = pattern.match(name)
         if m:
             versions.append(int(m.group(1)))
@@ -529,38 +545,38 @@ def list_h_assets(h_root, film):
     assets (§3f), so this is the list of assets that can be published to."""
     assets_dir = os.path.join(h_root, film, "maya", "assets")
     found = []
-    if not os.path.isdir(assets_dir):
+    if not hfs.isdir(assets_dir):
         return found
-    for asset_type in sorted(os.listdir(assets_dir)):
+    for asset_type in sorted(hfs.listdir(assets_dir)):
         type_dir = os.path.join(assets_dir, asset_type)
-        if not os.path.isdir(type_dir):
+        if not hfs.isdir(type_dir):
             continue
-        for asset in sorted(os.listdir(type_dir), key=str.lower):
-            if os.path.isdir(os.path.join(type_dir, asset)):
+        for asset in sorted(hfs.listdir(type_dir), key=str.lower):
+            if hfs.isdir(os.path.join(type_dir, asset)):
                 found.append((asset_type, asset))
     return found
 
 
 def list_films(root):
     """Film folders (<FILM>_<TYPE>) under a drive root."""
-    if not root or not os.path.isdir(root):
+    if not root or not hfs.isdir(root):
         return []
-    return sorted(n for n in os.listdir(root)
-                  if FILM_FOLDER_RE.match(n) and os.path.isdir(os.path.join(root, n)))
+    return sorted(n for n in hfs.listdir(root)
+                  if FILM_FOLDER_RE.match(n) and hfs.isdir(os.path.join(root, n)))
 
 
 def list_shots(root, film):
     """[(sequence, shot), ...] from <root>/<film>/maya/sequences."""
     seq_dir = os.path.join(root, film, "maya", "sequences")
     shots = []
-    if not os.path.isdir(seq_dir):
+    if not hfs.isdir(seq_dir):
         return shots
-    for seq in sorted(os.listdir(seq_dir)):
+    for seq in sorted(hfs.listdir(seq_dir)):
         seq_path = os.path.join(seq_dir, seq)
-        if not os.path.isdir(seq_path):
+        if not hfs.isdir(seq_path):
             continue
-        for shot in sorted(os.listdir(seq_path)):
-            if os.path.isdir(os.path.join(seq_path, shot)):
+        for shot in sorted(hfs.listdir(seq_path)):
+            if hfs.isdir(os.path.join(seq_path, shot)):
                 shots.append((seq, shot))
     return shots
 
@@ -588,7 +604,7 @@ def plan_publish(scene_path, h_root, scratch_root, code, target=None):
         ctx["asset_type"], ctx["asset"] = target
         ctx["rel_folder"] = [ctx["film"], "maya", "assets",
                              target[0], target[1], "scenes"]
-        if not os.path.isdir(os.path.join(h_root, *ctx["rel_folder"][:5])):
+        if not hfs.isdir(os.path.join(h_root, *ctx["rel_folder"][:5])):
             raise PublishError("No folder for asset '%s' on the H drive." % target[1])
     ctx["is_source_asset"] = (ctx["asset_type"], ctx["asset"]) == ctx["source_asset"]
 
@@ -2107,34 +2123,15 @@ def send_to_h(stage, h_root, last=()):
         for name in names:
             src = os.path.join(dirpath, name)
             pairs.append((src, os.path.join(h_root, os.path.relpath(src, stage))))
-    there = [dst for _, dst in pairs if os.path.exists(dst)]
-    if there:
-        raise PublishError("Already on the H drive, so nothing was published "
-                           "(someone may have published at the same moment; "
-                           "publish again):\n%s" % "\n".join(there[:5]))
     final = set(_norm(p) for p in last)
     pairs.sort(key=lambda p: _norm(p[1]) in final)
-    copied = []
+    # Plain files or Google Drive (hfs): added only, each confirmed (on
+    # Drive, Google's checksum) and locked; a half-sent publish is taken
+    # back, never left on H.
     try:
-        for src, dst in pairs:
-            folder = os.path.dirname(dst)
-            if not os.path.isdir(folder):
-                os.makedirs(folder)
-            shutil.copy2(src, dst)
-            copied.append(dst)
-            _lock(dst)
-    except Exception as e:
-        # Only this publish's own files, just copied: a half-sent publish
-        # mustn't stay on H.
-        for dst in copied:
-            try:
-                os.chmod(dst, stat.S_IWRITE | stat.S_IREAD)
-                os.remove(dst)
-            except OSError:
-                pass
-        raise PublishError("Copying the publish to the H drive failed, so nothing "
-                           "was published: %s" % e)
-    return copied
+        return hfs.send(pairs)
+    except hfs.HError as e:
+        raise PublishError(str(e))
 
 
 class Staged(object):
@@ -2183,9 +2180,8 @@ def _match_key(name):
 def load_film_config(h_root, film):
     path = os.path.join(h_root, film, FILM_CONFIG_NAME)
     try:
-        with open(path, "r") as f:
-            return json.load(f)
-    except (IOError, OSError, ValueError):
+        return hfs.read_json(path)
+    except (IOError, OSError, ValueError, hfs.HError):
         raise PublishError(
             "No %s found in the film folder on the H drive:\n%s\n"
             "It says which ShotGrid project this film belongs to."

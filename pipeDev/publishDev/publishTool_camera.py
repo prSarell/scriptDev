@@ -194,7 +194,7 @@ def plan_camera(scene_path, h_root, scratch_root, camera=None, department=None):
             "This scene isn't on your scratch drive (%s), it's on %s.\n"
             "Work from scratch and publish from there." % (scratch_root, where))
     h_shot = os.path.join(h_root, *ctx["rel_folder"][:5])
-    if not os.path.isdir(h_shot):
+    if not api.hfs.isdir(h_shot):
         raise PublishError("No folder for shot %s on the H drive:\n%s" % (ctx["shot"], h_shot))
     if camera:
         check_camera([camera])

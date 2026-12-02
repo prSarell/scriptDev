@@ -42,6 +42,14 @@ check("a gdrive: path is the cloud; G:\\H and \\\\server\\H are files",
 shot = os.path.join(H, "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_120")
 check("paths join like Windows paths", shot == r"gdrive:ROOT\NWF_SHF\maya\sequences\SEQ010\SEQ010_120")
 
+check("a pasted Google Drive link or gdrive: id becomes the H setting",
+      hfs.normal_root("https://drive.google.com/drive/folders/1eYo9oKu7z_4w0e4xm7romEBZviin9T3b")
+      == "gdrive:1eYo9oKu7z_4w0e4xm7romEBZviin9T3b"
+      and hfs.normal_root("https://drive.google.com/drive/u/0/folders/abc-_1?usp=sharing")
+      == "gdrive:abc-_1"
+      and hfs.normal_root(" gdrive:abc/ ") == "gdrive:abc"
+      and hfs.normal_root("G:/H/") == os.path.normpath("G:/H"))
+
 # -- looking --
 check("isdir / isfile / exists on Google Drive",
       hfs.isdir(shot) and hfs.isfile(os.path.join(shot, "workspace.mel"))

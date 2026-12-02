@@ -42,6 +42,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 
 SCRIPTS = [
+    ("pipeDev/storageDev", "hfs.py"),          # H as files or Google Drive (2026-12-03)
+    ("pipeDev/storageDev", "gdrive.py"),
     ("pipeDev/publishDev", "publishTool_api.py"),
     ("pipeDev/publishDev", "publishTool_camera.py"),
     ("pipeDev/publishDev", "publishTool_anim.py"),

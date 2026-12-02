@@ -566,7 +566,7 @@ class PublishToolUI(QtWidgets.QDialog):
         """The picker's last two dropdowns: the film's shots, or its assets
         (environment assets only, for Environment)."""
         h_root = self._roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and api.hfs.isdir(h_root)):
             return []
         if kind == picker.SHOT:
             shots = api.list_shots(h_root, film)
@@ -1067,7 +1067,7 @@ class PublishToolUI(QtWidgets.QDialog):
     def _remembered_outputs(self, asset_type, asset):
         """The formats this asset was last published with (on the H drive)."""
         h_root = self._roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and api.hfs.isdir(h_root)):
             return []
         return outputs.remembered(api.resolve_root(h_root), self.picker.film(),
                                   asset_type, asset)

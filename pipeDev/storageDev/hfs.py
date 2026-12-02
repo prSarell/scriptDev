@@ -20,6 +20,7 @@ scratch holds only what a scene uses, never a copy of H.
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import time
@@ -35,6 +36,21 @@ class HError(RuntimeError):
 
 def is_cloud(path):
     return str(path or "").lower().startswith(CLOUD_PREFIX)
+
+
+_DRIVE_LINK = re.compile(r"drive\.google\.com/.*?folders/([A-Za-z0-9_-]+)")
+
+
+def normal_root(text):
+    """An H setting as typed: a path, gdrive:<id>, or a Google Drive folder
+    link pasted from the browser (made gdrive:<id>)."""
+    text = (text or "").strip().strip('"')
+    m = _DRIVE_LINK.search(text)
+    if m:
+        return CLOUD_PREFIX + m.group(1)
+    if is_cloud(text):
+        return CLOUD_PREFIX + text[len(CLOUD_PREFIX):].strip("\\/")
+    return os.path.normpath(text) if text else text
 
 
 def _parts(path):
