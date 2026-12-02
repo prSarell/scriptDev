@@ -72,6 +72,14 @@ The project lead: "It's going to need a UI for a few things."
   4. **Create shots, assets and Tasks** in ShotGrid (batch; includes
      what `asset_tasks.py` does).
   5. **Upload EDL files** (the editing hand-off below).
+  6. **Assign staff and students to ShotGrid projects** (2026-12-02: "it
+     needs to be able to assign staff and students to projects on
+     shotgrid too"). Adds and removes people on a Project's People list
+     (`Project.users`, a multi-entity field; NWF has 17). Only people
+     who already exist on the site: creating a ShotGrid person still
+     needs staff approval (People rule 3 above). A person's permission
+     group (Admin / Manager / Artist) is site-wide, not per project, so
+     assigning someone to a project never changes it.
 
 ## Still open
 
