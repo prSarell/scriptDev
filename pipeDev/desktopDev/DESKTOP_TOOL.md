@@ -56,9 +56,27 @@ be something the desktop tool would handle going forward."
 - **Editing hand-off** (suggestion, spec §4j area): publish an EDL plus
   the editor's project file to `premiere\cuts\<login>\`.
 
+## Who uses it, and its window (DECIDED 2026-12-02)
+
+The project lead: "It's going to need a UI for a few things."
+
+- **Teachers use it too, and may not have Maya.** So it's a standalone
+  app for Windows and macOS with its own Python, not something run
+  through mayapy. Nothing in its code may import Maya.
+- **It has a window.** The first version covers:
+  1. **Set up / sync a film's folders** on H (what `h_sync.py` does
+     today, plus starting a new film from nothing).
+  2. **People and RMIT IDs** (the section above).
+  3. **Class list and roster**: import a class-list CSV, add and remove
+     students on the ShotGrid project, assign Tasks.
+  4. **Create shots, assets and Tasks** in ShotGrid (batch; includes
+     what `asset_tasks.py` does).
+  5. **Upload EDL files** (the editing hand-off below).
+
 ## Still open
 
-- Where it runs (staff only, or a student version) and how it's
-  installed.
+- How it's packaged and installed on staff and lab machines.
+- How teachers sign in to ShotGrid (the shared script key can't go on
+  every staff machine).
 - The mirror between the T7 H and the shared H (SharePoint / Dropbox),
   see `pipelineFollowUps.md` "H storage plan".
