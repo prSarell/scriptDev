@@ -55,6 +55,9 @@ be something the desktop tool would handle going forward."
   everything under `scenes\`.
 - **Editing hand-off** (suggestion, spec §4j area): publish an EDL plus
   the editor's project file to `premiere\cuts\<login>\`.
+- **EDLs are the desktop tool's job (DECIDED 2026-12-02).** The project
+  lead: "EDLs will be handled by the desktop tool." The Maya tools don't
+  get an EDL / edit step.
 
 ## Who uses it, and its window (DECIDED 2026-12-02)
 
