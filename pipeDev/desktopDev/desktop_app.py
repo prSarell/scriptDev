@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import h_sync  # noqa: E402
 import desktop_tabs  # noqa: E402
 import updater  # noqa: E402
+import design_panel  # noqa: E402
 
 APP_NAME = "pipingHot"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
@@ -231,13 +232,27 @@ class FilmTab(QtWidgets.QWidget):
         actions.addWidget(self.check_btn)
         actions.addWidget(self.build_btn)
         actions.addWidget(self.summary, 1)
+        # The project's design (sequences, assignments, milestones, Tasks):
+        # Apply puts it on ShotGrid, then Check shows the folders it needs.
+        self.design = design_panel.DesignPanel(run, self.out.appendPlainText,
+                                               applied=self._check)
+        split = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        split.addWidget(self.design)
+        bottom = QtWidgets.QWidget()
+        bl = QtWidgets.QVBoxLayout(bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addLayout(actions)
+        bl.addWidget(self.out, 1)
+        split.addWidget(bottom)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(
-            "Builds the folders on H for everything in the film's ShotGrid project that\n"
-            "doesn't have one yet. Only ever adds: nothing on H is changed or deleted."))
+            "Design the film (sequences, assignments, milestones, Tasks) and Apply it to "
+            "ShotGrid; then Check / Build makes the folders on H for everything that\n"
+            "doesn't have one yet. Folders only ever add: nothing on H is changed or deleted."))
         lay.addLayout(grid)
-        lay.addLayout(actions)
-        lay.addWidget(self.out, 1)
+        lay.addWidget(split, 1)
         self._load_films()
 
     # -- H and film --------------------------------------------------------
@@ -276,6 +291,7 @@ class FilmTab(QtWidgets.QWidget):
         if self.film.currentText():
             self.settings.setValue("film", self.film.currentText())
         self._set_enabled(True)
+        self.design.set_film(self.h_root.text().strip(), self.film.currentText())
         self.film_picked.emit(self.h_root.text().strip(), self.film.currentText())
 
     def _new_film(self):

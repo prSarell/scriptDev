@@ -205,6 +205,63 @@ The project lead, on a one-line terminal install for staff without Maya:
   `~/.mpPipe/`, handed over separately, until teachers sign in through
   Autodesk.
 
+## Sequences, assignments, milestones and templates (DECIDED + BUILT 2026-12-02)
+
+The project lead: "On the film folder tab I would like to be able to define
+due dates and milestones for the project that get passed onto shotgrid ...
+an RMIT project would have sequences like a film ... and sequences that
+were assignments. We need to treat assignments and sequences slightly
+differently."
+
+- **Staff name every sequence**, any number of them, each **Film** or
+  **Assignment** (ShotGrid's Sequence Type field, empty on the site today:
+  values Film / Assignment).
+- **Film sequences:** staff add a number of shots; add or omit shots later.
+- **Assignment sequences:** one shot **per student on the project, named
+  exactly their student number** (`s1234879`, user: "just s1234879"), the
+  student assigned to its Tasks. Any student added to the project gets a
+  shot in every assignment automatically (People tab Save; students added
+  on the ShotGrid site are caught by Check / Build).
+- **Removing students** (People tab, already built): their shots go to
+  **Omitted** (user: "Omit is fine"), never deleted; re-adding restores.
+- **Staff add and omit shots** as needed in the tool. Omit never deletes.
+- **Dates:** one due date per milestone. Assignments have one due date.
+  Film sequences may have their own milestones ("not essential").
+  Milestone names are defined by staff when creating the project. No flow
+  down to shot Tasks for now. On ShotGrid: milestone Tasks (Task.milestone
+  + due_date) on the Sequence, or on the Project for project milestones.
+- **Tasks per class:** check boxes for which Tasks shots get, per class,
+  plus staff's own Task names.
+- **Templates:** staff save the design of a successful project (sequences,
+  assignments, Tasks, milestones) as a template to start new ones from.
+- **Decided with it (2026-12-02):** templates **shared on H**
+  (`H\_pipingHot\templates\<name>.json`); the Task check boxes are
+  **departments**, each bringing the Tasks the pipe publishes to (Layout:
+  Layout; Animation: Blocking, Final; FX: VFX; Lighting: Lighting;
+  Modeling: Model, Environment; Rigging: Rig; Creature; LookDev), staff's
+  own shot Tasks on top; templates keep **milestone names only** (dates
+  entered per project).
+- **Built:** `sg_design.py` (no Qt; `test_design.py`, fake ShotGrid in
+  `fake_shotgun.py`) and `design_panel.py`, the **Project design** panel
+  in Film folders: departments, own Tasks, a Sequences table (name, Film /
+  Assignment, shots, milestone, due date), project milestones, **Start
+  from template / Save as template**, **Save design** (into the film's
+  `pipeline.json`, key `design`) and **Apply to ShotGrid** (shows the plan,
+  asks, applies, then Check runs for the folders). A film sequence's shot
+  count counts every shot made, omitted ones too, so omitting one by hand
+  isn't undone by Apply. The first Apply asks to change three **site
+  settings** once: Omit added to Shot statuses (the Status exists), Film
+  and Assignment added to Sequence Type. People tab Save makes / omits /
+  restores assignment shots for the students added or taken off. Shots &
+  assets uses the design's Tasks, refuses numbered shots in an assignment,
+  and has **Omit / Restore shot(s)**. `h_sync` makes no folder for an
+  omitted shot (one it has stays). Smoke-tested read-only on NWF; nothing
+  applied to ShotGrid yet: the first Apply is the hand test.
+- **Pipe change this needs:** shot names repeat across assignments, so
+  Publish / renderSub must find a ShotGrid shot by name **and sequence**
+  (`publishTool_camera.find_shotgrid_shot` refuses duplicates today), and
+  shotSub's list shows "<sequence> / <shot>".
+
 ## Still open
 
 - Code signing: the terminal install runs no unsigned app (it's Python),

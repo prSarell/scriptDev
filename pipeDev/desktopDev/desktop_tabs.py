@@ -6,6 +6,7 @@ disk work run off the window's thread (MainWindow.run). Anything that
 writes asks first and says exactly what it will do.
 """
 
+import json
 import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -14,6 +15,7 @@ import h_sync
 import sg_edit
 import sg_people
 import sg_shots
+import sg_design
 
 
 def _app():
@@ -137,7 +139,7 @@ def load_people(project_id, log):
     return sg_people.site_people(sg)
 
 
-def save_people(project_id, add, remove, fill, log):
+def save_people(project_id, add, remove, fill, h_root, film, log):
     sg = h_sync.connect()
     if fill:
         sg_people.apply_rmit_ids(sg, fill)
@@ -146,6 +148,28 @@ def save_people(project_id, add, remove, fill, log):
     if add or remove:
         added, removed = sg_people.set_project_people(sg, project_id, add, remove)
         log("Added %d and took %d off the film's ShotGrid project." % (added, removed))
+    if add or remove or fill:
+        follow_students(sg, project_id, h_root, film, log)
+
+
+def follow_students(sg, project_id, h_root, film, log):
+    """Assignment shots follow the students on the project (decided
+    2026-12-02): a shot each in every assignment for students added,
+    Omitted for students taken off, restored when they're back."""
+    try:
+        design = sg_design.load_design(h_root, film)
+    except (OSError, ValueError):
+        return
+    if not any(s["type"] == sg_design.ASSIGNMENT for s in design["sequences"]):
+        return
+    p = sg_design.plan(design, sg_design.shotgrid_state(sg, project_id), project_id,
+                       only_students=True)
+    for note in p["notes"]:
+        log("Note: " + note)
+    if sg_design.plan_size(p):
+        sg_design.apply(sg, project_id, p, log=log)
+    else:
+        log("Assignment shots already match the students.")
 
 
 class PeopleTab(FilmBoundTab):
@@ -411,10 +435,12 @@ class PeopleTab(FilmBoundTab):
             self.status.setText("Nothing to save.")
             return
         if not _ask(self, "Change ShotGrid?\n\n" + "\n\n".join(lines) +
-                    "\n\nTheir permission groups stay as they are."):
+                    "\n\nTheir permission groups stay as they are. Assignment shots follow: "
+                    "students added get one in every assignment; students taken off have "
+                    "theirs omitted (never deleted)."):
             return
         self.out.appendPlainText("\nSaving...")
-        self.work(save_people, self.project_id, add, remove, fill,
+        self.work(save_people, self.project_id, add, remove, fill, self.h_root, self.film,
                   done=lambda _: (self.out.appendPlainText("Saved."), self.load()),
                   say="Saving to ShotGrid...")
 
@@ -431,20 +457,38 @@ class PeopleTab(FilmBoundTab):
 # Shots & assets
 # ---------------------------------------------------------------------------
 
-def load_contents(project_id, log):
+def load_contents(project_id, h_root, film, log):
     sg = h_sync.connect()
     data = sg_shots.contents(sg, project_id)
     users = sg_people.site_people(sg)
     data["people"] = [u for u in users if sg_people.on_project(u, project_id)]
+    data["design"] = film_design(h_root, film)
     return data
 
 
-def make_shots(project_id, sequence, codes, log):
-    sg_shots.create_shots(h_sync.connect(), project_id, sequence, codes, log=log)
+def film_design(h_root, film):
+    """The film's saved design (Film folders), or None if it has none:
+    then shots get every NWF shot's Tasks and assets asset_tasks.py's."""
+    try:
+        with open(os.path.join(h_root, film, h_sync.FILM_CONFIG), "r") as f:
+            raw = json.load(f).get("design")
+    except (OSError, ValueError):
+        return None
+    return sg_design.normal(raw) if raw else None
 
 
-def make_assets(project_id, asset_type, names, log):
-    sg_shots.create_assets(h_sync.connect(), project_id, asset_type, names, log=log)
+def make_shots(project_id, sequence, codes, names, log):
+    sg_shots.create_shots(h_sync.connect(), project_id, sequence, codes, log=log, names=names)
+
+
+def make_assets(project_id, asset_type, names, allowed, log):
+    sg_shots.create_assets(h_sync.connect(), project_id, asset_type, names, log=log,
+                           allowed=allowed)
+
+
+def omit_shots(shot_ids, restore, log):
+    count = sg_design.omit_shots(h_sync.connect(), shot_ids, restore=restore)
+    log("%s %d shot(s)." % ("Restored" if restore else "Omitted", count))
 
 
 def make_missing_tasks(project_id, shot_todo, asset_todo, log):
@@ -486,10 +530,13 @@ class ShotsTab(FilmBoundTab):
         for w in (self.first, self.count, self.step):
             w.valueChanged.connect(self._preview)
         self.sequence.editTextChanged.connect(self._preview)
-        shots_box = QtWidgets.QGroupBox("New shots (each gets its %s Tasks)"
-                                        % ", ".join(n for n, _ in sg_shots.SHOT_TASKS))
+        self.shot_tasks = QtWidgets.QLabel()
+        self.shot_tasks.setWordWrap(True)
+        shots_box = QtWidgets.QGroupBox("New shots in a film sequence (assignment shots follow "
+                                        "the students)")
         form = QtWidgets.QFormLayout(shots_box)
         form.addRow("Sequence:", self.sequence)
+        form.addRow(self.shot_tasks)
         nums = QtWidgets.QHBoxLayout()
         for label, w in (("First", self.first), ("How many", self.count), ("Every", self.step)):
             nums.addWidget(QtWidgets.QLabel(label))
@@ -544,7 +591,14 @@ class ShotsTab(FilmBoundTab):
         self.assign_btn.clicked.connect(lambda: self.assign(False))
         self.unassign_btn = QtWidgets.QPushButton("Unassign")
         self.unassign_btn.clicked.connect(lambda: self.assign(True))
-        assign_box = QtWidgets.QGroupBox("Assign Tasks (select rows, pick someone on the film)")
+        self.omit_btn = QtWidgets.QPushButton("Omit shot(s)")
+        self.omit_btn.setToolTip("Takes the selected rows' shots out of the film (status Omit). "
+                                 "Never deletes: Restore brings them back.")
+        self.omit_btn.clicked.connect(lambda: self.omit(False))
+        self.restore_btn = QtWidgets.QPushButton("Restore shot(s)")
+        self.restore_btn.clicked.connect(lambda: self.omit(True))
+        assign_box = QtWidgets.QGroupBox("Assign Tasks, omit shots (select rows; pick someone on "
+                                         "the film to assign)")
         al = QtWidgets.QVBoxLayout(assign_box)
         al.addWidget(self.filter)
         al.addWidget(self.task_table, 1)
@@ -552,6 +606,11 @@ class ShotsTab(FilmBoundTab):
         row.addWidget(self.person, 1)
         row.addWidget(self.assign_btn)
         row.addWidget(self.unassign_btn)
+        al.addLayout(row)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch()
+        row.addWidget(self.omit_btn)
+        row.addWidget(self.restore_btn)
         al.addLayout(row)
 
         left = QtWidgets.QVBoxLayout()
@@ -596,10 +655,35 @@ class ShotsTab(FilmBoundTab):
         selected = bool(self.task_table.selectionModel().selectedRows())
         self.assign_btn.setEnabled(on and selected and self.person.count() > 0)
         self.unassign_btn.setEnabled(on and selected and self.person.count() > 0)
+        shots = self._selected_shots() if on and selected else []
+        self.omit_btn.setEnabled(any(s.get("sg_status_list") != sg_design.OMITTED for s in shots))
+        self.restore_btn.setEnabled(any(s.get("sg_status_list") == sg_design.OMITTED
+                                        for s in shots))
+
+    # -- the film's design ---------------------------------------------------
+
+    def _design(self):
+        return (self.data or {}).get("design")
+
+    def _names(self):
+        """The shot Task names: the design's, or None (every NWF shot's)."""
+        return sg_design.shot_tasks(self._design()) if self._design() else None
+
+    def _allowed(self):
+        return sg_design.asset_task_names(self._design()) if self._design() else None
+
+    def _assignments(self):
+        """Names (lower case) of the assignment sequences: in the design or
+        marked Assignment on ShotGrid."""
+        names = set(s["name"].lower() for s in (self._design() or {}).get("sequences", [])
+                    if s["type"] == sg_design.ASSIGNMENT)
+        names.update(s["code"].lower() for s in (self.data or {}).get("sequences", [])
+                     if s.get("sg_sequence_type") == sg_design.TYPE_VALUES[sg_design.ASSIGNMENT])
+        return names
 
     def load(self):
         if self.ready():
-            self.work(load_contents, self.project_id, done=self._loaded,
+            self.work(load_contents, self.project_id, self.h_root, self.film, done=self._loaded,
                       say="Loading the film from ShotGrid...")
 
     def _loaded(self, data):
@@ -640,11 +724,18 @@ class ShotsTab(FilmBoundTab):
     def _task_plan(self):
         if not self.data:
             return [], []
-        return (sg_shots.plan_shot_tasks(self.data["shots"], self.data["tasks"]),
-                sg_shots.plan_asset_tasks(self.data["assets"], self.data["tasks"]))
+        return (sg_shots.plan_shot_tasks(self.data["shots"], self.data["tasks"], self._names()),
+                sg_shots.plan_asset_tasks(self.data["assets"], self.data["tasks"],
+                                          self._allowed()))
 
     def _preview(self):
         new, have, error = self._shot_plan()
+        if self.sequence.currentText().strip().lower() in self._assignments():
+            new, error = [], ("%s is an assignment: its shots are one per student, made from the "
+                              "People tab and Film folders > Apply." % self.sequence.currentText())
+        self.shot_tasks.setText("Each gets: %s%s." % (
+            ", ".join(sg_shots.task_names(self._names())),
+            "" if self._design() else " (no saved design: every NWF shot's Tasks)"))
         self.shot_preview.setText(error or ("Makes %s" % _short(new, 6) if new else "") +
                                   ("%sAlready on ShotGrid (left alone): %s" % (
                                       "\n" if new else "", _short(have, 6)) if have else ""))
@@ -668,24 +759,29 @@ class ShotsTab(FilmBoundTab):
     def create_shots(self):
         new, have, _ = self._shot_plan()
         seq = self.sequence.currentText().strip()
+        if seq.lower() in self._assignments():
+            return
         known = [s["code"] for s in self.data["sequences"]]
+        names = sg_shots.task_names(self._names())
         if not new or not _ask(self, "Make %d shot(s) in %s%s on ShotGrid?\n\n%s\n\nEach gets "
                                "its Tasks: %s." % (len(new), seq, "" if seq in known else
                                                    " (a new sequence)", _short(new),
-                                                   ", ".join(n for n, _ in sg_shots.SHOT_TASKS))):
+                                                   ", ".join(names))):
             return
-        self.work(make_shots, self.project_id, seq, new, done=self._made, say="Making shots...")
+        self.work(make_shots, self.project_id, seq, new, names, done=self._made,
+                  say="Making shots...")
 
     def create_assets(self):
         new, _ = self._asset_plan()
         kind = self.asset_type.currentText()
-        tasks = asset_tasks_for(kind)
+        allowed = self._allowed()
+        tasks = [t for t in asset_tasks_for(kind) if allowed is None or t in allowed]
         if not new or not _ask(self, "Make %d %s asset(s) on ShotGrid?\n\n%s\n\n%s" % (
                 len(new), kind, _short(new),
                 "Each gets its Tasks: %s." % ", ".join(tasks) if tasks else
                 "%s assets get no department Tasks." % kind)):
             return
-        self.work(make_assets, self.project_id, kind, new, done=self._made,
+        self.work(make_assets, self.project_id, kind, new, allowed, done=self._made,
                   say="Making assets...")
 
     def make_tasks(self):
@@ -704,14 +800,24 @@ class ShotsTab(FilmBoundTab):
 
     def _fill_tasks(self):
         names = dict((u["id"], u["name"]) for u in self.data["people"])
-        tasks = [t for t in self.data["tasks"] if t.get("entity")]
+        shots = dict((s["id"], s) for s in self.data["shots"])
+        tasks = [t for t in self.data["tasks"] if t.get("entity") and not t.get("milestone")]
         self.task_table.setSortingEnabled(False)
         self.task_table.setRowCount(len(tasks))
         for row, task in enumerate(sorted(tasks, key=lambda t: ((t["entity"].get("name") or "")
                                                                  .lower(), t["content"] or ""))):
             people = [names.get(u["id"], u.get("name") or "?")
                       for u in task.get("task_assignees") or []]
-            self.task_table.setItem(row, 0, _item(task["entity"].get("name"), data=task["id"]))
+            entity = task["entity"]
+            shot = shots.get(entity["id"]) if entity.get("type") == "Shot" else None
+            label = entity.get("name") or ""
+            if shot:
+                label = "%s / %s" % ((shot.get("sg_sequence") or {}).get("name") or "?", label)
+                if shot.get("sg_status_list") == sg_design.OMITTED:
+                    label += "  (omitted)"
+            item = _item(label, data=task["id"])
+            item.setData(QtCore.Qt.UserRole + 1, entity)
+            self.task_table.setItem(row, 0, item)
             self.task_table.setItem(row, 1, _item(task["content"]))
             self.task_table.setItem(row, 2, _item(", ".join(people)))
         self.task_table.setSortingEnabled(True)
@@ -723,6 +829,33 @@ class ShotsTab(FilmBoundTab):
         for row in range(self.task_table.rowCount()):
             text = " ".join(self.task_table.item(row, c).text().lower() for c in range(3))
             self.task_table.setRowHidden(row, not all(w in text for w in words))
+
+    def _selected_shots(self):
+        shots = dict((s["id"], s) for s in (self.data or {}).get("shots", []))
+        found = {}
+        for i in self.task_table.selectionModel().selectedRows():
+            if self.task_table.isRowHidden(i.row()):
+                continue
+            entity = self.task_table.item(i.row(), 0).data(QtCore.Qt.UserRole + 1) or {}
+            if entity.get("type") == "Shot" and entity["id"] in shots:
+                found[entity["id"]] = shots[entity["id"]]
+        return list(found.values())
+
+    def omit(self, restore):
+        shots = [s for s in self._selected_shots()
+                 if (s.get("sg_status_list") == sg_design.OMITTED) == restore]
+        if not shots:
+            return
+        labels = ["%s/%s" % ((s.get("sg_sequence") or {}).get("name") or "?", s["code"])
+                  for s in shots]
+        if not _ask(self, "%s %d shot(s)?\n\n%s\n\n%s" % (
+                "Restore" if restore else "Omit", len(shots), _short(labels),
+                "They come back into the film." if restore else
+                "They're taken out of the film (status Omit). Nothing is deleted; their folders "
+                "and work stay, and Restore brings them back.")):
+            return
+        self.work(omit_shots, [s["id"] for s in shots], restore, done=lambda _: self.load(),
+                  say="Updating shots...")
 
     def assign(self, remove):
         rows = [i.row() for i in self.task_table.selectionModel().selectedRows()

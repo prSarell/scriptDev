@@ -53,14 +53,15 @@ def contents(sg, project_id):
     step, task_assignees}]} for a project."""
     project = {"type": "Project", "id": project_id}
     return {
-        "sequences": sg.find("Sequence", [["project", "is", project]], ["code"],
+        "sequences": sg.find("Sequence", [["project", "is", project]], ["code", "sg_sequence_type"],
                              order=[{"field_name": "code", "direction": "asc"}]),
-        "shots": sg.find("Shot", [["project", "is", project]], ["code", "sg_sequence"],
+        "shots": sg.find("Shot", [["project", "is", project]],
+                         ["code", "sg_sequence", "sg_status_list"],
                          order=[{"field_name": "code", "direction": "asc"}]),
         "assets": sg.find("Asset", [["project", "is", project]], ["code", "sg_asset_type"],
                           order=[{"field_name": "code", "direction": "asc"}]),
         "tasks": sg.find("Task", [["project", "is", project]],
-                         ["content", "entity", "step", "task_assignees"]),
+                         ["content", "entity", "step", "task_assignees", "milestone"]),
     }
 
 
@@ -87,19 +88,30 @@ def plan_assets(names, existing):
             [n for n in names if n.lower() in have])
 
 
-def plan_shot_tasks(shots, tasks):
+def task_names(names=None):
+    """A shot's Task names: the film design's (sg_design.shot_tasks), else
+    every NWF shot's (SHOT_TASKS)."""
+    return list(names) if names is not None else [n for n, _ in SHOT_TASKS]
+
+
+def plan_shot_tasks(shots, tasks, names=None):
     """[(shot, task name)] still to make. Names match in any case. The
-    reference shot (FULL_CUT, the whole edit) gets none, as h_sync skips it."""
+    reference shot (FULL_CUT, the whole edit) and omitted shots get none,
+    as h_sync makes no folder for them."""
     have = set(((t.get("entity") or {}).get("id"), (t.get("content") or "").strip().lower())
                for t in tasks if (t.get("entity") or {}).get("type") == "Shot")
-    shots = [s for s in shots if not h_sync.REFERENCE_SHOT.search(s.get("code") or "")]
+    shots = [s for s in shots if not h_sync.REFERENCE_SHOT.search(s.get("code") or "")
+             and s.get("sg_status_list") != h_sync.OMITTED]
     return [(shot, name) for shot in sorted(shots, key=lambda s: s["code"].lower())
-            for name, _ in SHOT_TASKS if (shot["id"], name.lower()) not in have]
+            for name in task_names(names) if (shot["id"], name.lower()) not in have]
 
 
-def plan_asset_tasks(assets, tasks):
+def plan_asset_tasks(assets, tasks, allowed=None):
+    """asset_tasks.py's Tasks still to make, only the allowed names (the
+    design's departments) when given."""
     asset_tasks_only = [t for t in tasks if (t.get("entity") or {}).get("type") == "Asset"]
-    return asset_tasks.plan_tasks(assets, asset_tasks_only)
+    todo = asset_tasks.plan_tasks(assets, asset_tasks_only)
+    return [(a, n) for a, n in todo if allowed is None or n in allowed]
 
 
 # ---------------------------------------------------------------------------
@@ -115,9 +127,9 @@ def find_or_make_sequence(sg, project_id, code, log=print):
     return sg.create("Sequence", {"project": project, "code": code})
 
 
-def create_shots(sg, project_id, sequence_code, codes, log=print):
-    """Make the shots (in the sequence, made if new) and their Tasks.
-    Returns the new Shots."""
+def create_shots(sg, project_id, sequence_code, codes, log=print, names=None):
+    """Make the shots (in the sequence, made if new) and their Tasks
+    (names: the design's, see task_names). Returns the new Shots."""
     project = {"type": "Project", "id": project_id}
     sequence = find_or_make_sequence(sg, project_id, sequence_code, log=log)
     seq = {"type": "Sequence", "id": sequence["id"]}
@@ -126,20 +138,21 @@ def create_shots(sg, project_id, sequence_code, codes, log=print):
                      for code in codes]) if codes else []
     for shot in made:
         log("Made shot %s" % shot["code"])
-    create_tasks(sg, project_id, [(s, name) for s in made for name, _ in SHOT_TASKS],
+    create_tasks(sg, project_id, [(s, name) for s in made for name in task_names(names)],
                  "Shot", log=log)
     return made
 
 
-def create_assets(sg, project_id, asset_type, names, log=print):
-    """Make the assets and their department Tasks. Returns the new Assets."""
+def create_assets(sg, project_id, asset_type, names, log=print, allowed=None):
+    """Make the assets and their department Tasks (only the allowed names,
+    the design's departments, when given). Returns the new Assets."""
     project = {"type": "Project", "id": project_id}
     made = sg.batch([{"request_type": "create", "entity_type": "Asset",
                       "data": {"project": project, "code": name, "sg_asset_type": asset_type}}
                      for name in names]) if names else []
     for asset in made:
         log("Made %s %s" % (asset_type.lower(), asset["code"]))
-    create_tasks(sg, project_id, asset_tasks.plan_tasks(made, []), "Asset", log=log)
+    create_tasks(sg, project_id, plan_asset_tasks(made, [], allowed), "Asset", log=log)
     return made
 
 
@@ -150,6 +163,7 @@ def create_tasks(sg, project_id, todo, entity_type, log=print):
     project = {"type": "Project", "id": project_id}
     found = steps(sg, entity_type)
     step_of = dict(SHOT_TASKS) if entity_type == "Shot" else asset_tasks.STEP_OF
+    # (staff's own Task names have no Step)
     batch = []
     for entity, name in todo:
         data = {"project": project, "content": name,

@@ -75,6 +75,9 @@ CONFIG_NAMES = ("mpPipe_desktop.json", "shotSub_config.json")
 # Shots that are cut references, not worked on (none get tasks either,
 # shotgridTemplate_requirements.md): no folder.
 REFERENCE_SHOT = re.compile(r"FULL_CUT$", re.IGNORECASE)
+# A shot taken out of the film on ShotGrid (status Omit: a student off the
+# class, or by staff): no folder is made; one it already has stays.
+OMITTED = "omt"
 # ShotGrid asset types that have a folder under maya/assets (spec §3f).
 # Graphic (boards, guides) has no home yet.
 NO_FOLDER_TYPES = ("Graphic",)
@@ -199,9 +202,10 @@ def shotgrid_contents(sg, project_id):
     """What ShotGrid says the film has: (shots, assets), as lists of dicts
     with "code" and "sequence" / "type"."""
     project = {"type": "Project", "id": project_id}
-    shots = sg.find("Shot", [["project", "is", project]], ["code", "sg_sequence"])
+    shots = sg.find("Shot", [["project", "is", project]], ["code", "sg_sequence", "sg_status_list"])
     assets = sg.find("Asset", [["project", "is", project]], ["code", "sg_asset_type"])
-    return ([{"code": s["code"], "sequence": (s.get("sg_sequence") or {}).get("name")} for s in shots],
+    return ([{"code": s["code"], "sequence": (s.get("sg_sequence") or {}).get("name"),
+              "omitted": s.get("sg_status_list") == OMITTED} for s in shots],
             [{"code": a["code"], "type": a.get("sg_asset_type")} for a in assets])
 
 
@@ -250,9 +254,12 @@ def plan_sync(h_root, film, shots, assets):
         if not shot["sequence"]:
             skipped.append((shot["code"], "not in a sequence in ShotGrid"))
             continue
-        worked_on.append((shot["sequence"], shot["code"]))
         folder = os.path.join(maya_dir, "sequences", shot["sequence"], shot["code"])
         expected.add(_key(folder))
+        if shot.get("omitted"):
+            skipped.append(("%s/%s" % (shot["sequence"], shot["code"]), "omitted on ShotGrid"))
+            continue
+        worked_on.append((shot["sequence"], shot["code"]))
         if not os.path.isdir(folder):
             build.append(("shot", shot["code"], folder))
         work += [os.path.join(folder, "scenes", w) for w in SHOT_WORK_FOLDERS
