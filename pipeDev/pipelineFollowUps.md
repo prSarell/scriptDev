@@ -18,6 +18,13 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       (frame-to-frame movement around 1001) or in how Build/Lighting loads
       it (USD stage time, the Lighting timeline starting at 1001 while the
       cache starts at 971). Check the data first.
+      CHECKED 2026-12-02: the data is fine and the looped keys aren't the
+      cause. Scout's v021 cache (882 Cycle / Cycle-with-Offset curves in
+      the anim scene) and dress anim v023 both run 971-1091 at a steady
+      3-9 units a frame, nothing at 1001. lightingPass_011 loads dress
+      FX **v001** (published 17:11, before the 17:25 run-up fix): starts
+      at 1001, jumps 190 units at 1002. Next: reinstall, publish the
+      dress as FX again (v002), Build it in Lighting.
 
 - [ ] **renderSub doesn't learn a cloud render's real size (found
       2026-12-01).** SEQ010_120's cached Lighting render v008 went as 3
