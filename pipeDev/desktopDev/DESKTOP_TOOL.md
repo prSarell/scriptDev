@@ -299,7 +299,7 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
   a project is stopmo 2D 3D or AI on the first tab"; Mashup added the same night): a dropdown beside the
   project (and "Made in:" in New project), saved in `pipeline.json` as
   `"medium"` as soon as it's picked. Not on ShotGrid yet.
-- **Project due date:** its own box next to New project. Saved in the
+- **Project due date:** its own box next to New project, editable as soon as a project is picked (even before it has its own ShotGrid project; user 2026-12-02). Saved in the
   design as soon as it's a full date (YYYY-MM-DD), and on ShotGrid as a
   "Project due" milestone Task (no entity) at the next Apply: ShotGrid's
   Project End Date can't be set through the API. Templates drop it.

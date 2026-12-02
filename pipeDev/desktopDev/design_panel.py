@@ -166,9 +166,12 @@ class DesignPanel(QtWidgets.QGroupBox):
         design = sg_design.new_design()
         borrowed = ""
         if film:
+            try:                    # the saved design shows whatever ShotGrid says
+                design = sg_design.load_design(h_root, film)
+            except (OSError, ValueError, KeyError):
+                pass
             try:
                 self.project_id = h_sync.own_project_id(h_root, film)
-                design = sg_design.load_design(h_root, film)
             except RuntimeError as e:
                 borrowed = str(e)
             except (OSError, ValueError, KeyError):
@@ -181,17 +184,21 @@ class DesignPanel(QtWidgets.QGroupBox):
 
     def _enable(self):
         on = bool(self.project_id)
-        for w in (self.save_btn, self.apply_btn, self.load_tpl, self.save_tpl, self.due):
+        for w in (self.save_btn, self.apply_btn, self.load_tpl, self.save_tpl):
             w.setEnabled(on)
+        # The due date is the project's own (its pipeline.json): editable as
+        # soon as a project is picked, ShotGrid or not (user 2026-12-02).
+        self.due.setEnabled(bool(self.film))
         self.state.setText("Not saved" if self.dirty else "")
 
     def _due_changed(self):
-        if not self.project_id:
+        if not self.film:
             return
         try:
             if sg_design.save_due(self.h_root, self.film, self.due.value()):
-                self.log("Due date %s saved; it goes to ShotGrid with the next Apply."
-                         % (self.due.value() or "cleared"))
+                self.log("Due date %s saved; it goes to ShotGrid with the next Apply%s."
+                         % (self.due.value() or "cleared", "" if self.project_id else
+                            " once this project has its own ShotGrid project"))
         except ValueError:
             pass                                # still typing: saved once it's a date
         except OSError as e:
