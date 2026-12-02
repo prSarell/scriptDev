@@ -47,6 +47,7 @@ class DateField(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.edit)
         lay.addWidget(pick)
+        lay.addStretch()            # the calendar button stays beside the date
 
     def _show(self):
         d = QtCore.QDate.fromString(self.edit.text().strip(), "yyyy-MM-dd")
@@ -124,6 +125,12 @@ class DesignPanel(QtWidgets.QGroupBox):
         self.apply_btn.clicked.connect(self.apply)
         self.state = QtWidgets.QLabel()
         self.state.setWordWrap(True)
+        # The project's due date. Film folders shows it next to New
+        # project; saved as soon as it's a date, on ShotGrid at Apply.
+        self.due = DateField()
+        self.due.setToolTip("The project's due date: saved straight away, and on ShotGrid as "
+                            "a '%s' milestone when you Apply." % sg_design.PROJECT_DUE)
+        self.due.changed.connect(self._due_changed)
 
         seq_buttons = QtWidgets.QVBoxLayout()
         for b in (add_film, add_assign, remove_seq):
@@ -174,9 +181,21 @@ class DesignPanel(QtWidgets.QGroupBox):
 
     def _enable(self):
         on = bool(self.project_id)
-        for w in (self.save_btn, self.apply_btn, self.load_tpl, self.save_tpl):
+        for w in (self.save_btn, self.apply_btn, self.load_tpl, self.save_tpl, self.due):
             w.setEnabled(on)
         self.state.setText("Not saved" if self.dirty else "")
+
+    def _due_changed(self):
+        if not self.project_id:
+            return
+        try:
+            if sg_design.save_due(self.h_root, self.film, self.due.value()):
+                self.log("Due date %s saved; it goes to ShotGrid with the next Apply."
+                         % (self.due.value() or "cleared"))
+        except ValueError:
+            pass                                # still typing: saved once it's a date
+        except OSError as e:
+            self.log("Couldn't save the due date: %s" % e)
 
     def _touched(self, *_):
         self.dirty = True
@@ -199,6 +218,9 @@ class DesignPanel(QtWidgets.QGroupBox):
         self.extra.blockSignals(True)
         self.extra.setText(", ".join(d["extra_tasks"]))
         self.extra.blockSignals(False)
+        self.due.edit.blockSignals(True)
+        self.due.edit.setText(d["due"])
+        self.due.edit.blockSignals(False)
         self.seqs.setRowCount(0)
         for seq in d["sequences"]:
             self._add_seq(seq, touch=False)
@@ -210,7 +232,7 @@ class DesignPanel(QtWidgets.QGroupBox):
     def design(self):
         d = {"departments": [n for n, b in self.depts.items() if b.isChecked()],
              "extra_tasks": [t.strip() for t in self.extra.text().split(",") if t.strip()],
-             "sequences": [], "milestones": []}
+             "sequences": [], "milestones": [], "due": self.due.value()}
         for row in range(self.seqs.rowCount()):
             kind = self.seqs.cellWidget(row, 1).currentData()
             seq = {"name": (self.seqs.item(row, 0).text() if self.seqs.item(row, 0) else "").strip(),
@@ -331,7 +353,9 @@ class DesignPanel(QtWidgets.QGroupBox):
                 self, _app(), "Replace this design with %s? (Nothing on ShotGrid changes until "
                 "Apply.)" % name) != QtWidgets.QMessageBox.Yes:
             return
-        self.show_design(sg_design.load_template(self.h_root, name))
+        template = sg_design.load_template(self.h_root, name)
+        template["due"] = self.due.value()      # the project's own date stays
+        self.show_design(template)
         self._touched()
         self.log("Started from template %s: enter this project's dates, then Save / Apply." % name)
 

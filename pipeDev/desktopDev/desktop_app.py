@@ -104,52 +104,72 @@ def load_projects(log):
     return h_sync.shotgrid_projects(h_sync.connect())
 
 
+def set_thumbnail(h_root, film, source, log):
+    """The image kept on H (numbered, add only) and made the ShotGrid
+    project's thumbnail. Refuses a project borrowing another's ShotGrid
+    project before anything is copied."""
+    project_id = h_sync.own_project_id(h_root, film)
+    path = h_sync.save_thumbnail(h_root, film, source)
+    log("Thumbnail kept on H: %s" % path)
+    h_sync.connect().upload_thumbnail("Project", project_id, path)
+    log("Thumbnail set on ShotGrid project %d." % project_id)
+    return path
+
+
 # ---------------------------------------------------------------------------
 # New film
 # ---------------------------------------------------------------------------
 
 class NewFilmDialog(QtWidgets.QDialog):
-    """Name the film's folder and pick (or make) its ShotGrid project. One
-    project per film: a project another film on H uses can't be picked. A
-    film already linked to another film's project can be relinked."""
+    """A new project (a class, a film or a major project): its type, its
+    folder's code and its ShotGrid project (made new, or one made on the
+    site). One ShotGrid project per project on H: one another project uses
+    can't be picked. A project already sharing another's can be relinked."""
 
     NEW = "new project"     # the combo's data for "make one" (Qt copies dicts)
 
     def __init__(self, parent, h_root, run):
         super().__init__(parent)
-        self.setWindowTitle("New film")
+        self.setWindowTitle("New project")
         self.h_root = h_root
         self.linked = h_sync.films_by_project(h_root) if os.path.isdir(h_root) else {}
         self.project = QtWidgets.QComboBox()
         self.project.addItem("Loading ShotGrid projects...")
         self.project.setEnabled(False)
         self.project_name = QtWidgets.QLineEdit()
-        self.project_name.setPlaceholderText("e.g. Nullarbor")
+        self.project_name.setPlaceholderText("e.g. Nullarbor, or 3D Character Performance 2027")
         self.code = QtWidgets.QLineEdit()
         self.code.setPlaceholderText("e.g. NWF")
         self.code.setMaxLength(8)
+        # What it is comes first (user 2026-12-02): class, film or major project.
         self.kind = QtWidgets.QComboBox()
-        for code, meaning in h_sync.FILM_TYPES.items():
-            self.kind.addItem("%s  (%s)" % (code, meaning), code)
+        for code, (label, _) in h_sync.PROJECT_TYPES.items():
+            self.kind.addItem(label, code)
+        self.kind.setCurrentIndex(list(h_sync.PROJECT_TYPES).index("SHF"))
+        self.medium = QtWidgets.QComboBox()
+        self.medium.addItem("(not set)", "")
+        for medium in h_sync.MEDIUMS:
+            self.medium.addItem(medium, medium)
         self.preview = QtWidgets.QLabel()
         self.preview.setWordWrap(True)
         form = QtWidgets.QFormLayout()
-        form.addRow("Film code:", self.code)
-        form.addRow("Type:", self.kind)
+        form.addRow("It's a:", self.kind)
+        form.addRow("Made in:", self.medium)
+        form.addRow("Code:", self.code)
         form.addRow("ShotGrid project:", self.project)
         form.addRow("New project's name:", self.project_name)
         form.addRow("", self.preview)
         self.form = form
         self.buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
                                                   | QtWidgets.QDialogButtonBox.Cancel)
-        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create film")
+        self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setText("Create project")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(
-            "Makes the film's folder on H and its pipeline.json, which links it to its own\n"
-            "ShotGrid project (a new one, or one made on the site). Then Check builds its\n"
-            "shots and assets."))
+            "Makes the project's folder on H (<CODE>_<TYPE>) and its pipeline.json, which\n"
+            "links it to its own ShotGrid project (a new one, or one made on the site).\n"
+            "Then design it, Apply it to ShotGrid, and Check / Build its folders."))
         lay.addLayout(form)
         lay.addWidget(self.buttons)
         self.code.textChanged.connect(self._update)
@@ -200,17 +220,17 @@ class NewFilmDialog(QtWidgets.QDialog):
             if shared:
                 self.relink = True
                 notes.append("It's already on H but shares ShotGrid project %s with %s: Create "
-                             "film relinks it (its design stays)." % (now, ", ".join(shared)))
+                             "project relinks it (its design stays)." % (now, ", ".join(shared)))
             else:
-                notes.append("It's already set up: pick it from the Film list instead.")
+                notes.append("It's already set up: pick it from the Project list instead.")
                 ok = False
         elif os.path.isdir(path):
             notes.append("It's already on H: only its pipeline.json is added.")
         if p and not new:
             other = [f for f in self.linked.get(p["id"], []) if f != self.film]
             if other:
-                notes.append("%s is %s's project: a film needs its own (two films on one "
-                             "project share every shot and asset)."
+                notes.append("%s is %s's ShotGrid project: each project needs its own (two on "
+                             "one would share every shot and asset)."
                              % (p["name"], ", ".join(other)))
                 ok = False
         if new and ok:
@@ -220,19 +240,22 @@ class NewFilmDialog(QtWidgets.QDialog):
         self.buttons.button(QtWidgets.QDialogButtonBox.Ok).setEnabled(ok)
 
     def chosen(self):
-        """(film, {id, name} or {"new": name}, relink)."""
+        """(folder, {id, name} or {"new": name, "kind": code}, relink, medium)."""
         p = self.project.currentData()
         if p == self.NEW:
-            p = {"new": self.project_name.text().strip()}
-        return self.film, p, self.relink
+            p = {"new": self.project_name.text().strip(), "kind": self.kind.currentData()}
+        return self.film, p, self.relink, self.medium.currentData()
 
 
-def make_film(h_root, film, project, relink, log):
-    """The film on H, making its ShotGrid project first if it's new."""
+def make_film(h_root, film, project, relink, medium, log):
+    """The project on H, making its ShotGrid project first if it's new."""
     if "new" in project:
-        project = h_sync.create_project(h_sync.connect(), project["new"])
+        project = h_sync.create_project(h_sync.connect(), project["new"], project.get("kind"),
+                                        log=log)
         log("Made ShotGrid project %s (id %d)." % (project["name"], project["id"]))
     path = h_sync.new_film(h_root, film, project["id"], project["name"], relink=relink)
+    if medium:
+        h_sync.set_medium(h_root, film, medium)
     log("%s %s\nLinked to ShotGrid project %s (id %d)."
         % ("Relinked" if relink else "Made", path, project["name"], project["id"]))
     return film
@@ -259,7 +282,18 @@ class FilmTab(QtWidgets.QWidget):
         self.film = QtWidgets.QComboBox()
         self.film.setMinimumWidth(200)
         self.film.currentIndexChanged.connect(self._film_changed)
-        self.new_btn = QtWidgets.QPushButton("New film...")
+        self.kind = QtWidgets.QLabel()       # Class / Film / Major project
+        # What it's made in (user 2026-12-02); saved as soon as it's picked.
+        self.medium = QtWidgets.QComboBox()
+        self.medium.addItem("Medium...", "")
+        for medium in h_sync.MEDIUMS:
+            self.medium.addItem(medium, medium)
+        self.medium.setToolTip("What this project is made in: Stop-motion, 2D, 3D or AI. "
+                               "Saved in its pipeline.json straight away.")
+        self.medium.currentIndexChanged.connect(self._medium_changed)
+        self.new_btn = QtWidgets.QPushButton("New project...")
+        self.new_btn.setToolTip("A new class, film or major project, with its own ShotGrid "
+                                "project.")
         self.new_btn.clicked.connect(self._new_film)
 
         self.check_btn = QtWidgets.QPushButton("Check against ShotGrid")
@@ -279,20 +313,38 @@ class FilmTab(QtWidgets.QWidget):
         grid.addWidget(QtWidgets.QLabel("H drive:"), 0, 0)
         grid.addWidget(self.h_root, 0, 1)
         grid.addWidget(choose, 0, 2)
-        grid.addWidget(QtWidgets.QLabel("Film:"), 1, 0)
+        # The project's thumbnail: drop an image on it (user 2026-12-02).
+        self.thumb = QtWidgets.QLabel()
+        self.thumb.setFixedSize(176, 99)
+        self.thumb.setAlignment(QtCore.Qt.AlignCenter)
+        self.thumb.setWordWrap(True)
+        self.thumb.setStyleSheet("QLabel { border: 2px dashed palette(mid); border-radius: 6px; }")
+        self.thumb.setToolTip("Drop an image here for the project's thumbnail: kept on H and "
+                              "set on its ShotGrid project.")
+        grid.addWidget(self.thumb, 0, 3, 2, 1)
+        self.setAcceptDrops(True)
+        for w in (self.h_root, self.out):        # would take a dropped image as text
+            w.setAcceptDrops(False)
+        # The project's design (sequences, assignments, milestones, Tasks):
+        # Apply puts it on ShotGrid, then Check shows the folders it needs.
+        self.design = design_panel.DesignPanel(run, self.out.appendPlainText,
+                                               applied=self._check)
+        # "Project" (a class, a film or a major project; user 2026-12-02).
+        grid.addWidget(QtWidgets.QLabel("Project:"), 1, 0)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.film)
+        row.addWidget(self.kind)
+        row.addWidget(self.medium)
         row.addWidget(self.new_btn)
+        row.addSpacing(16)
+        row.addWidget(QtWidgets.QLabel("Due:"))
+        row.addWidget(self.design.due)       # saved with the design (Save design / Apply)
         row.addStretch()
         grid.addLayout(row, 1, 1, 1, 2)
         actions = QtWidgets.QHBoxLayout()
         actions.addWidget(self.check_btn)
         actions.addWidget(self.build_btn)
         actions.addWidget(self.summary, 1)
-        # The project's design (sequences, assignments, milestones, Tasks):
-        # Apply puts it on ShotGrid, then Check shows the folders it needs.
-        self.design = design_panel.DesignPanel(run, self.out.appendPlainText,
-                                               applied=self._check)
         split = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         split.addWidget(self.design)
         bottom = QtWidgets.QWidget()
@@ -305,7 +357,7 @@ class FilmTab(QtWidgets.QWidget):
         split.setStretchFactor(1, 2)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(
-            "Design the film (sequences, assignments, milestones, Tasks) and Apply it to "
+            "Design the project (sequences, assignments, milestones, Tasks) and Apply it to "
             "ShotGrid; then Check / Build makes the folders on H for everything that\n"
             "doesn't have one yet. Folders only ever add: nothing on H is changed or deleted."))
         lay.addLayout(grid)
@@ -337,7 +389,7 @@ class FilmTab(QtWidgets.QWidget):
         if h_root and not os.path.isdir(h_root):
             self._say("Can't find H at %s. Is it connected?" % h_root)
         elif h_root and not films:
-            self._say("No films on this H yet: use New film...")
+            self._say("No projects on this H yet: use New project...")
         else:
             self._say("")
         self._film_changed()
@@ -347,8 +399,17 @@ class FilmTab(QtWidgets.QWidget):
         self.build_btn.setEnabled(False)
         if self.film.currentText():
             self.settings.setValue("film", self.film.currentText())
+        kind = h_sync.project_type(self.film.currentText())
+        self.kind.setText("(%s)" % kind if kind else "")
+        film = self.film.currentText()
+        medium = h_sync.film_medium(self.h_root.text().strip(), film) if film else ""
+        self.medium.blockSignals(True)
+        self.medium.setCurrentIndex(max(0, self.medium.findData(medium)))
+        self.medium.setEnabled(bool(film))
+        self.medium.blockSignals(False)
         self._set_enabled(True)
         self.design.set_film(self.h_root.text().strip(), self.film.currentText())
+        self._show_thumbnail()
         self.film_picked.emit(self.h_root.text().strip(), self.film.currentText())
 
     def _new_film(self):
@@ -359,9 +420,9 @@ class FilmTab(QtWidgets.QWidget):
         dialog = NewFilmDialog(self, h_root, self.run)
         if dialog.exec() != QtWidgets.QDialog.Accepted:
             return
-        film, project, relink = dialog.chosen()
+        film, project, relink, medium = dialog.chosen()
         self.out.setPlainText("")
-        self.run(make_film, h_root, film, project, relink,
+        self.run(make_film, h_root, film, project, relink, medium,
                  done=lambda film: (self._load_films(select=film), self._check()),
                  failed=lambda message: QtWidgets.QMessageBox.warning(self, APP_NAME, message),
                  log=self.out.appendPlainText)
@@ -417,6 +478,61 @@ class FilmTab(QtWidgets.QWidget):
         self.out.appendPlainText("\n" + message)
         self._say("Stopped: see the message below.")
 
+    # -- thumbnail -----------------------------------------------------------
+
+    def _show_thumbnail(self, path=None):
+        film = self.film.currentText()
+        path = path or (h_sync.latest_thumbnail(self.h_root.text().strip(), film)
+                        if film else None)
+        image = QtGui.QPixmap(path) if path else QtGui.QPixmap()
+        if image.isNull():
+            self.thumb.setPixmap(QtGui.QPixmap())
+            self.thumb.setText("Drop an image here for the project's thumbnail" if film else "")
+        else:
+            self.thumb.setPixmap(image.scaled(self.thumb.size() - QtCore.QSize(6, 6),
+                                              QtCore.Qt.KeepAspectRatio,
+                                              QtCore.Qt.SmoothTransformation))
+
+    def _dropped_image(self, event):
+        paths = [os.path.normpath(u.toLocalFile()) for u in event.mimeData().urls()
+                 if u.isLocalFile()]
+        return next((p for p in paths if p.lower().endswith(h_sync.THUMBNAIL_TYPES)), None)
+
+    def dragEnterEvent(self, event):
+        if self.film.currentText() and self._dropped_image(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        source = self._dropped_image(event)
+        film = self.film.currentText()
+        if not (source and film):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self._show_thumbnail(source)            # shown now; kept + sent below
+        self.out.appendPlainText("\nThumbnail for %s: %s" % (film, source))
+        self.run(set_thumbnail, self.h_root.text().strip(), film, source,
+                 done=lambda path: self._show_thumbnail(path),
+                 failed=lambda message: (self._show_thumbnail(),
+                                         QtWidgets.QMessageBox.warning(self, APP_NAME, message)),
+                 log=self.out.appendPlainText)
+
+    def _medium_changed(self):
+        film = self.film.currentText()
+        if not film:
+            return
+        try:
+            if h_sync.set_medium(self.h_root.text().strip(), film, self.medium.currentData()):
+                self.out.appendPlainText("%s: medium %s saved." % (
+                    film, self.medium.currentData() or "cleared"))
+        except (OSError, ValueError) as e:
+            QtWidgets.QMessageBox.warning(self, APP_NAME, "Couldn't save the medium:\n%s" % e)
+
     def _set_enabled(self, on):
         self.check_btn.setEnabled(on and bool(self.film.currentText()))
         self.new_btn.setEnabled(on)
@@ -445,7 +561,8 @@ class MainWindow(QtWidgets.QMainWindow):
         tabs.addTab(film_tab, "Film folders")
         for name, cls in (("People", desktop_tabs.PeopleTab),
                           ("Shots && assets", desktop_tabs.ShotsTab),
-                          ("Edit", desktop_tabs.EditTab)):
+                          ("Edit", desktop_tabs.EditTab),
+                          ("Spreadsheets", desktop_tabs.SheetsTab)):
             tab = cls(self.run, self.settings)
             film_tab.film_picked.connect(tab.set_film)
             tab.set_film(film_tab.h_root.text().strip(), film_tab.film.currentText())

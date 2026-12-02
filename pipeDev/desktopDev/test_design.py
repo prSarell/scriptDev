@@ -126,6 +126,24 @@ sg_design.apply(sg, PID, students, log=quiet)
 full = sg_design.plan(design, sg_design.shotgrid_state(sg, PID), PID)
 check("the date change is picked up by a full Apply", [(t["content"], d) for t, d in full["due_dates"]]
       == [("Animatic", "2027-04-08")] and not full["omit"] and not full["shots"])
+sg_design.apply(sg, PID, full, log=quiet)
+
+# The project's own due date (Film folders, next to New project)
+design["due"] = "2027-06-30"
+due = sg_design.plan(design, sg_design.shotgrid_state(sg, PID), PID)
+check("project due date: a 'Project due' milestone on the project (no entity)",
+      [(m["sequence"], m["name"], m["due"]) for m in due["milestones"]]
+      == [(None, sg_design.PROJECT_DUE, "2027-06-30")] and sg_design.plan_size(due) == 1)
+sg_design.apply(sg, PID, due, log=quiet)
+design["due"] = "2027-07-07"
+moved = sg_design.plan(design, sg_design.shotgrid_state(sg, PID), PID)
+check("... moving it changes that Task's date, nothing else",
+      [(t["content"], d) for t, d in moved["due_dates"]] == [(sg_design.PROJECT_DUE, "2027-07-07")]
+      and sg_design.plan_size(moved) == 1)
+sg_design.apply(sg, PID, moved, log=quiet)
+check("... a bad date, or a milestone taking its name, is refused",
+      sg_design.validate(dict(design, due="next week"))
+      and sg_design.validate(dict(design, milestones=[{"name": "project due", "due": ""}])))
 next(u for u in sg.db["HumanUser"] if u["id"] == bob["id"])["projects"] = [PROJ]
 back = sg_design.plan(design, sg_design.shotgrid_state(sg, PID), PID, only_students=True)
 check("Bob back: his shots restored, not made again",
@@ -155,13 +173,27 @@ with open(os.path.join(H, "TST_CLA", h_sync.FILM_CONFIG)) as f:
     saved = json.load(f)
 check("design saved in pipeline.json beside its settings", saved["shotgrid_project_id"] == PID
       and saved["design"]["sequences"][1]["name"] == "A1")
+sg_design.save_due(H, "TST_CLA", "2027-11-11")
+with open(os.path.join(H, "TST_CLA", h_sync.FILM_CONFIG)) as f:
+    after = json.load(f)
+check("the due date field saves only the date (the rest of the saved design stays)",
+      after["design"]["due"] == "2027-11-11"
+      and after["design"]["sequences"] == saved["design"]["sequences"]
+      and sg_design.save_due(H, "TST_CLA", "2027-11-11") is None)
+try:
+    sg_design.save_due(H, "TST_CLA", "2027-11")
+    half = False
+except ValueError:
+    half = True
+check("... a half-typed date isn't saved", half and sg_design.load_design(H, "TST_CLA")["due"]
+      == "2027-11-11")
 sg_design.save_template(H, "Year 2 class", design, note="worked well")
 check("template listed, on H under _pipingHot", sg_design.template_names(H) == ["Year 2 class"]
       and os.path.isfile(os.path.join(H, "_pipingHot", "templates", "Year 2 class.json")))
 t = sg_design.load_template(H, "Year 2 class")
 check("a template keeps names, departments, Tasks, shot counts but no dates",
       [m["name"] for m in t["milestones"]] == ["Animatic", "Picture lock"]
-      and all(not m["due"] for m in t["milestones"])
+      and all(not m["due"] for m in t["milestones"]) and t["due"] == ""
       and "due" not in t["sequences"][1] and t["sequences"][0]["milestone"]["due"] == ""
       and t["sequences"][0]["shots"] == 4 and t["extra_tasks"] == ["Storyboard"])
 check("the templates folder isn't taken for a film", "_pipingHot" not in h_sync.films_on(H))

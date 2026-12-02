@@ -126,11 +126,14 @@ production-type code:
 
 | Code | Meaning |
 |------|---------|
-| `SHF` | short film |
-| `GSF` | group short film |
-| `CLA` | class assignment |
+| `SHF` | film (short film) |
+| `CLA` | class |
+| `MAJ` | major project (added 2026-12-02) |
+| `GSF` | group short film (no longer offered; old names still read) |
 
-More codes will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
+pipingHot's New project asks for one of the first three (user 2026-12-02:
+"define if the project is a class a film or major project"). More codes
+will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
 short film.
 
 **Naming style:** folder names are camelCase (`davinciResolve`,

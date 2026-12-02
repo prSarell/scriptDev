@@ -185,9 +185,60 @@ fsg.add("Project", name="Not Worth Fixing")
 made = h_sync.create_project(fsg, " Nullarbor ")
 check("create_project makes one named project",
       made["name"] == "Nullarbor" and [w[:2] for w in fsg.writes] == [("create", "Project")])
+fsg.writes = []
+typed = h_sync.create_project(fsg, "Year 2 class", "CLA", log=lambda *_: None)
+check("a new project gets its type on ShotGrid (Class added to the site's list once)",
+      [w[0] for w in fsg.writes] == ["schema", "create"]
+      and fsg.find_one("Project", [["id", "is", typed["id"]]], ["sg_type"])["sg_type"] == "Class")
+fsg.writes = []
+h_sync.create_project(fsg, "Year 2 class B", "CLA", log=lambda *_: None)
+check("... and the second time only makes the project", [w[0] for w in fsg.writes] == ["create"])
+
+
+class NoSchema(FakeShotgun):
+    def schema_field_update(self, *a):
+        raise RuntimeError("not allowed")
+
+
+nsg = NoSchema()
+said = []
+made = h_sync.create_project(nsg, "Major", "MAJ", log=said.append)
+check("... if ShotGrid won't add the type, the project is still made, without it",
+      made["name"] == "Major" and "sg_type" not in nsg.db["Project"][0] and said)
+h_sync.set_medium(H, WRONG, "Stop-motion")
+with open(os.path.join(H, WRONG, h_sync.FILM_CONFIG)) as f:
+    cfg_after = json.load(f)
+check("medium saved in pipeline.json, the rest kept",
+      h_sync.film_medium(H, WRONG) == "Stop-motion" and cfg_after["shotgrid_project_id"] == 200
+      and cfg_after["design"] == {"sequences": []}
+      and h_sync.set_medium(H, WRONG, "Stop-motion") is None)
+h_sync.set_medium(H, WRONG, "")
+check("... cleared, and only Stop-motion / 2D / 3D / AI taken",
+      h_sync.film_medium(H, WRONG) == "" and _raises(lambda: h_sync.set_medium(H, WRONG, "4D"))
+      and h_sync.film_medium(H, "no_such_film") == "")
+PIC = os.path.join(H, "poster.PNG")
+with open(PIC, "wb") as f:
+    f.write(b"\x89PNG fake")
+EMPTY = "EMP_SHF"
+h_sync.new_film(H, EMPTY, 157, "Not Worth Fixing")
+first = h_sync.save_thumbnail(H, EMPTY, PIC)
+second = h_sync.save_thumbnail(H, EMPTY, PIC)
+check("thumbnails kept on H, numbered, never replaced; the newest is found",
+      os.path.basename(first) == "EMP_SHF_thumbnail_v001.png"
+      and os.path.basename(second) == "EMP_SHF_thumbnail_v002.png"
+      and h_sync.latest_thumbnail(H, EMPTY) == second and h_sync.latest_thumbnail(H, NEW) is None)
+check("... only images; and a thumbnail doesn't make a project 'built' (still borrowing)",
+      _raises(lambda: h_sync.save_thumbnail(H, EMPTY, cfg))
+      and h_sync.borrowed_from(H, EMPTY) == [NEW])
+check("project types: Class, Film, Major project from the folder name (old GSF still read)",
+      [h_sync.project_type(f) for f in ("A3_CLA", "NWF_SHF", "BIG_MAJ", "OLD_GSF", "odd")]
+      == ["Class", "Film", "Major project", "Group short film", ""]
+      and h_sync.film_folder_name("big", "MAJ") == "BIG_MAJ"
+      and _raises(lambda: h_sync.film_folder_name("old", "GSF")))
+fsg.writes = []
 check("... refusing a name ShotGrid already has, or none",
       _raises(lambda: h_sync.create_project(fsg, "Not Worth Fixing"))
-      and _raises(lambda: h_sync.create_project(fsg, "  ")) and len(fsg.writes) == 1)
+      and _raises(lambda: h_sync.create_project(fsg, "  ")) and not fsg.writes)
 check("an empty film uses the built-in Maya project",
       h_sync.template_project(H, NEW, "shot") == h_sync.BUILTIN_TEMPLATE)
 plan = h_sync.plan_sync(H, NEW, [{"code": "SEQ010_010", "sequence": "SEQ010"}],

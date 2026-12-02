@@ -135,10 +135,11 @@ The project lead: "It's going to need a UI for a few things."
   - **People:** everyone active on the site, ticked if on the film. Tick /
     untick to add / take off (Project.users add/remove, permission groups
     untouched); **Add person...** finds one person on the site by RMIT ID,
-    login, email or part of a name and ticks them (picks if several match;
+    login, email or part of a name and adds them (picks if several match;
     no match = add them on the ShotGrid site first, never created here);
-    **Remove** unticks the selected people (user 2026-12-02); both apply
-    on Save like the ticks. Type staff RMIT IDs; **Fill in RMIT IDs** fills students'
+    **Remove** takes the selected people off (user 2026-12-02); both act
+    straight away after one question (see "Projects, People, ..." below).
+    Type staff RMIT IDs; **Fill in RMIT IDs** fills students'
     from their logins; **Class list CSV** ticks the listed students on
     ShotGrid, lists who isn't on ShotGrid yet (never created here), offers
     to untick students not on the list. Save refuses clashing or malformed
@@ -279,6 +280,66 @@ differently."
   Publish / renderSub must find a ShotGrid shot by name **and sequence**
   (`publishTool_camera.find_shotgrid_shot` refuses duplicates today), and
   shotSub's list shows "<sequence> / <shot>".
+
+## Projects, People, spreadsheets, thumbnails (DECIDED + BUILT 2026-12-02 night)
+
+User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
+
+- **"Film" is "Project"** on Film folders ("so it can be a class or a
+  film"): the label, **New project...**, the dialog and its messages.
+- **What a project is, first:** New project starts with "It's a:"
+  **Class / Film / Major project** (folder codes `CLA` / `SHF` / `MAJ`;
+  `GSF` is still read in old names but no longer offered). The type shows
+  beside the project on Film folders. A new ShotGrid project gets it as
+  its Type (Class / Film / Major Project added to the site's list once; if
+  ShotGrid refuses, the project is made without it). `MAJ` is pipingHot's
+  choice of code: change it before the first major project if you want
+  another.
+- **Medium:** Stop-motion / 2D / 3D / AI ("We need to be able to define if
+  a project is stopmo 2D 3D or AI on the first tab"): a dropdown beside the
+  project (and "Made in:" in New project), saved in `pipeline.json` as
+  `"medium"` as soon as it's picked. Not on ShotGrid yet.
+- **Project due date:** its own box next to New project. Saved in the
+  design as soon as it's a full date (YYYY-MM-DD), and on ShotGrid as a
+  "Project due" milestone Task (no entity) at the next Apply: ShotGrid's
+  Project End Date can't be set through the API. Templates drop it.
+- **Project thumbnail:** drop an image on the box at the top right of Film
+  folders. It's kept on H, numbered, never replaced
+  (`<project>\_pipingHot\thumbnails\<project>_thumbnail_v###.png`), and
+  set as the ShotGrid project's thumbnail. `_pipingHot` doesn't count as a
+  built project (a borrowing project stays refused).
+- **People:** the "Everyone on the ShotGrid site" dropdown is gone: the
+  list is the project's people only. **Add person** is never greyed out
+  ("You should just be able to add a person at any stage"): it loads the
+  site first if it has to, and says why if the project can't have people
+  yet. **Add person and Remove now act on ShotGrid straight away**, after
+  one question (Remove that only unticked looked like it did nothing).
+  Remove goes by who's selected, not the tick box (clicking a tick box to
+  select a row unticks it). Neither runs over unsaved typing on the tab.
+  Ticks, RMIT IDs and the class list still wait for Save changes.
+- **Edit:** drag and drop the EDL (and the .prproj / .drp) anywhere on
+  the tab; a dropped EDL is read straight away.
+- **Spreadsheets tab** ("drag and drop EXL spread sheets that the tool
+  converts into shotgrid friendly CSV - shot grid is very particular about
+  this"): `sheet_csv.py`, no Excel library (reads .xlsx itself; .xls is
+  refused with "Save As .xlsx"). Pick what the rows are (Shots, Assets,
+  Sequences, Tasks, People, or something else). Each sheet with data
+  becomes `<name>_shotgrid.csv` beside it (never replacing a file):
+  - header names matched to the site's own field names (read only), plus
+    everyday words ("shot" -> Shot Code, "student number" -> RMIT ID);
+    columns that aren't fields are listed;
+  - no empty rows / columns, trimmed, one line per cell, straight quotes;
+  - dates YYYY-MM-DD, whole numbers without ".0", ticks true / false;
+  - several values in a multi-entity field joined with ", ";
+  - UTF-8 without a BOM, CRLF lines;
+  - refused (with how to fix it): a column with values but no header, and
+    two columns with the same name.
+  Then Import the CSV on ShotGrid's page for those rows. Not yet tried
+  against ShotGrid's real importer: the hand test.
+- **Why NUL_SHF was on NWF's project:** New film could only pick a
+  ShotGrid project that already existed, and NWF's was the only one. Fixed
+  (New project makes one; projects in use can't be picked; a borrowing
+  project shows nothing), but NUL_SHF itself still needs relinking.
 
 ## Still open
 

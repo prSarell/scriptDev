@@ -69,8 +69,55 @@ TEMPLATE_FOLDERS = (
     "renderData/fur/furImages", "renderData/fur/furShadowMap", "renderData/iprImages",
     "renderData/shaders", "sceneAssembly", "scenes", "scenes/edits", "scripts", "sound",
     "sourceimages", "sourceimages/3dPaintTextures", "Time Editor", "Time Editor/Clip Exports")
-# Film folder names: <FILM>_<TYPE> (spec §3f).
-FILM_TYPES = {"SHF": "short film", "GSF": "group short film", "CLA": "class assignment"}
+# Project folder names: <CODE>_<TYPE> (spec §3f). A project is a class, a
+# film or a major project (user 2026-12-02), picked first in New project.
+# {code: (label, ShotGrid Project.sg_type)}; GSF (group short film) is
+# still read in old names but no longer offered.
+PROJECT_TYPES = {"CLA": ("Class", "Class"), "SHF": ("Film", "Film"),
+                 "MAJ": ("Major project", "Major Project")}
+FILM_TYPES = dict((code, label.lower()) for code, (label, _) in PROJECT_TYPES.items())
+OLD_TYPES = {"GSF": "group short film"}
+
+
+# What a project is made in (user 2026-12-02), set on pipingHot's first tab.
+MEDIUMS = ("Stop-motion", "2D", "3D", "AI")
+
+
+def film_medium(h_root, film):
+    """The project's medium from its pipeline.json, or '' if not set."""
+    try:
+        with open(os.path.join(h_root, film, FILM_CONFIG), "r") as f:
+            medium = json.load(f).get("medium") or ""
+    except (OSError, ValueError):
+        return ""
+    return medium if medium in MEDIUMS else ""
+
+
+def set_medium(h_root, film, medium):
+    """The project's medium into its pipeline.json (its other settings kept)."""
+    if medium and medium not in MEDIUMS:
+        raise ValueError("The medium should be one of %s." % ", ".join(MEDIUMS))
+    path = os.path.join(h_root, film, FILM_CONFIG)
+    with open(path, "r") as f:
+        config = json.load(f)
+    if (config.get("medium") or "") == (medium or ""):
+        return None
+    if medium:
+        config["medium"] = medium
+    else:
+        config.pop("medium", None)
+    with open(path, "w") as f:
+        json.dump(config, f, indent=2)
+        f.write("\n")
+    return path
+
+
+def project_type(film):
+    """'Class' / 'Film' / 'Major project' from a project folder's name, or ''."""
+    code = film.rsplit("_", 1)[-1].upper() if "_" in film else ""
+    if code in PROJECT_TYPES:
+        return PROJECT_TYPES[code][0]
+    return OLD_TYPES.get(code, "").capitalize()
 CONFIG_NAMES = ("mpPipe_desktop.json", "shotSub_config.json")
 # Shots that are cut references, not worked on (none get tasks either,
 # shotgridTemplate_requirements.md): no folder.
@@ -227,11 +274,56 @@ def film_project_id(h_root, film):
 
 
 def _built(h_root, film):
-    """True if the film has anything on H beyond its pipeline.json."""
+    """True if the film has anything on H beyond its pipeline.json (and
+    pipingHot's own folder: a thumbnail doesn't make a project built)."""
     try:
-        return any(n != FILM_CONFIG for n in os.listdir(os.path.join(h_root, film)))
+        return any(n not in (FILM_CONFIG, PIPINGHOT_DIR)
+                   for n in os.listdir(os.path.join(h_root, film)))
     except OSError:
         return False
+
+
+# The project's thumbnail (dropped on Film folders; user 2026-12-02): every
+# one kept on H, numbered (add only), and the newest sent to ShotGrid.
+PIPINGHOT_DIR = "_pipingHot"
+THUMBNAIL_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")
+
+
+def thumbnail_dir(h_root, film):
+    return os.path.join(h_root, film, PIPINGHOT_DIR, "thumbnails")
+
+
+def latest_thumbnail(h_root, film):
+    """The newest thumbnail on H for the project, or None."""
+    folder = thumbnail_dir(h_root, film)
+    try:
+        found = [n for n in os.listdir(folder) if re.search(r"_v(\d+)\.\w+$", n)]
+    except OSError:
+        return None
+    if not found:
+        return None
+    newest = max(found, key=lambda n: int(re.search(r"_v(\d+)\.\w+$", n).group(1)))
+    return os.path.join(folder, newest)
+
+
+def save_thumbnail(h_root, film, source):
+    """A copy of source on H as <film>_thumbnail_v###.<ext> (never replacing
+    one). Returns its path."""
+    ext = os.path.splitext(source)[1].lower()
+    if ext not in THUMBNAIL_TYPES:
+        raise RuntimeError("%s isn't an image (%s)." % (os.path.basename(source),
+                                                         ", ".join(THUMBNAIL_TYPES)))
+    folder = thumbnail_dir(h_root, film)
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
+    latest = latest_thumbnail(h_root, film)
+    n = int(re.search(r"_v(\d+)\.\w+$", latest).group(1)) + 1 if latest else 1
+    path = os.path.join(folder, "%s_thumbnail_v%03d%s" % (film, n, ext))
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(folder, "%s_thumbnail_v%03d%s" % (film, n, ext))
+    shutil.copyfile(source, path)
+    return path
 
 
 def borrowed_from(h_root, film):
@@ -500,9 +592,9 @@ def film_folder_name(code, film_type):
     Raises ValueError with a message for the user if either is wrong."""
     code = (code or "").strip().upper()
     if not re.match(r"^[A-Z0-9]{2,8}$", code):
-        raise ValueError("The film code should be 2 to 8 letters or numbers, e.g. NWF.")
+        raise ValueError("The project code should be 2 to 8 letters or numbers, e.g. NWF.")
     if film_type not in FILM_TYPES:
-        raise ValueError("The film type should be one of %s." % ", ".join(FILM_TYPES))
+        raise ValueError("The project type should be one of %s." % ", ".join(FILM_TYPES))
     return "%s_%s" % (code, film_type)
 
 
@@ -547,17 +639,33 @@ def films_by_project(h_root):
     return linked
 
 
-def create_project(sg, name):
-    """A new ShotGrid project for a new film: {id, name}. Refuses a name a
-    project (archived ones included) already has. Projects use no seats;
-    people are added on pipingHot's People tab."""
+def create_project(sg, name, kind=None, log=print):
+    """A new ShotGrid project for a new film / class: {id, name}. Refuses a
+    name a project (archived ones included) already has. Projects use no
+    seats; people are added on pipingHot's People tab. kind (a
+    PROJECT_TYPES code) sets the project's Type on ShotGrid, adding Class /
+    Film / Major Project to the site's list once; if ShotGrid won't, the
+    project is made without it (the folder name holds the type anyway)."""
     name = (name or "").strip()
     if not name:
         raise RuntimeError("Give the new ShotGrid project a name.")
     if sg.find("Project", [["name", "is", name]], ["name"]):
         raise RuntimeError("ShotGrid already has a project called %s: pick it instead, or "
                            "choose another name." % name)
-    made = sg.create("Project", {"name": name})
+    data = {"name": name}
+    sg_type = PROJECT_TYPES.get(kind, (None, None))[1]
+    if sg_type:
+        try:
+            props = sg.schema_field_read("Project", "sg_type")["sg_type"]["properties"]
+            values = list(props.get("valid_values", {}).get("value") or [])
+            if sg_type not in values:
+                sg.schema_field_update("Project", "sg_type", {"valid_values": values + [sg_type]})
+                log("ShotGrid: Project Type now has %s" % sg_type)
+            data["sg_type"] = sg_type
+        except Exception as e:      # noqa: BLE001 (the project still gets made)
+            log("ShotGrid wouldn't add %s to its Project Type list (%s): made without a Type."
+                % (sg_type, e))
+    made = sg.create("Project", data)
     return {"id": made["id"], "name": name}
 
 

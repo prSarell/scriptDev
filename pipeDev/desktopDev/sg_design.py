@@ -38,6 +38,10 @@ FILM, ASSIGNMENT = "film", "assignment"
 TYPE_VALUES = {FILM: "Film", ASSIGNMENT: "Assignment"}   # Sequence.sg_sequence_type
 OMITTED, ACTIVE = "omt", "wtg"                            # Shot.sg_status_list
 DUE = "Due"                                               # an assignment's milestone Task
+# The project's own due date (Film folders, next to New project; user
+# 2026-12-02). Project.end_date can't be set through the API, so it's a
+# project milestone Task like the staff-named ones.
+PROJECT_DUE = "Project due"
 # Departments (LOCKED 2026-10-30, PIPE_RULES) and the Tasks each brings,
 # the ones the pipe publishes to (publishTool_api.SHOT_TASKS / ASSET_TASKS).
 SHOT_DEPARTMENTS = (("Layout", ("Layout",)), ("Animation", ("Blocking", "Final")),
@@ -60,7 +64,7 @@ _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 def new_design():
     return {"departments": list(DEPARTMENTS), "extra_tasks": [], "milestones": [],
-            "sequences": []}
+            "sequences": [], "due": ""}
 
 
 def normal(design):
@@ -69,6 +73,7 @@ def normal(design):
     d.update(copy.deepcopy(design or {}))
     d["departments"] = [x for x in DEPARTMENTS if x in d["departments"]]
     d["extra_tasks"] = [t.strip() for t in d["extra_tasks"] if t and t.strip()]
+    d["due"] = (d.get("due") or "").strip()
     return d
 
 
@@ -102,9 +107,14 @@ def validate(design):
         for ms in _seq_milestones(seq):
             if ms["due"] and not _DATE.match(ms["due"]):
                 problems.append("%s: '%s' isn't a date (YYYY-MM-DD)." % (name, ms["due"]))
+    if d["due"] and not _DATE.match(d["due"]):
+        problems.append("Project due date: '%s' isn't a date (YYYY-MM-DD)." % d["due"])
     for ms in d["milestones"]:
         if not (ms.get("name") or "").strip():
             problems.append("A project milestone has no name.")
+        elif ms["name"].strip().lower() == PROJECT_DUE.lower():
+            problems.append("'%s' is the project's own due date (next to New project): give "
+                            "the milestone another name." % PROJECT_DUE)
         if ms.get("due") and not _DATE.match(ms["due"]):
             problems.append("%s: '%s' isn't a date (YYYY-MM-DD)." % (ms.get("name"), ms["due"]))
     return problems
@@ -136,6 +146,19 @@ def save_design(h_root, film, design):
     return path
 
 
+def save_due(h_root, film, due):
+    """Only the project's due date into its saved design (the rest of the
+    saved design, and any unsaved edits in the window, untouched)."""
+    due = (due or "").strip()
+    if due and not _DATE.match(due):
+        raise ValueError("'%s' isn't a date (YYYY-MM-DD)." % due)
+    design = load_design(h_root, film)
+    if design["due"] == due:
+        return None
+    design["due"] = due
+    return save_design(h_root, film, design)
+
+
 # ---------------------------------------------------------------------------
 # Templates (shared on H, no dates)
 # ---------------------------------------------------------------------------
@@ -147,6 +170,7 @@ def template_folder(h_root):
 def as_template(design):
     """The design without its dates: next year's dates are entered fresh."""
     d = normal(design)
+    d["due"] = ""
     for ms in d["milestones"]:
         ms["due"] = ""
     for seq in d["sequences"]:
@@ -332,6 +356,9 @@ def plan(design, state, project_id, only_students=False):
                                 ms, {"sequence": name})
     if not only_students:
         project_tasks = tasks_on.get((None, None), {})
+        if d["due"]:
+            _plan_milestone(p, project_tasks, {"name": PROJECT_DUE, "due": d["due"]},
+                            {"sequence": None})
         for ms in d["milestones"]:
             _plan_milestone(p, project_tasks, {"name": ms["name"].strip(), "due": ms.get("due")},
                             {"sequence": None})
