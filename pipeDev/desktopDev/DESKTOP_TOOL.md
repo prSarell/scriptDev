@@ -122,6 +122,18 @@ The project lead: "It's going to need a UI for a few things."
   Every run puts a pipingHot icon on the desktop (Windows: a shortcut
   with `pipingHot.ico`; macOS: a small `pipingHot.app` with the icon), so
   teachers open it from there afterwards. The macOS one isn't tested yet.
+  For teachers **without** Maya (needs Python from python.org).
+- **The pipe install puts it on the desktop** (user, 2026-12-02: "add it
+  the install functionality for the pipe"). `pipelineInstaller/install.py`
+  copies `build_zip.DESKTOP_FILES` to `Documents\maya\pipingHot` and makes
+  a pipingHot desktop icon that runs it on **Maya's own Python** (mayapy:
+  PySide6 with Maya, shotgun_api3 with mpToolSet), so no separate Python.
+  It also remakes the **Gaffer** desktop icon when Gaffer is installed
+  (user: "pipe should put a gaffer button on the desktop too").
+  `uninstall.py` removes pipingHot and its icon (Gaffer's goes with
+  `gaffer/uninstall.py`). Tested on Bean 2026-12-02 (Windows).
+  **Before the pipe goes to students:** pipingHot is staff only, so the
+  student install must leave it out.
   Development launchers: a packaged app (PyInstaller) comes next.
 
 ## Still open

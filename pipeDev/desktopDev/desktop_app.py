@@ -437,6 +437,12 @@ def main():
         try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RMIT.pipingHot")
+            # Started from the desktop icon on Maya's Python (a console
+            # program): hide its console. Never a terminal it shares.
+            kernel = ctypes.windll.kernel32
+            console = kernel.GetConsoleWindow()
+            if console and kernel.GetConsoleProcessList((ctypes.c_uint * 2)(), 2) == 1:
+                ctypes.windll.user32.ShowWindow(console, 0)
         except Exception:
             pass
     app = QtWidgets.QApplication(sys.argv)

@@ -15,6 +15,7 @@ Zip layout (unzip anywhere, drag install.py onto the Maya viewport):
     mpPipe/install.py, uninstall.py, shelf_config.py, version.txt
     mpPipe/scripts/*.py
     mpPipe/icons/*.png
+    mpPipe/pipingHot/...   (the staff desktop tool, DESKTOP_FILES)
     mpPipe/gaffer/install.py, uninstall.py, gaffer-<version>-windows.zip
 
 gaffer/ is Gaffer itself (user 2026-11-24: "part of the pipeline bundle ...
@@ -84,6 +85,14 @@ SCRIPTS = [
     ("pipeDev/scoutDev", "scout_worker.py"),
     ("pipeDev/scoutDev", "scout_ui.py"),
 ]
+# pipingHot, the staff desktop tool (user, 2026-12-02: "add it to the install
+# functionality for the pipe"). Goes in the zip as mpPipe/pipingHot/...;
+# install.py copies it to Documents\maya\pipingHot and puts its icon on the
+# desktop. It runs on Maya's own Python, so it needs no Python of its own.
+DESKTOP_DIR = "pipeDev/desktopDev"
+DESKTOP_FILES = ["desktop_app.py", "h_sync.py", "asset_tasks.py",
+                 "mayaProjectTemplate/workspace.mel",
+                 "icons/pipingHot.png", "icons/pipingHot.ico"]
 SHELF_DIR = os.path.join(REPO, "shelfDev", "mpPipe")
 # Every shelf the package installs (2026-10-23: mpLayout added; 2026-10-30:
 # mpModel; 2026-11-13: mpLighting). The first
@@ -151,6 +160,9 @@ def build(with_gaffer=True):
                         "%s/%s" % (TOP, config_name(i, shelf_dir))))
     for folder, name in SCRIPTS:
         entries.append((os.path.join(REPO, *folder.split("/"), name), "%s/scripts/%s" % (TOP, name)))
+    for rel in DESKTOP_FILES:
+        entries.append((os.path.join(REPO, *(DESKTOP_DIR.split("/") + rel.split("/"))),
+                        "%s/pipingHot/%s" % (TOP, rel)))
     for icons in [os.path.join(d, "icons") for d in SHELF_DIRS]:
         for name in sorted(os.listdir(icons)):
             if name.lower().endswith(".png"):

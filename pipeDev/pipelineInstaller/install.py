@@ -3,6 +3,9 @@ mpPipe Installer (staff testing)
 ================================
 Drag and drop this file onto the Maya viewport to install the film
 pipeline tools (Publish, Build, layout tools, renderSub) and the mpPipe, mpLayout, mpModel and mpLighting shelves.
+It also puts two icons on the desktop: pipingHot (the staff desktop tool,
+copied to Documents\\maya\\pipingHot, run on this Maya's Python) and, when
+Gaffer is installed (gaffer/install.py), Gaffer.
 
 Works from the unzipped mpPipe package (scripts/ and icons/ beside this
 file), or straight from the scriptDev repo (pipeDev/pipelineInstaller/),
@@ -150,18 +153,32 @@ def _read_version(root):
         return f.read().strip()
 
 
+def _package_desktop(root):
+    """[(source, path inside pipingHot)] from the package's pipingHot folder."""
+    top = os.path.join(root, "pipingHot")
+    found = []
+    for folder, _, names in os.walk(top):
+        for name in names:
+            if "__pycache__" not in folder:
+                src = os.path.join(folder, name)
+                found.append((src, os.path.relpath(src, top).replace("\\", "/")))
+    return sorted(found)
+
+
 def _sources(root):
-    """(script files, icons folders, shelf configs, build label): from the
-    unzipped package this file sits in, or from the repo's source folders
-    when it's run from pipeDev/pipelineInstaller (same list as build_zip).
-    One shelf per config: mpPipe, then mpLayout (2026-10-23), mpModel (2026-10-30), mpLighting (2026-11-13)."""
+    """(script files, icons folders, shelf configs, build label, pipingHot
+    files): from the unzipped package this file sits in, or from the repo's
+    source folders when it's run from pipeDev/pipelineInstaller (same list
+    as build_zip). One shelf per config: mpPipe, then mpLayout (2026-10-23),
+    mpModel (2026-10-30), mpLighting (2026-11-13)."""
     scripts_dir = os.path.join(root, "scripts")
     if os.path.isdir(scripts_dir):
         scripts = [os.path.join(scripts_dir, n) for n in sorted(os.listdir(scripts_dir))
                    if n.lower().endswith(".py")]
         configs = [os.path.join(root, n) for n in sorted(os.listdir(root))
                    if n.startswith("shelf_config") and n.endswith(".py")]
-        return (scripts, [os.path.join(root, "icons")], configs, _read_version(root))
+        return (scripts, [os.path.join(root, "icons")], configs, _read_version(root),
+                _package_desktop(root))
     if not os.path.isfile(os.path.join(root, "build_zip.py")):
         raise RuntimeError("No scripts folder next to this installer (%s). Use the "
                            "unzipped mpPipe package, or the repo's pipelineInstaller." % root)
@@ -175,17 +192,168 @@ def _sources(root):
         sys.path.remove(root)
     scripts = [os.path.join(build_zip.REPO, *(folder.split("/") + [name]))
                for folder, name in build_zip.SCRIPTS]
-    missing = [p for p in scripts if not os.path.isfile(p)]
+    desktop = [(os.path.join(build_zip.REPO, *(build_zip.DESKTOP_DIR.split("/") + rel.split("/"))),
+                rel) for rel in build_zip.DESKTOP_FILES]
+    missing = [p for p in scripts + [src for src, _ in desktop] if not os.path.isfile(p)]
     if missing:
         raise RuntimeError("Missing source files:\n  " + "\n  ".join(missing))
     version = "from repo %s (%s)" % (datetime.now().strftime("%Y-%m-%d %H:%M"),
                                      build_zip._git_hash())
     return (scripts, [os.path.join(d, "icons") for d in build_zip.SHELF_DIRS],
-            [os.path.join(d, "shelf_config.py") for d in build_zip.SHELF_DIRS], version)
+            [os.path.join(d, "shelf_config.py") for d in build_zip.SHELF_DIRS], version,
+            desktop)
+
+
+# ---------------------------------------------------------------------------
+# Desktop icons (user, 2026-12-02): pipingHot, the staff desktop tool, and
+# Gaffer.
+# ---------------------------------------------------------------------------
+
+_PIPINGHOT = "pipingHot"
+_NO_WINDOW = 0x08000000                 # subprocess: no console flash on Windows
+
+
+def _pipinghot_dir():
+    """Documents\\maya\\pipingHot (per user, no admin rights needed)."""
+    return os.path.join(os.path.normpath(cmds.internalVar(userAppDir=True)), _PIPINGHOT)
+
+
+def _mayapy():
+    """This Maya's Python: pipingHot runs on it (PySide6 comes with Maya,
+    shotgun_api3 with mpToolSet), so teachers with Maya need no other
+    Python. Teachers without Maya use pipingHot_windows.bat instead."""
+    location = os.environ.get("MAYA_LOCATION") or os.path.dirname(os.path.dirname(sys.executable))
+    name = "mayapy.exe" if os.name == "nt" else "mayapy"
+    return os.path.normpath(os.path.join(location, "bin", name))
+
+
+def _powershell(script):
+    """Run a PowerShell script; its output, or None if it failed."""
+    import subprocess
+    try:
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                               "-Command", script], capture_output=True, text=True,
+                              timeout=60, creationflags=_NO_WINDOW, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip()
+
+
+def _windows_shortcut(name, target, arguments, folder, icon, description):
+    """A <name>.lnk on the desktop (wherever Windows keeps it, OneDrive
+    included). Paths go in as environment variables, so no quoting.
+    Returns its path, or None."""
+    env = {"PH_TARGET": target, "PH_ARGS": arguments, "PH_DIR": folder,
+           "PH_ICON": icon, "PH_DESC": description, "PH_NAME": name + ".lnk"}
+    os.environ.update(env)
+    try:
+        return _powershell(
+            "$l = Join-Path ([Environment]::GetFolderPath('Desktop')) $env:PH_NAME; "
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($l); "
+            "$s.TargetPath = $env:PH_TARGET; $s.Arguments = $env:PH_ARGS; "
+            "$s.WorkingDirectory = $env:PH_DIR; $s.IconLocation = $env:PH_ICON + ',0'; "
+            "$s.WindowStyle = 7; $s.Description = $env:PH_DESC; $s.Save(); $l") or None
+    finally:
+        for key in env:
+            os.environ.pop(key, None)
+
+
+def _mac_app(name, command, icon_png):
+    """~/Desktop/<name>.app running command, with icon_png as its icon.
+    Returns its path."""
+    import subprocess
+    import tempfile
+    app = os.path.join(os.path.expanduser("~"), "Desktop", name + ".app")
+    if os.path.isdir(app):
+        shutil.rmtree(app)
+    os.makedirs(os.path.join(app, "Contents", "MacOS"))
+    os.makedirs(os.path.join(app, "Contents", "Resources"))
+    exe = os.path.join(app, "Contents", "MacOS", name)
+    with open(exe, "w") as f:
+        f.write("#!/bin/bash\nexec %s\n" % command)
+    os.chmod(exe, 0o755)
+    with open(os.path.join(app, "Contents", "Info.plist"), "w") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n'
+                "<key>CFBundleName</key><string>%s</string>\n"
+                "<key>CFBundleIdentifier</key><string>au.edu.rmit.%s</string>\n"
+                "<key>CFBundleExecutable</key><string>%s</string>\n"
+                "<key>CFBundleIconFile</key><string>%s</string>\n"
+                "<key>CFBundlePackageType</key><string>APPL</string>\n</dict></plist>\n"
+                % (name, name, name, name))
+    iconset = os.path.join(tempfile.mkdtemp(), name + ".iconset")
+    os.makedirs(iconset)
+    try:
+        for size in (16, 32, 128, 256):
+            for scale in (1, 2):
+                if size * scale <= 256:
+                    suffix = "@2x" if scale == 2 else ""
+                    subprocess.run(["sips", "-z", str(size * scale), str(size * scale), icon_png,
+                                    "--out", os.path.join(iconset, "icon_%dx%d%s.png"
+                                                          % (size, size, suffix))],
+                                   capture_output=True, check=True)
+        subprocess.run(["iconutil", "-c", "icns", iconset, "-o",
+                        os.path.join(app, "Contents", "Resources", name + ".icns")],
+                       capture_output=True, check=True)
+    except (OSError, subprocess.SubprocessError):
+        pass                                # no icon: the app still opens
+    return app
+
+
+def _install_pipinghot(files):
+    """Copy pipingHot to Documents\\maya\\pipingHot (replacing the last copy)
+    and put its icon on the desktop. Returns (folder, desktop icon or
+    None)."""
+    dest = _pipinghot_dir()
+    if os.path.isdir(dest):
+        shutil.rmtree(dest, ignore_errors=True)
+    for src, rel in files:
+        dst = os.path.join(dest, *rel.split("/"))
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+    app = os.path.join(dest, "desktop_app.py")
+    if os.name == "nt":
+        link = _windows_shortcut(_PIPINGHOT, _mayapy(), '"%s"' % app, dest,
+                                 os.path.join(dest, "icons", "pipingHot.ico"),
+                                 "pipingHot: the pipe's staff desktop tool")
+    elif sys.platform == "darwin":
+        link = _mac_app(_PIPINGHOT, '"%s" "%s"' % (_mayapy(), app),
+                        os.path.join(dest, "icons", "pipingHot.png"))
+    else:
+        link = None
+    return dest, link
+
+
+def _gaffer_shortcut():
+    """Remake the Gaffer launcher and its desktop icon when Gaffer is
+    installed (gaffer/install.py, a separate 1.6 GB install). Returns a
+    line for the summary."""
+    try:
+        import importlib
+        import gafferSend
+        importlib.reload(gafferSend)
+        gaffer, arnold = gafferSend.settings()
+        if not gaffer:
+            return "not installed (drag gaffer/install.py in for it)"
+        gafferSend.write_launcher(gaffer, arnold)
+        return "Gaffer" if gafferSend.make_shortcut(gaffer) else "couldn't be made"
+    except Exception as e:
+        return "couldn't be made: %s" % e
+
+
+def install_desktop(desktop_files):
+    """The desktop part of the install, on its own: pipingHot + Gaffer.
+    Returns (manifest lines, summary lines)."""
+    folder, link = _install_pipinghot(desktop_files)
+    manifest = ["dir:%s" % folder.replace("\\", "/")]
+    if link:
+        manifest.append("link:%s" % link.replace("\\", "/"))
+    summary = ["  pipingHot: %s -> %s" % ("desktop icon" if link else "no desktop icon", folder),
+               "  Gaffer:    desktop icon %s" % _gaffer_shortcut()]
+    return manifest, summary
 
 
 def _install(root):
-    script_files, icons_dirs, shelf_configs, version = _sources(root)
+    script_files, icons_dirs, shelf_configs, version, desktop_files = _sources(root)
     scripts = _copy_files(script_files, _scripts_dir())
     icons = []
     for icons_dir in icons_dirs:
@@ -194,6 +362,7 @@ def _install(root):
     shelf = ", ".join("%s (%d buttons)" % s for s in shelves)
     buttons = sum(n for _, n in shelves)
     usersetup, scratch_var = _patch_usersetup()
+    desktop_manifest, desktop_summary = install_desktop(desktop_files)
 
     with open(os.path.join(_prefs_dir(), _MANIFEST_NAME), "w", encoding="utf-8") as f:
         for name, _ in shelves:
@@ -201,6 +370,8 @@ def _install(root):
         f.write("usersetup:%s\n" % usersetup)
         for path in scripts + icons:
             f.write("file:%s\n" % path)
+        for line in desktop_manifest:
+            f.write(line + "\n")
 
     warnings = _check_dependencies()
     summary = (
@@ -209,9 +380,10 @@ def _install(root):
         "  Icons:   %d -> %s\n"
         "  Shelves: %s, %d buttons in all\n"
         "  Startup: userSetup.py sets PIPE_SCRATCH (now: %s)\n"
+        "%s\n"
         % (" (build %s)" % version if version else "", len(scripts), _scripts_dir(),
            len(icons), _icons_dir(), shelf, buttons,
-           scratch_var or "set when you open a scene"))
+           scratch_var or "set when you open a scene", "\n".join(desktop_summary)))
     if warnings:
         summary += "\nCheck before publishing:\n" + "\n".join("  - " + w for w in warnings) + "\n"
     summary += ("\nFirst run: set the H drive and Scratch drive in the tool.\n"
