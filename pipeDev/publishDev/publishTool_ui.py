@@ -793,7 +793,7 @@ class PublishToolUI(QtWidgets.QDialog):
             return
         self._roll_shot = key
         try:
-            roll = anim.animation_roll(ctx["film"], ctx["shot"], self._roots()[0])
+            roll = anim.animation_roll(ctx["film"], ctx["shot"], self._roots()[0], seq=ctx.get("seq"))
         except Exception:
             roll = None
         if not roll:

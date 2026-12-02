@@ -674,13 +674,20 @@ def export_camera(camera, plan, start, end, scene_path, formats=()):
 # ---------------------------------------------------------------------------
 
 def find_shotgrid_shot(plan, h_root):
-    """Return the ShotGrid Shot whose code matches the shot folder.
+    """Return the ShotGrid Shot whose code matches the shot folder, in the
+    sequence folder it's in (plan["seq"]) when two share a name: an
+    assignment shot is named by the student number, so a student has an
+    s1234567 in every assignment (pipingHot, user 2026-12-02).
     (Later: read the Shot ID from shot.json — spec "The ID rule".)"""
     film_config = api.load_film_config(h_root, plan["film"])
     sg = api._shotgrid().get_connection()
     project = {"type": "Project", "id": film_config["shotgrid_project_id"]}
-    shots = sg.find("Shot", [["project", "is", project]], ["id", "code"])
+    shots = sg.find("Shot", [["project", "is", project]], ["id", "code", "sg_sequence"])
     matches = [s for s in shots if api._match_key(s["code"]) == api._match_key(plan["shot"])]
+    if len(matches) > 1 and plan.get("seq"):
+        in_seq = [s for s in matches if api._match_key((s.get("sg_sequence") or {}).get("name")
+                                                       or "") == api._match_key(plan["seq"])]
+        matches = in_seq or matches
     if not matches:
         raise PublishError("No ShotGrid shot matches the folder '%s' in %s."
                            % (plan["shot"], film_config.get("shotgrid_project_name", project)))

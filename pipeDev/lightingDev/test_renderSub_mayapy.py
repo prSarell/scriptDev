@@ -35,7 +35,7 @@ check("lighting check follows the timeline", rs.frames_for("check") == rs.check_
 # A pipe shot: the edit on ShotGrid, not the timeline (user, 2026-12-01).
 import publishTool_anim as _anim, tempfile as _tf
 _real_sg_range = _anim.shotgrid_shot_range
-_anim.shotgrid_shot_range = lambda film, shot, h: (1001, 1081)
+_anim.shotgrid_shot_range = lambda film, shot, h, seq=None: (1001, 1081)
 _shot_scene = os.path.join(_tf.mkdtemp(), "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_120",
                            "scenes", "lighting", "scout", "light_001.ma")
 os.makedirs(os.path.dirname(_shot_scene))
@@ -44,7 +44,7 @@ cmds.file(save=True, type="mayaAscii")
 check("pipe shot: whole shot = the ShotGrid edit (1001-1081), not the timeline (1001-1010)",
       rs.frames_for("shot") == list(range(1001, 1082)) and rs.shot_range_source() == "ShotGrid edit")
 check("... the lighting check too", rs.frames_for("check") == rs.check_frames(1001, 1081))
-_anim.shotgrid_shot_range = lambda film, shot, h: None
+_anim.shotgrid_shot_range = lambda film, shot, h, seq=None: None
 rs._SHOT_RANGES.clear()
 check("no edit range on ShotGrid: the timeline",
       rs.frames_for("shot") == list(range(1001, 1011)) and rs.shot_range_source() == "timeline")

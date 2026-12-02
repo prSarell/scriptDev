@@ -1821,8 +1821,8 @@ def _roll_range(shot_dir):
             return None
         place = pub.pipe_place(shot_dir)
         h_root = pub.resolve_root(pub.get_root(pub.H_DRIVE))
-        roll = anim.animation_roll(place["film"], place["name"], h_root)
-        shot = anim.shotgrid_shot_range(place["film"], place["name"], h_root)
+        roll = anim.animation_roll(place["film"], place["name"], h_root, seq=place["group"])
+        shot = anim.shotgrid_shot_range(place["film"], place["name"], h_root, seq=place["group"])
     except Exception:
         return None
     if not (roll and shot and any(roll)):

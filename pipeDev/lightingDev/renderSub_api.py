@@ -403,7 +403,8 @@ def shotgrid_range(scene=None):
         try:
             import publishTool_anim as anim
             found = anim.shotgrid_shot_range(place["film"], place["name"],
-                                             pub.resolve_root(pub.get_root(pub.H_DRIVE)))
+                                             pub.resolve_root(pub.get_root(pub.H_DRIVE)),
+                                             seq=place["group"])
         except Exception:
             return None         # not remembered: try again next time
         _SHOT_RANGES[place["folder"]] = found

@@ -627,7 +627,7 @@ class ShotSub(object):
         if place["kind"] == "shot":
             import publishTool_camera
             entity = publishTool_camera.find_shotgrid_shot(
-                {"film": place["film"], "shot": place["name"]}, h_root)
+                {"film": place["film"], "shot": place["name"], "seq": place["group"]}, h_root)
             entity = dict(entity, type="Shot")
         else:
             entity = dict(api.find_shotgrid_asset(

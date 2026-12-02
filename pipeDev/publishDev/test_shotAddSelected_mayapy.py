@@ -231,7 +231,7 @@ w.roll_chk["pre"].setChecked(False)
 w.roll_chk["post"].setChecked(False)
 # FX rows start with Animation's roll from the ShotGrid Shot (2026-12-01).
 real_roll = anim.animation_roll
-anim.animation_roll = lambda film, shot, h: (30, 10)
+anim.animation_roll = lambda film, shot, h, seq=None: (30, 10)
 saved_for = [r.get("publish_for") for r in w._rows]
 for r in w._rows:
     if r["code"] == anim.ANIM_CODE:

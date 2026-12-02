@@ -157,8 +157,8 @@ check("an FX publish leaves the Shot's roll alone",
       not [u for u in updates if u[0] == "Shot" and "sg_preroll" in u[2]])
 
 # --- Build: an FX scene's timeline covers Animation's roll ------------------
-anim.animation_roll = lambda film, shot, h: (30, 10)
-anim.shotgrid_shot_range = lambda film, shot, h: (1001, 1081)
+anim.animation_roll = lambda film, shot, h, seq=None: (30, 10)
+anim.shotgrid_shot_range = lambda film, shot, h, seq=None: (1001, 1081)
 api.get_root = lambda key: H if key == api.H_DRIVE else SC
 shot_dir = os.path.join(SC, *shot_rel)
 check("Build in an FX scene: the shot plus Animation's preroll / post-roll (971-1091)",

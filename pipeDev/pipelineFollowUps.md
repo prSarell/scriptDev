@@ -10,6 +10,17 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Shots with the same name in different sequences (2026-12-02).**
+      pipingHot's assignments name each student's shot by their number,
+      so a student has an s1234567 in every assignment
+      (`pipeDev/desktopDev/DESKTOP_TOOL.md` "Sequences, assignments ...").
+      BUILT: `publishTool_camera.find_shotgrid_shot` matches the shot's
+      sequence folder when two share a name; Publish, renderSub, Build's
+      roll/range and shotSub pass it. Test `test_shotSameName_mayapy`.
+      Hand test: after the first pipingHot Apply with an assignment,
+      publish from two assignments' s-number shots; each Version lands on
+      its own Shot.
+
 - [ ] **START HERE 2026-12-02: the dress still explodes at 1001.** Anim
       v023's dress cache (published 17:37 as Animation, 971-1091, preroll
       30 / post-roll 10, export started at the sim's own start 971) shows

@@ -864,9 +864,10 @@ def edit_shot_range(edit):
     return FIRST_FRAME, FIRST_FRAME + int(length) - 1
 
 
-def shotgrid_shot_range(film, shot, h_root):
-    """(start, end) of a shot from its edit on ShotGrid, or None."""
-    sg_shot = cam.find_shotgrid_shot({"film": film, "shot": shot}, h_root)
+def shotgrid_shot_range(film, shot, h_root, seq=None):
+    """(start, end) of a shot from its edit on ShotGrid, or None. seq: its
+    sequence folder (shot names repeat across assignments)."""
+    sg_shot = cam.find_shotgrid_shot({"film": film, "shot": shot, "seq": seq}, h_root)
     return edit_shot_range(cam.shot_edit_range(api._shotgrid().get_connection(), sg_shot))
 
 
@@ -900,9 +901,9 @@ def shot_roll(sg_shot):
     return tuple(int(data.get(f) or 0) for f in ROLL_FIELDS)
 
 
-def animation_roll(film, shot, h_root):
+def animation_roll(film, shot, h_root, seq=None):
     """Animation's (preroll, post-roll) for a shot from ShotGrid, or None."""
-    return shot_roll(cam.find_shotgrid_shot({"film": film, "shot": shot}, h_root))
+    return shot_roll(cam.find_shotgrid_shot({"film": film, "shot": shot, "seq": seq}, h_root))
 
 
 # The timeline showing the preroll range (user, 2026-12-01: "a button next
