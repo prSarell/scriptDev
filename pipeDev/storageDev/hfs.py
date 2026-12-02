@@ -1,0 +1,305 @@
+"""
+hfs: every way the pipe looks at or writes to H goes through here, so H
+can be a drive (the T7, an external drive), a server, or the cloud
+(Google Drive now; RMIT's storage later) with the rest of the pipe the
+same (user 2026-12-03: students may get "scratch to drive or scratch to
+cloud or scratch to server", not settled until well into next year).
+
+Which one is decided by the H path itself:
+- a normal path (G:\\H, \\\\server\\share\\H): plain files, as always;
+- "gdrive:<folder id>" (e.g. gdrive:1eYo...\\NWF_SHF\\maya\\...): that
+  folder on Google Drive. Paths still join and split like Windows paths,
+  so the pipe builds them the same way for every kind of H.
+
+The rules it keeps (pipeDev/CLAUDE.md 3 and 4): H behaves like the T7.
+Publish adds files and never replaces or deletes anyone's; a publish is
+done only when every file is confirmed on H (Google Drive: its checksum);
+scratch holds only what a scene uses, never a copy of H.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import time
+
+CLOUD_PREFIX = "gdrive:"
+CACHE_SECONDS = 30          # how long a cloud folder listing is trusted
+CHUNK = 8 * 1024 * 1024     # upload / download piece size
+
+
+class HError(RuntimeError):
+    pass
+
+
+def is_cloud(path):
+    return str(path or "").lower().startswith(CLOUD_PREFIX)
+
+
+def _parts(path):
+    """gdrive:<id>\\a\\b -> (id, ['a', 'b'])."""
+    rest = os.path.normpath(str(path))[len(CLOUD_PREFIX):]
+    bits = [b for b in rest.replace("/", "\\").split("\\") if b]
+    if not bits:
+        raise HError("Not a Google Drive H path: %s" % path)
+    return bits[0], bits[1:]
+
+
+def md5_of(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Google Drive H
+# ---------------------------------------------------------------------------
+
+class CloudH(object):
+    """H on Google Drive, through a store (gdrive.Drive, or a fake one in
+    tests) that can: children(folder_id), make_folder(parent_id, name),
+    upload(local, parent_id, name) -> item, download(file_id, local),
+    read(file_id) -> bytes, delete(file_id), lock(file_id)."""
+
+    def __init__(self, store):
+        self.store = store
+        self._listing = {}          # folder id -> (time, [items])
+
+    # -- finding things --
+    def children(self, folder_id, fresh=False):
+        got = self._listing.get(folder_id)
+        if got and not fresh and time.time() - got[0] < CACHE_SECONDS:
+            return got[1]
+        items = self.store.children(folder_id)
+        self._listing[folder_id] = (time.time(), items)
+        return items
+
+    def forget(self, folder_id=None):
+        if folder_id is None:
+            self._listing.clear()
+        else:
+            self._listing.pop(folder_id, None)
+
+    def item(self, path, fresh=False):
+        """The Drive item at path ({'id', 'name', 'mimeType', ...}), or
+        None. Folders named the same are treated as one (the first); two
+        files with one name is an error, never a guess."""
+        root, names = _parts(path)
+        node = {"id": root, "name": root, "mimeType": FOLDER}
+        for i, name in enumerate(names):
+            if node["mimeType"] != FOLDER:
+                return None
+            found = [c for c in self.children(node["id"], fresh) if c["name"] == name]
+            if not found:
+                return None
+            files = [c for c in found if c["mimeType"] != FOLDER]
+            if len(files) > 1 and i == len(names) - 1:
+                raise HError("Two files called %s on H (Google Drive): %s" % (name, path))
+            node = next((c for c in found if c["mimeType"] == FOLDER), found[0])
+        return node
+
+    def folder_id(self, path, make=False):
+        """The id of the folder at path; make=True makes missing folders."""
+        root, names = _parts(path)
+        node_id = root
+        for name in names:
+            found = [c for c in self.children(node_id) if c["name"] == name
+                     and c["mimeType"] == FOLDER]
+            if not found:
+                found = [c for c in self.children(node_id, fresh=True) if c["name"] == name
+                         and c["mimeType"] == FOLDER]
+            if found:
+                node_id = found[0]["id"]
+                continue
+            if not make:
+                return None
+            made = self.store.make_folder(node_id, name)
+            self.forget(node_id)
+            node_id = made["id"]
+        return node_id
+
+    # -- os-like --
+    def exists(self, path):
+        return self.item(path) is not None
+
+    def isdir(self, path):
+        it = self.item(path)
+        return bool(it) and it["mimeType"] == FOLDER
+
+    def isfile(self, path):
+        it = self.item(path)
+        return bool(it) and it["mimeType"] != FOLDER
+
+    def listdir(self, path):
+        it = self.item(path)
+        if not it or it["mimeType"] != FOLDER:
+            raise HError("No folder on H (Google Drive): %s" % path)
+        return sorted(set(c["name"] for c in self.children(it["id"])))
+
+    def read_bytes(self, path):
+        it = self.item(path)
+        if not it or it["mimeType"] == FOLDER:
+            raise HError("No file on H (Google Drive): %s" % path)
+        return self.store.read(it["id"])
+
+    def download(self, path, local):
+        """Copy a file from H to scratch (Build's copies)."""
+        it = self.item(path)
+        if not it or it["mimeType"] == FOLDER:
+            raise HError("No file on H (Google Drive): %s" % path)
+        folder = os.path.dirname(local)
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder)
+        self.store.download(it["id"], local)
+        if it.get("md5Checksum") and md5_of(local) != it["md5Checksum"]:
+            os.remove(local)
+            raise HError("%s didn't download completely; try again." % path)
+        return local
+
+    # -- adding (Publish) --
+    def add(self, local, path):
+        """Upload one file to H, never replacing one: returns the Drive
+        item once Google's checksum matches the file on scratch."""
+        parent = self.folder_id(os.path.dirname(path), make=True)
+        name = os.path.basename(path)
+        if any(c["name"] == name for c in self.children(parent, fresh=True)):
+            raise HError("Already on H: %s" % path)
+        item = self.store.upload(local, parent, name)
+        self.forget(parent)
+        try:
+            if item.get("md5Checksum") != md5_of(local):
+                raise HError("%s didn't arrive on H intact (checksum differs)." % path)
+            same = [c for c in self.children(parent, fresh=True) if c["name"] == name]
+            if len(same) > 1:
+                raise HError("Someone published %s at the same moment." % path)
+        except Exception:
+            self.store.delete(item["id"])
+            self.forget(parent)
+            raise
+        try:
+            self.store.lock(item["id"])
+        except Exception:       # noqa: BLE001 (locking is best effort on Drive)
+            pass
+        return item
+
+    def remove_own(self, items):
+        """Take back files this publish just added (a failed publish)."""
+        for item in items:
+            try:
+                self.store.delete(item["id"])
+            except Exception:   # noqa: BLE001
+                pass
+        self.forget()
+
+
+FOLDER = "application/vnd.google-apps.folder"
+_CLOUD = {}
+
+
+def cloud():
+    """The signed-in Google Drive H (signs in the first time)."""
+    if "h" not in _CLOUD:
+        import gdrive
+        _CLOUD["h"] = CloudH(gdrive.Drive())
+    return _CLOUD["h"]
+
+
+def use_cloud(cloud_h):
+    """Tests: put a CloudH over a fake store in place of Google Drive."""
+    if cloud_h is None:
+        _CLOUD.pop("h", None)
+    else:
+        _CLOUD["h"] = cloud_h
+
+
+# ---------------------------------------------------------------------------
+# The calls the pipe makes (plain files or Google Drive, by the path)
+# ---------------------------------------------------------------------------
+
+def exists(path):
+    return cloud().exists(path) if is_cloud(path) else os.path.exists(path)
+
+
+def isdir(path):
+    return cloud().isdir(path) if is_cloud(path) else os.path.isdir(path)
+
+
+def isfile(path):
+    return cloud().isfile(path) if is_cloud(path) else os.path.isfile(path)
+
+
+def listdir(path):
+    if is_cloud(path):
+        return cloud().listdir(path)
+    return os.listdir(path)
+
+
+def read_text(path, encoding="utf-8"):
+    if is_cloud(path):
+        return cloud().read_bytes(path).decode(encoding)
+    with open(path, encoding=encoding) as f:
+        return f.read()
+
+
+def read_json(path):
+    return json.loads(read_text(path))
+
+
+def fetch(path, local):
+    """A copy of an H file at local (on scratch)."""
+    if is_cloud(path):
+        return cloud().download(path, local)
+    folder = os.path.dirname(local)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder)
+    shutil.copy2(path, local)
+    return local
+
+
+def lock_local(path):
+    # "Locked" on a drive = the read-only file attribute (spec 4: OPEN).
+    os.chmod(path, stat.S_IREAD | stat.S_IRGRP | stat.S_IROTH)
+
+
+def unlock_local(path):
+    os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+
+
+def send(pairs):
+    """Add [(local file on scratch, H path)] to H in that order, each
+    locked. Adds only: if any H path is already there, nothing is sent.
+    If one fails, the ones this call already sent are taken back, so a
+    half-sent publish never stays on H. Returns the H paths written."""
+    there = [dst for _, dst in pairs if exists(dst)]
+    if there:
+        raise HError("Already on the H drive, so nothing was published (someone may "
+                     "have published at the same moment; publish again):\n%s"
+                     % "\n".join(there[:5]))
+    sent, cloud_items, local_done = [], [], []
+    try:
+        for src, dst in pairs:
+            if is_cloud(dst):
+                cloud_items.append(cloud().add(src, dst))
+            else:
+                folder = os.path.dirname(dst)
+                if not os.path.isdir(folder):
+                    os.makedirs(folder)
+                shutil.copy2(src, dst)
+                local_done.append(dst)
+                lock_local(dst)
+            sent.append(dst)
+    except Exception as e:
+        for dst in local_done:
+            try:
+                unlock_local(dst)
+                os.remove(dst)
+            except OSError:
+                pass
+        if cloud_items:
+            cloud().remove_own(cloud_items)
+        raise HError("Copying the publish to the H drive failed, so nothing was "
+                     "published: %s" % e)
+    return sent

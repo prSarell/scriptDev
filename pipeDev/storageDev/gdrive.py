@@ -259,5 +259,82 @@ class Drive(object):
                 return sorted(out, key=lambda f: f["name"].lower())
 
 
+    # -- writing (hfs.CloudH's store calls) --
+    def make_folder(self, parent_id, name):
+        body = json.dumps({"name": name, "mimeType": FOLDER, "parents": [parent_id]}).encode()
+        return self.request("POST", API + "/files",
+                            {"fields": FILE_FIELDS, "supportsAllDrives": "true"},
+                            body=body, headers={"Content-Type": "application/json"})
+
+    def upload(self, local, parent_id, name, chunk=8 * 1024 * 1024):
+        """Resumable upload (any size). Returns the new item, with Google's
+        md5Checksum of what it stored."""
+        size = os.path.getsize(local)
+        meta = json.dumps({"name": name, "parents": [parent_id]}).encode()
+        url = (UPLOAD_API + "/files?" + urllib.parse.urlencode(
+            {"uploadType": "resumable", "fields": FILE_FIELDS, "supportsAllDrives": "true"}))
+        req = urllib.request.Request(url, data=meta, method="POST")
+        req.add_header("Authorization", "Bearer " + self._access())
+        req.add_header("Content-Type", "application/json; charset=UTF-8")
+        req.add_header("X-Upload-Content-Length", str(size))
+        try:
+            with self.opener(req) as r:
+                session = r.headers["Location"]
+        except urllib.error.HTTPError as e:
+            raise DriveError("Google Drive refused the upload of %s (%s): %s"
+                             % (name, e.code, e.read().decode(errors="replace")[:300]))
+        with open(local, "rb") as f:
+            start = 0
+            while True:
+                piece = f.read(chunk)
+                end = start + len(piece) - 1
+                req = urllib.request.Request(session, data=piece, method="PUT")
+                req.add_header("Authorization", "Bearer " + self._access())
+                if size:
+                    req.add_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+                try:
+                    with self.opener(req) as r:
+                        return json.loads(r.read().decode())      # 200/201: all there
+                except urllib.error.HTTPError as e:
+                    if e.code != 308:                               # 308: send the next piece
+                        raise DriveError("Uploading %s failed (%s): %s" % (
+                            name, e.code, e.read().decode(errors="replace")[:300]))
+                start = end + 1
+
+    def read(self, file_id):
+        return self.request("GET", "%s/files/%s" % (API, file_id),
+                            {"alt": "media", "supportsAllDrives": "true"}, raw=True)
+
+    def download(self, file_id, local):
+        url = "%s/files/%s?%s" % (API, file_id, urllib.parse.urlencode(
+            {"alt": "media", "supportsAllDrives": "true"}))
+        req = urllib.request.Request(url)
+        req.add_header("Authorization", "Bearer " + self._access())
+        tmp = local + ".part"
+        try:
+            with self.opener(req) as r, open(tmp, "wb") as f:
+                for block in iter(lambda: r.read(1024 * 1024), b""):
+                    f.write(block)
+        except urllib.error.HTTPError as e:
+            raise DriveError("Downloading from Google Drive failed (%s)." % e.code)
+        os.replace(tmp, local)
+        return local
+
+    def delete(self, file_id):
+        self.request("DELETE", "%s/files/%s" % (API, file_id), {"supportsAllDrives": "true"})
+
+    def lock(self, file_id):
+        """Drive's nearest to read-only: a content restriction (an editor
+        can still lift it on the website)."""
+        body = json.dumps({"contentRestrictions": [
+            {"readOnly": True, "reason": "Published by the pipe: add a new version instead."}]})
+        self.request("PATCH", "%s/files/%s" % (API, file_id),
+                     {"supportsAllDrives": "true", "fields": "id"},
+                     body=body.encode(), headers={"Content-Type": "application/json"})
+
+
+UPLOAD_API = "https://www.googleapis.com/upload/drive/v3"
+
+
 def is_folder(item):
     return item.get("mimeType") == FOLDER
