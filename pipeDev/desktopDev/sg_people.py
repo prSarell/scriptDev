@@ -28,8 +28,9 @@ import re
 
 STUDENT_ID = re.compile(r"^s\d{7}$", re.IGNORECASE)
 RMIT_ID = re.compile(r"^[se]\d{5,8}$", re.IGNORECASE)
-# A student number anywhere in a class-list cell: s1234567 or 1234567.
-_CLASS_ID = re.compile(r"(?<![A-Za-z0-9])s?(\d{7})(?![0-9])", re.IGNORECASE)
+# An RMIT ID anywhere in a class-list cell: a student's s1234567 or
+# 1234567, or staff's e131988 (the e is needed: staff lists, 2026-12-03).
+_CLASS_ID = re.compile(r"(?<![A-Za-z0-9])(?:(e\d{5,8})|s?(\d{7}))(?![0-9])", re.IGNORECASE)
 _LOGIN_ID = re.compile(r"^(s\d{7})(?:@|$)", re.IGNORECASE)
 USER_FIELDS = ["name", "login", "email", "sg_rmit_id", "permission_rule_set", "projects",
                "sg_status_list", "firstname", "lastname"]
@@ -50,6 +51,11 @@ def student_id_of(user):
         if m:
             return m.group(1).lower()
     return None
+
+
+def student_email(rmit_id):
+    """A student's RMIT email from their ID; staff (e...) have no guessable one."""
+    return STUDENT_EMAIL % rmit_id if STUDENT_ID.match(rmit_id or "") else ""
 
 
 def is_staff(user):
@@ -303,7 +309,7 @@ def _class_rows(rows, seen):
         for c in row:
             m = _CLASS_ID.search(c)
             if m:
-                sid = "s" + m.group(1)
+                sid = m.group(1).lower() if m.group(1) else "s" + m.group(2)
                 break
         if not sid or sid in seen:
             continue
@@ -335,7 +341,7 @@ def new_people_csv(source, students):
         return None
     import sheet_csv
     rows = [(s.get("first", ""), s.get("last", ""),
-             s.get("email") or "%s@student.rmit.edu.au" % s["id"], s["id"])
+             s.get("email") or student_email(s["id"]), s["id"])
             for s in students]
     return sheet_csv.write_csv(sheet_csv.out_path(source, "not on shotgrid", several=True),
                                PEOPLE_CSV_HEADER, rows)

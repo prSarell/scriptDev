@@ -91,6 +91,14 @@ students = sg_people.read_class_list(csv_path)
 check("class list: IDs with or without s, names joined, repeats once",
       [(s["id"], s["name"]) for s in students] ==
       [("s1234567", "Ann Lee"), ("s7654321", "Bob Ng"), ("s1111111", "Cat Wu")])
+staff_csv = os.path.join(tmp, "staff.csv")
+with open(staff_csv, "w") as f:
+    f.write("ID,First Name,Last Name,Email\nE102587,Luke,Richardson,\nJob 1234,Not,Anyone,\n")
+staff = sg_people.read_class_list(staff_csv)
+check("class list: staff e-numbers read too; no student email guessed for staff",
+      [(s["id"], s["name"]) for s in staff] == [("e102587", "Luke Richardson")]
+      and sg_people.student_email("e102587") == ""
+      and sg_people.student_email("s1234567") == "s1234567@student.rmit.edu.au")
 people = sg_people.site_people(sg)
 sg.find_one("HumanUser", [["id", "is", ann["id"]]])["projects"] = [{"type": "Project", "id": PID}]
 extra = sg.add("HumanUser", name="Dan", login="s2222222@student.rmit.edu.au", sg_status_list="act",

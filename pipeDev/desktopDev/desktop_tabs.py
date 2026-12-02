@@ -676,7 +676,7 @@ class PeopleTab(FilmBoundTab):
                 "seat.\n\nNo: they go in a CSV for the ShotGrid site's People Import instead."
                 % (os.path.basename(path), len(missing), len(students), _short(
                     ("%s %s" % (s["id"], s["name"])).strip() for s in missing))):
-            people = [dict(s, email=s.get("email") or sg_people.STUDENT_EMAIL % s["id"])
+            people = [dict(s, email=s.get("email") or sg_people.student_email(s["id"]))
                       for s in missing]
             self._after_new = lambda: self._match_list(path, students, offer=False)
             self._add_new(people, "artist")
