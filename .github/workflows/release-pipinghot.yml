@@ -1,0 +1,48 @@
+name: Release pipingHot
+
+# pipingHot, the staff desktop tool (pipeDev/desktopDev). Staff without Maya
+# install and update it with one line in a terminal:
+#   Windows:  irm https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.ps1 | iex
+#   macOS:    curl -fsSL https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.sh | bash
+# and pipingHot offers each new release itself. No ShotGrid key in it (the
+# release is public), so no secrets and no student-release approval: it's
+# not a student release.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pipeDev/desktopDev/**
+      - .github/workflows/release-pipinghot.yml
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build pipingHot
+        run: python3 pipeDev/desktopDev/build_pipinghot.py dist
+
+      - name: Update the pipingHot release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pipingHot-latest
+          name: pipingHot (staff desktop tool)
+          body: |
+            pipingHot, the pipe's staff desktop tool. Staff without Maya paste one line into a terminal to install or update it:
+
+            Windows (PowerShell): `irm https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.ps1 | iex`
+
+            macOS (Terminal): `curl -fsSL https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.sh | bash`
+
+            Staff with Maya get it with the pipe install. pipingHot offers its own updates after that.
+          files: |
+            dist/pipingHot.zip
+            dist/install.ps1
+            dist/install.sh
+            dist/version.txt
+          make_latest: false

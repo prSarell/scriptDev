@@ -36,6 +36,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import h_sync  # noqa: E402
 import desktop_tabs  # noqa: E402
+import updater  # noqa: E402
 
 APP_NAME = "pipingHot"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
@@ -390,6 +391,51 @@ class MainWindow(QtWidgets.QMainWindow):
             self.restoreGeometry(geometry)
         else:
             self.resize(900, 620)
+        # Its own updates (terminal installs only, see updater.py).
+        self.update_btn = QtWidgets.QPushButton()
+        self.update_btn.hide()
+        self.update_btn.clicked.connect(self._update)
+        self.statusBar().addPermanentWidget(self.update_btn)
+        version = updater.installed_version()
+        if version:
+            self.setWindowTitle("%s  (%s)" % (APP_NAME, version))
+            self.run(lambda log: updater.check(), done=self._update_found)
+
+    # -- its own updates ------------------------------------------------------
+
+    def _update_found(self, latest):
+        if latest:
+            self.latest = latest
+            self.update_btn.setText("Update to %s" % latest)
+            self.update_btn.setToolTip("A newer pipingHot is out. Updating takes a minute; "
+                                       "then pipingHot restarts.")
+            self.update_btn.show()
+
+    def _update(self):
+        if self.busy:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Wait for the current job to "
+                                                              "finish, then update.")
+            return
+        if QtWidgets.QMessageBox.question(
+                self, APP_NAME, "Update pipingHot to %s?\n\nIt restarts afterwards." % self.latest) \
+                != QtWidgets.QMessageBox.Yes:
+            return
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Updating...")
+        self.run(lambda log: updater.update(log=log), done=self._updated,
+                 failed=self._update_failed, log=self.statusBar().showMessage)
+
+    def _updated(self, version):
+        self.settings.setValue("geometry", self.saveGeometry())
+        updater.restart()
+        QtWidgets.QApplication.instance().quit()
+
+    def _update_failed(self, message):
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Update to %s" % self.latest)
+        QtWidgets.QMessageBox.warning(self, APP_NAME, "The update didn't finish, so pipingHot "
+                                      "is as it was:\n\n%s\n\nOr paste the install command "
+                                      "into a terminal again." % message)
 
     def run(self, fn, *args, done=None, failed=None, log=None):
         job = _Job(fn, *args)

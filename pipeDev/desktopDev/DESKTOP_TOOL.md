@@ -172,11 +172,43 @@ The project lead: "It's going to need a UI for a few things."
   student install must leave it out.
   Development launchers: a packaged app (PyInstaller) comes next.
 
+## Installing and updating it (DECIDED 2026-12-02)
+
+The project lead, on a one-line terminal install for staff without Maya:
+"I like that a lot."
+
+- **Staff with Maya:** the pipe install (above). That copy updates when
+  the pipe is reinstalled.
+- **Staff without Maya:** paste one line into a terminal; again to update:
+  - Windows (PowerShell): `irm https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.ps1 | iex`
+  - macOS (Terminal): `curl -fsSL https://github.com/prSarell/scriptDev/releases/download/pipingHot-latest/install.sh | bash`
+  `install.ps1` / `install.sh` put everything in one per-user folder, no
+  admin rights (`%LOCALAPPDATA%\pipingHot`, `~/Applications/pipingHot`):
+  `app\`, `uv\` (uv 0.9.5, fetches Python), `python\` (3.12), `.venv\`
+  (`requirements_desktop.txt`, from PyPI, so no git), and the desktop
+  icon. Removing it = deleting that folder and the icon.
+- **It updates itself:** a terminal install has `app\version.txt`; on
+  start pipingHot checks the release (`updater.py`) and shows **Update to
+  <version>** in the status bar; one click downloads it, updates the
+  packages and restarts. Versions are the commit's UTC date-time + hash.
+- **The release:** `.github/workflows/release-pipinghot.yml` runs
+  `build_pipinghot.py` on every change to `pipeDev/desktopDev` on main
+  and updates the release `pipingHot-latest` (zip, both installers,
+  version.txt; not the repo's "latest"). No secrets and no student-release
+  approval: no ShotGrid key goes in (public).
+- Tested on Bean 2026-12-02: the Windows install from the local zip (22 s,
+  Python 3.12.12, PySide6 6.8.1, shotgun_api3 3.10.5), the update from a
+  stand-in release, the window on uv's Python. **Not yet:** the real
+  release (exists once this reaches main), the macOS script, an
+  RMIT-managed staff laptop (scripts or uv may be blocked).
+- **The ShotGrid key** for staff without Maya: `mpPipe_desktop.json` in
+  `~/.mpPipe/`, handed over separately, until teachers sign in through
+  Autodesk.
+
 ## Still open
 
-- How it's packaged (PyInstaller app) and installed on staff machines;
-  code signing (unsigned apps are warned about on macOS and may be
-  blocked on managed Windows).
+- Code signing: the terminal install runs no unsigned app (it's Python),
+  but managed machines may still block PowerShell scripts or uv.
 - Teachers need Manager (or Admin) on the ShotGrid site to add people to
   projects and create shots; check each teacher's permission group.
 - The mirror between the T7 H and the shared H (SharePoint / Dropbox),

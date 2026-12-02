@@ -94,6 +94,10 @@ Both `mpToolSet/` and `studio4AnimToolset/` are automatically zipped and publish
   - Workflow: `.github/workflows/release-studio4anim.yml`
   - Release tag: `studio4anim-latest` (does not affect the repo's overall "latest release", which stays pinned to mpToolSet)
   - Student download URL: `github.com/prSarell/scriptDev/releases/tag/studio4anim-latest`
+- **pipingHot** (staff desktop tool, not a student release)
+  - Workflow: `.github/workflows/release-pipinghot.yml`, on changes to `pipeDev/desktopDev/` (no secrets, no approval)
+  - Release tag: `pipingHot-latest` (not the repo's "latest")
+  - Staff without Maya install/update with one terminal line (`install.ps1` / `install.sh`); pipingHot offers its updates itself. See `pipeDev/desktopDev/DESKTOP_TOOL.md`.
 
 ## Contributors and git workflow
 
