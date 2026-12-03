@@ -30,7 +30,7 @@ CACHE_SECONDS = 30          # how long a cloud folder listing is trusted
 CHUNK = 8 * 1024 * 1024     # upload / download piece size
 
 
-class HError(RuntimeError):
+class HError(OSError):          # so "not there" is handled like a missing file
     pass
 
 
@@ -93,6 +93,16 @@ class CloudH(object):
         items = self.store.children(folder_id)
         self._listing[folder_id] = (time.time(), items)
         return items
+
+    def children_many(self, folder_ids, workers=16):
+        """children() of many folders at once (Google answers each request
+        in about a quarter of a second, so one at a time is slow)."""
+        folder_ids = list(folder_ids)
+        if len(folder_ids) < 2:
+            return [self.children(f) for f in folder_ids]
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(workers, len(folder_ids))) as pool:
+            return list(pool.map(self.children, folder_ids))
 
     def forget(self, folder_id=None):
         if folder_id is None:
@@ -252,6 +262,103 @@ def listdir(path):
     if is_cloud(path):
         return cloud().listdir(path)
     return os.listdir(path)
+
+
+def getsize(path):
+    if is_cloud(path):
+        it = cloud().item(path)
+        if not it or it["mimeType"] == FOLDER:
+            raise OSError("No file on H (Google Drive): %s" % path)
+        return int(it.get("size") or 0)
+    return os.path.getsize(path)
+
+
+def created(path):
+    """When a file arrived on H, in seconds (what Build calls publish
+    time). A drive: the file's creation time on Windows (copy2 keeps the
+    modified time of the original); Google Drive: its createdTime."""
+    if is_cloud(path):
+        it = cloud().item(path)
+        if not it:
+            raise OSError("No file on H (Google Drive): %s" % path)
+        import calendar
+        stamp = (it.get("createdTime") or it.get("modifiedTime") or "1970-01-01T00:00:00")
+        whole, _, frac = stamp.rstrip("Z").partition(".")
+        secs = calendar.timegm(time.strptime(whole, "%Y-%m-%dT%H:%M:%S"))
+        return secs + (float("0." + frac) if frac.isdigit() else 0.0)
+    st = os.stat(path)
+    return st.st_ctime if os.name == "nt" else st.st_mtime
+
+
+def walk(top):
+    """os.walk (top down) for either kind of H; nothing if top isn't there."""
+    if not is_cloud(top):
+        for entry in os.walk(top):
+            yield entry
+        return
+    h = cloud()
+    it = h.item(top)
+    if not it or it["mimeType"] != FOLDER:
+        return
+    stack = [(top, it["id"])]
+    while stack:
+        path, folder_id = stack.pop(0)
+        kids = h.children(folder_id)
+        dirs = sorted(set(c["name"] for c in kids if c["mimeType"] == FOLDER))
+        files = sorted(set(c["name"] for c in kids if c["mimeType"] != FOLDER))
+        yield path, dirs, files
+        by_name = {}
+        for c in kids:
+            if c["mimeType"] == FOLDER:
+                by_name.setdefault(c["name"], c["id"])
+        stack[0:0] = [(os.path.join(path, d), by_name[d]) for d in dirs]
+
+
+def walk_all(tops):
+    """Every (dirpath, dirnames, filenames) under each of tops, like
+    os.walk on each (tops that aren't there give nothing). On Google Drive
+    each level of folders is asked for at once, so many small folders
+    (every asset's scenes\\<dept>\\<login>\\) take seconds, not minutes."""
+    tops = list(tops)
+    local = [t for t in tops if not is_cloud(t)]
+    out = [entry for t in local for entry in os.walk(t)]
+    remote = [t for t in tops if is_cloud(t)]
+    if not remote:
+        return out
+    h = cloud()
+    # Find the tops: their parents are listed together, a level at a time.
+    level = []
+    parents = sorted(set(os.path.dirname(t) for t in remote))
+    parent_ids = dict(zip(parents, [h.folder_id(p) for p in parents]))
+    known = [p for p in parents if parent_ids[p]]
+    listed = dict(zip(known, h.children_many(parent_ids[p] for p in known)))
+    for t in remote:
+        kids = listed.get(os.path.dirname(t)) or []
+        match = [c for c in kids if c["name"] == os.path.basename(t) and c["mimeType"] == FOLDER]
+        if match:
+            level.append((t, match[0]["id"]))
+    while level:
+        all_kids = h.children_many(fid for _, fid in level)
+        nxt = []
+        for (path, _), kids in zip(level, all_kids):
+            dirs, seen = [], set()
+            for c in sorted(kids, key=lambda c: c["name"]):
+                if c["mimeType"] == FOLDER and c["name"] not in seen:
+                    seen.add(c["name"])
+                    dirs.append(c["name"])
+                    nxt.append((os.path.join(path, c["name"]), c["id"]))
+            files = sorted(set(c["name"] for c in kids if c["mimeType"] != FOLDER))
+            out.append((path, dirs, files))
+        level = nxt
+    return out
+
+
+def open_text(path, encoding="utf-8", errors=None):
+    """open(path, "r") for either kind of H (a file object to read)."""
+    if is_cloud(path):
+        import io
+        return io.StringIO(cloud().read_bytes(path).decode(encoding, errors or "strict"))
+    return open(path, "r", encoding=encoding, errors=errors)
 
 
 def read_text(path, encoding="utf-8"):

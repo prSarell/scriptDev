@@ -22,6 +22,9 @@ class FakeDriveStore(object):
     def _new(self, **item):
         self.next += 1
         item["id"] = "id%d" % self.next
+        # Each new item a second later than the last, like real uploads.
+        item.setdefault("createdTime", "2026-12-03T10:%02d:%02d.000Z"
+                        % divmod(self.next % 3600, 60))
         self.items[item["id"]] = item
         return item
 

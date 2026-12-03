@@ -34,7 +34,7 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/drive/v3"
 SCOPE = "https://www.googleapis.com/auth/drive"
 FOLDER = "application/vnd.google-apps.folder"
-FILE_FIELDS = "id,name,mimeType,size,md5Checksum,modifiedTime,parents"
+FILE_FIELDS = "id,name,mimeType,size,md5Checksum,modifiedTime,createdTime,parents"
 CLIENT_FILE = "gdrive_client_secret.json"
 TOKEN_FILE = "gdrive_token.json"
 

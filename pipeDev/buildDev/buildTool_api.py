@@ -39,6 +39,7 @@ if os.path.isdir(_PUBLISH_DIR) and _PUBLISH_DIR not in sys.path:
 
 import publishTool_api as pub
 from publishTool_api import PublishError as BuildError   # same "student can fix" error
+hfs = pub.hfs        # H as files or Google Drive (storageDev, 2026-12-03)
 import pipeEnv                                            # $PIPE_SCRATCH reference paths
 
 MANIFEST_NAME = "build_manifest.json"   # in <shot>/assets/, records what was pulled
@@ -228,25 +229,35 @@ def list_published(h_root, film):
     """
     assets_dir = os.path.join(h_root, film, "maya", "assets")
     groups = {}
-    for asset_type, asset in pub.list_h_assets(h_root, film):
-        scenes = os.path.join(assets_dir, asset_type, asset, "scenes")
+    assets = pub.list_h_assets(h_root, film)
+    scenes_of = dict((os.path.normcase(os.path.join(assets_dir, t, a, "scenes")), (t, a))
+                     for t, a in assets)
+    # Every asset's scenes folder at once (Google Drive: one request per
+    # level, not per folder).
+    walked = hfs.walk_all(os.path.join(assets_dir, t, a, "scenes") for t, a in assets)
+    for dirpath, dirnames, filenames in walked:
         # Publishes are in scenes\<dept>\<login>\ (spec §4g) and, before
         # 2026-11-23, scenes\<login>\: both are read.
-        for dirpath, dirnames, filenames in os.walk(scenes):
-            login = os.path.basename(dirpath)
-            for name in filenames:
-                m = PUBLISHED_RE.match(name)
-                # Only in the publisher's own folder, named for this asset.
-                if (not m or m.group("asset").lower() != asset.lower()
-                        or m.group("login").lower() != login.lower()):
-                    continue
-                code = m.group("code")
-                key = (asset_type, asset, code)
-                entry = groups.setdefault(key, {
-                    "asset_type": asset_type, "asset": asset, "code": code,
-                    "versions": {}, "info": {}})
-                _add_version(entry, login.lower(), int(m.group("version")),
-                             os.path.join(dirpath, name))
+        here = os.path.normcase(dirpath)
+        owner = next((v for k, v in scenes_of.items()
+                      if here == k or here.startswith(k + os.sep)), None)
+        if not owner:
+            continue
+        asset_type, asset = owner
+        login = os.path.basename(dirpath)
+        for name in filenames:
+            m = PUBLISHED_RE.match(name)
+            # Only in the publisher's own folder, named for this asset.
+            if (not m or m.group("asset").lower() != asset.lower()
+                    or m.group("login").lower() != login.lower()):
+                continue
+            code = m.group("code")
+            key = (asset_type, asset, code)
+            entry = groups.setdefault(key, {
+                "asset_type": asset_type, "asset": asset, "code": code,
+                "versions": {}, "info": {}})
+            _add_version(entry, login.lower(), int(m.group("version")),
+                         os.path.join(dirpath, name))
     result = []
     for key in sorted(groups, key=lambda k: (k[0], k[1].lower(),
                                              DEPT_CODES.index(k[2]) if k[2] in DEPT_CODES else 99)):
@@ -274,7 +285,7 @@ def _walk_shot_publishes(scenes):
     person's scenes\\<dept>\\<login>\\ (spec §4g) and, before 2026-11-23,
     scenes\\<login>\\. Callers match the folder's name to the login in the
     file name, so nothing else counts."""
-    for dirpath, dirnames, filenames in os.walk(scenes):
+    for dirpath, dirnames, filenames in hfs.walk_all([scenes]):     # a level at a time
         yield dirpath, filenames
 
 
@@ -323,7 +334,7 @@ CACHE_RE = re.compile(r"^(?P<item>.+)_(?P<dept>anim|fx)_v(?P<version>\d{3})\.(?P
 
 def _read_json(path):
     try:
-        with open(path, "r") as f:
+        with hfs.open_text(path) as f:
             return json.load(f)
     except (IOError, OSError, ValueError):
         return None
@@ -351,14 +362,14 @@ def _cache_people(caches, fmt):
     the per-department folders (spec §4g) and, for Alembic, the per-person
     ones from before 2026-11-23 (Animation's)."""
     people = []
-    for name in sorted(os.listdir(caches)):
+    for name in sorted(hfs.listdir(caches)):
         folder = os.path.join(caches, name)
-        if not os.path.isdir(folder):
+        if not hfs.isdir(folder):
             continue
         if name.lower() in [d.lower() for d in pub.DEPT_FOLDERS]:
             people += [(login, os.path.join(folder, login), name.lower())
-                       for login in sorted(os.listdir(folder))
-                       if os.path.isdir(os.path.join(folder, login))]
+                       for login in sorted(hfs.listdir(folder))
+                       if hfs.isdir(os.path.join(folder, login))]
         elif fmt == "abc":
             people.append((name, folder, "anim"))
     return people
@@ -377,12 +388,12 @@ def list_shot_caches(h_root, film, seq, shot, department=None):
     groups = {}
     for fmt in CACHE_FORMATS:
         caches = os.path.join(shot_folder(h_root, film, seq, shot), "cache", CACHE_FOLDERS[fmt])
-        if not os.path.isdir(caches):
+        if not hfs.isdir(caches):
             continue
         for login, folder, dept in _cache_people(caches, fmt):
             if department and dept != department.lower():
                 continue
-            for name in os.listdir(folder):
+            for name in hfs.listdir(folder):
                 if not name.lower().startswith(shot.lower() + "_"):
                     continue
                 m = CACHE_RE.match(name[len(shot) + 1:])
@@ -447,7 +458,7 @@ def label_caches(caches):
 
 def _camera_map_format(path):
     try:
-        with open(path, "r") as f:
+        with hfs.open_text(path) as f:
             return json.load(f).get("format", 1)
     except (IOError, OSError, ValueError):
         return None
@@ -456,8 +467,7 @@ def _camera_map_format(path):
 def publish_time(path):
     """When a file was published. copy2 keeps the source's modified time,
     so use the H-drive file's creation time (Windows) where available."""
-    st = os.stat(path)
-    return st.st_ctime if os.name == "nt" else st.st_mtime
+    return hfs.created(path)        # a drive, or Google Drive's createdTime
 
 
 # ---------------------------------------------------------------------------
@@ -539,7 +549,7 @@ def link_rel_path(asset_type, asset, code, ext):
 def _is_current(link, source):
     """True if link already holds source: the same data (hardlink), or a
     copy made from it (copy2 keeps size and modified time)."""
-    if not (os.path.isfile(link) and os.path.isfile(source)):
+    if not (hfs.isfile(link) and hfs.isfile(source)):
         return False
     if os.path.samefile(link, source):
         return True
@@ -551,7 +561,7 @@ def _lock_publish_folder(maya_dir):
     """Make every file in the publish folder read-only again. Windows keeps
     read-only per piece of data, not per name, so removing a hardlink (which
     needs it writable) unlocks the version it pointed at too."""
-    for dirpath, _, filenames in os.walk(publish_dir(maya_dir)):
+    for dirpath, _, filenames in hfs.walk(publish_dir(maya_dir)):
         for name in filenames:
             path = os.path.join(dirpath, name)
             if os.access(path, os.W_OK):
@@ -573,7 +583,7 @@ def _drive_can_link(path):
 
 
 def _remove_name(path):
-    if os.path.isfile(path):
+    if hfs.isfile(path):
         os.chmod(path, stat.S_IWRITE)
         os.remove(path)
 
@@ -594,7 +604,7 @@ def link_version(source, link, maya_dir):
                          % (os.path.basename(link), e.strerror or e))
     finally:
         _lock_publish_folder(maya_dir)
-    if not os.path.isdir(os.path.dirname(link)):
+    if not hfs.isdir(os.path.dirname(link)):
         os.makedirs(os.path.dirname(link))
     try:
         os.link(source, link)
@@ -613,9 +623,9 @@ def link_state(shot_dir, entry):
     if not entry or not entry.get("link"):
         return None
     link, source = entry_path(shot_dir, entry), shared_path(shot_dir, entry)
-    if not os.path.isfile(link):
+    if not hfs.isfile(link):
         return MISSING
-    if not os.path.isfile(source):
+    if not hfs.isfile(source):
         return COPY     # version cleared from publish\: the shot still has the data
     if os.path.samefile(link, source):
         return LINKED
@@ -636,7 +646,7 @@ def read_manifest(shot_dir):
 
 def _write_manifest(shot_dir, manifest):
     path = _manifest_path(shot_dir)
-    if not os.path.isdir(os.path.dirname(path)):
+    if not hfs.isdir(os.path.dirname(path)):
         os.makedirs(os.path.dirname(path))
     with open(path, "w") as f:
         json.dump(manifest, f, indent=2, sort_keys=True)
@@ -667,7 +677,7 @@ BOTH_DEPARTMENTS = ("creature",)                # "they may need both"
 
 def _read_json(path):
     try:
-        with open(path, "r") as f:
+        with hfs.open_text(path) as f:
             data = json.load(f)
         return data if isinstance(data, dict) else None
     except (IOError, OSError, ValueError):
@@ -696,12 +706,12 @@ def department_publish(h_root, film, seq, shot, department):
     2026-11-25, when publishes started recording their contents)."""
     folder = os.path.join(shot_folder(h_root, film, seq, shot), "scenes", department)
     found = []
-    if os.path.isdir(folder):
-        for login in os.listdir(folder):
+    if hfs.isdir(folder):
+        for login in hfs.listdir(folder):
             person = os.path.join(folder, login)
-            if not os.path.isdir(person):
+            if not hfs.isdir(person):
                 continue
-            for name in os.listdir(person):
+            for name in hfs.listdir(person):
                 if name.lower().endswith(CONTENTS_SUFFIX):
                     path = os.path.join(person, name)
                     found.append((publish_time(path), path))
@@ -767,7 +777,7 @@ CACHE_TEXTURES = "_textures"
 
 def side_files(path):
     stem = os.path.splitext(path)[0]
-    return [stem + ext for ext in SIDE_FILES if os.path.isfile(stem + ext)]
+    return [stem + ext for ext in SIDE_FILES if hfs.isfile(stem + ext)]
 
 
 def version_files(path):
@@ -780,20 +790,20 @@ def version_files(path):
         return ([path] + _folder_files(os.path.join(os.path.dirname(path), USD_TEXTURES))
                 + _folder_files(os.path.splitext(path)[0] + CACHE_TEXTURES))
     found = [path] + side_files(path)
-    for dirpath, _, filenames in os.walk(texture_folder_of(path)):
+    for dirpath, _, filenames in hfs.walk(texture_folder_of(path)):
         found += [os.path.join(dirpath, n) for n in filenames]
     found += _folder_files(os.path.splitext(path)[0] + CACHE_TEXTURES)
     return found
 
 
 def _copy_if_changed(source, dest):
-    if os.path.isfile(dest) and os.path.getsize(dest) == os.path.getsize(source):
+    if hfs.isfile(dest) and hfs.getsize(dest) == hfs.getsize(source):
         return False
-    if not os.path.isdir(os.path.dirname(dest)):
+    if not hfs.isdir(os.path.dirname(dest)):
         os.makedirs(os.path.dirname(dest))
-    if os.path.isfile(dest):
+    if hfs.isfile(dest):
         os.chmod(dest, stat.S_IWRITE)
-    shutil.copy2(source, dest)
+    hfs.fetch(source, dest)          # from H (a drive, or Google Drive)
     os.chmod(dest, stat.S_IREAD)
     return True
 
@@ -805,7 +815,7 @@ def copy_published(source, maya_dir):
     the publish. Returns (dest, copied)."""
     dest = os.path.join(publish_dir(maya_dir), *_maya_rel(source).split("/"))
     textures = texture_folder_of(source)
-    for dirpath, _, filenames in os.walk(textures):
+    for dirpath, _, filenames in hfs.walk(textures):
         for name in filenames:
             src = os.path.join(dirpath, name)
             _copy_if_changed(src, os.path.join(texture_folder_of(dest),
@@ -814,7 +824,7 @@ def copy_published(source, maya_dir):
         _copy_if_changed(side, os.path.splitext(dest)[0] + os.path.splitext(side)[1])
     # A USD cache's own textures, beside it (publishTool_outputs.finish_cache_usd).
     own = os.path.splitext(source)[0] + CACHE_TEXTURES
-    for dirpath, _, filenames in os.walk(own):
+    for dirpath, _, filenames in hfs.walk(own):
         for name in filenames:
             src = os.path.join(dirpath, name)
             _copy_if_changed(src, os.path.join(os.path.splitext(dest)[0] + CACHE_TEXTURES,
@@ -1014,7 +1024,7 @@ _REQUIRES_MAYA = re.compile(r'^requires maya "(\d{4})')
 
 def saved_in_maya(path):
     """The Maya version (e.g. 2027) a .ma was saved in, or None."""
-    if not path.lower().endswith(".ma") or not os.path.isfile(path):
+    if not path.lower().endswith(".ma") or not hfs.isfile(path):
         return None
     try:
         with open(path, "r", errors="replace") as f:
@@ -1110,7 +1120,7 @@ def _build_asset(shot_dir, published, vid, replace=False):
         done.append("removed unused shader leftovers %s" % ", ".join(cleared))
 
     same = bool(entry) and entry_version_id(entry) == vid
-    restored = bool(same and entry.get("shared") and not os.path.isfile(previous))
+    restored = bool(same and entry.get("shared") and not hfs.isfile(previous))
     relinked = bool(same and not restored and link_state(shot_dir, entry) in (MISSING, STALE))
     dest = pull(shot_dir, published, vid)
     if not entry:
@@ -1227,10 +1237,10 @@ def shots_using(maya_dir):
     build manifest under one film's maya folder on scratch."""
     used = {}
     seq_dir = os.path.join(maya_dir, "sequences")
-    if not os.path.isdir(seq_dir):
+    if not hfs.isdir(seq_dir):
         return used
-    for seq in os.listdir(seq_dir):
-        for shot in os.listdir(os.path.join(seq_dir, seq)) if os.path.isdir(
+    for seq in hfs.listdir(seq_dir):
+        for shot in hfs.listdir(os.path.join(seq_dir, seq)) if hfs.isdir(
                 os.path.join(seq_dir, seq)) else []:
             shot_dir = os.path.join(seq_dir, seq, shot)
             for entry in read_manifest(shot_dir).values():
@@ -1259,7 +1269,7 @@ def unused_versions(paths, maya_dir):
         if key in seen:
             continue    # replaced by more than one shot
         seen.add(key)
-        if os.path.isfile(path) and key not in used and key not in in_scene \
+        if hfs.isfile(path) and key not in used and key not in in_scene \
                 and key.startswith(os.path.normcase(publish_dir(maya_dir)) + os.sep):
             result.append(path)
     return result
@@ -1278,8 +1288,8 @@ def repair_scene(h_root):
     Returns (fixed, not_fixed) as lists of messages."""
     fixed, not_fixed = [], []
     for node, written, full, resolved in scene_references():
-        path = resolved if os.path.isfile(resolved) else full
-        if os.path.isfile(path):
+        path = resolved if hfs.isfile(resolved) else full
+        if hfs.isfile(path):
             continue
         if pipeEnv.uses_var(written) and not pipeEnv.current():
             not_fixed.append("%s: %s isn't set, so this scene can't tell which drive to "
@@ -1294,7 +1304,7 @@ def repair_scene(h_root):
             continue
         if len(rel) > 3 and rel[1] == "maya" and rel[2] == PUBLISH_FOLDER:
             source = os.path.join(h_root, rel[0], "maya", *rel[3:])
-            if not os.path.isfile(source):
+            if not hfs.isfile(source):
                 not_fixed.append("%s: not on the H drive either (%s)." % (name, source))
                 continue
             dest, _ = copy_published(source, os.path.join(root, rel[0], "maya"))
@@ -1305,7 +1315,7 @@ def repair_scene(h_root):
             # A rig's fixed name in the shot: the manifest says which version.
             entry = _linked_entry(root, rel, path)
             source = os.path.join(h_root, rel[0], "maya", *entry["shared"].split("/"))
-            if not os.path.isfile(source):
+            if not hfs.isfile(source):
                 not_fixed.append("%s: v%03d isn't on the H drive (%s)."
                                  % (name, entry["version"], source))
                 continue
@@ -1337,7 +1347,7 @@ def _repair_stages(h_root):
     fixed, not_fixed = [], []
     for transform, shape, written in usd_stages():
         path = _absolute(written)
-        if written and os.path.isfile(path):
+        if written and hfs.isfile(path):
             if _repair_stage_layers(transform, shape, path):
                 fixed.append("%s: its edit layers were missing; made again (edits not "
                              "saved before are gone)." % transform.split("|")[-1])
@@ -1354,7 +1364,7 @@ def _repair_stages(h_root):
             not_fixed.append("%s: missing, and not a pulled publish (%s)." % (name, path))
             continue
         source = os.path.join(h_root, rel[0], "maya", *rel[3:])
-        if not os.path.isfile(source):
+        if not hfs.isfile(source):
             not_fixed.append("%s: not on the H drive either (%s)." % (name, source))
             continue
         copy_usd(source, os.path.join(root, rel[0], "maya"))
@@ -1378,7 +1388,7 @@ def _repair_stage_layers(transform, shape, source):
     published = {"asset_type": asset_type, "asset": asset, "code": code}
     shot_dir = os.path.dirname(os.path.dirname(shot_layer))
     edit = asset_edit_layer_path(maya_dir_of_shot(shot_dir), asset_type, asset, code)
-    if os.path.isfile(shot_layer) and os.path.isfile(edit):
+    if hfs.isfile(shot_layer) and hfs.isfile(edit):
         return False
     write_stage_layers(shot_dir, published, source)
     cmds.setAttr(shape + ".filePath", "", type="string")    # reload the stage
@@ -1392,8 +1402,8 @@ def _repair_textures(h_root):
     still had its data): pull them again. Returns messages."""
     fixed = []
     for node, written, full, resolved in scene_references():
-        path = resolved if os.path.isfile(resolved) else full
-        if not os.path.isfile(path):
+        path = resolved if hfs.isfile(resolved) else full
+        if not hfs.isfile(path):
             continue
         try:
             root, rel = pub.find_film_folder(path)
@@ -1410,8 +1420,8 @@ def _repair_textures(h_root):
             continue
         on_h, here = texture_folder_of(source), texture_folder_of(local)
         wanted = [os.path.relpath(os.path.join(d, n), on_h)
-                  for d, _, names in os.walk(on_h) for n in names]
-        if not os.path.isfile(source) or all(os.path.isfile(os.path.join(here, w))
+                  for d, _, names in hfs.walk(on_h) for n in names]
+        if not hfs.isfile(source) or all(hfs.isfile(os.path.join(here, w))
                                              for w in wanted):
             continue
         copy_published(source, maya_dir)
@@ -1514,7 +1524,7 @@ def build_other_camera(shot_dir, published, vid):
     key = manifest_key(CAMERA_TYPE, published["asset"], CAMERA_CODE)
     entry = read_manifest(shot_dir).get(key)
     done = []
-    files_there = all(os.path.isfile(os.path.join(shot_dir, *r.split("/")))
+    files_there = all(hfs.isfile(os.path.join(shot_dir, *r.split("/")))
                       for r in files.values())
     label = version_label(published, vid, mark_latest=False)
     if not entry or entry_version_id(entry) != vid or not files_there:
@@ -1545,11 +1555,11 @@ def pull_camera(shot_dir, published, vid):
     files = camera_files(published)
     for part, rel in files.items():
         dest = os.path.join(shot_dir, *rel.split("/"))
-        if not os.path.isdir(os.path.dirname(dest)):
+        if not hfs.isdir(os.path.dirname(dest)):
             os.makedirs(os.path.dirname(dest))
-        if os.path.isfile(dest):
+        if hfs.isfile(dest):
             os.chmod(dest, stat.S_IWRITE)
-        shutil.copy2(published["files"][vid][part], dest)
+        hfs.fetch(published["files"][vid][part], dest)
         os.chmod(dest, stat.S_IWRITE)
 
     key = manifest_key(CAMERA_TYPE, published["asset"], CAMERA_CODE)
@@ -1679,8 +1689,17 @@ def _import_into_root(path, prefix):
     i = 1
     while cmds.namespace(exists=":" + ns):
         ns, i = "%s%d" % (prefix, i), i + 1
-    new = cmds.file(path, i=True, type="mayaAscii", namespace=ns,
-                    returnNewNodes=True, preserveReferences=False) or []
+    temp = None
+    if hfs.is_cloud(path):          # Maya can't read Google Drive: a copy to import
+        import tempfile
+        temp = tempfile.mkdtemp(prefix="pipeImport_")
+        path = hfs.fetch(path, os.path.join(temp, os.path.basename(path)))
+    try:
+        new = cmds.file(path, i=True, type="mayaAscii", namespace=ns,
+                        returnNewNodes=True, preserveReferences=False) or []
+    finally:
+        if temp:
+            shutil.rmtree(temp, ignore_errors=True)
     found = dict((n.split("|")[-1].split(":")[-1], n) for n in new if cmds.objExists(n))
     return ns, found
 
@@ -1746,7 +1765,7 @@ def build_camera(shot_dir, published, vid):
     key = manifest_key(CAMERA_TYPE, published["asset"], CAMERA_CODE)
     entry = read_manifest(shot_dir).get(key)
     done = []
-    files_there = all(os.path.isfile(os.path.join(shot_dir, *r.split("/")))
+    files_there = all(hfs.isfile(os.path.join(shot_dir, *r.split("/")))
                       for r in CAMERA_FILES.values())
     label = version_label(published, vid, mark_latest=False)
     if not entry or entry_version_id(entry) != vid or not files_there:
@@ -1878,13 +1897,13 @@ def list_shot_keys(h_root, film, seq, shot):
             path = os.path.join(dirpath, name)
             keys = path[:-len(".json")] + ".ma"
             try:
-                with open(path, "r") as f:
+                with hfs.open_text(path) as f:
                     data = json.load(f)
             except (IOError, OSError, ValueError):
                 continue
             asset = data.get("asset") or {}
             # Keys, or only unkeyed settings (an asset placed, never keyed).
-            if not (((os.path.isfile(keys) and data.get("curves")) or data.get("settings"))
+            if not (((hfs.isfile(keys) and data.get("curves")) or data.get("settings"))
                     and asset.get("asset") and asset.get("assetType")
                     and asset.get("department")):
                 continue
@@ -2024,7 +2043,7 @@ def apply_keys(namespace, info):
     and set its unkeyed settings. Curves whose control or channel isn't on
     this rig (or is locked) are left out. Returns (curves applied,
     settings applied, [controls that didn't match])."""
-    with open(info["map"], "r") as f:
+    with hfs.open_text(info["map"]) as f:
         data = json.load(f)
     mapping = data.get("curves") or {}
     ns, curves = (_import_into_root(info["keys"], "buildKeys") if mapping
@@ -2350,7 +2369,7 @@ def usd_export(path):
         return None
     stem = os.path.splitext(os.path.basename(path))[0]
     usd = os.path.join(os.path.dirname(path), stem + EXPORTS_SUFFIX, stem + ".usd")
-    return usd if os.path.isfile(usd) else None
+    return usd if hfs.isfile(usd) else None
 
 
 def has_usd(published, vid):
@@ -2375,7 +2394,7 @@ def switch_message(published, to_usd):
 
 
 def _folder_files(folder):
-    return [os.path.join(d, n) for d, _, names in os.walk(folder) for n in names]
+    return [os.path.join(d, n) for d, _, names in hfs.walk(folder) for n in names]
 
 
 def usd_files(usd):
@@ -2464,7 +2483,7 @@ def _open_or_create_layer(path, role, **info):
     layer = Sdf.Layer.FindOrOpen(path.replace("\\", "/"))
     if layer is None:
         folder = os.path.dirname(path)
-        if not os.path.isdir(folder):
+        if not hfs.isdir(folder):
             os.makedirs(folder)
         layer = Sdf.Layer.CreateNew(path.replace("\\", "/"))
     data = dict(layer.customLayerData)
@@ -2772,7 +2791,7 @@ def _published_source(h_root, film, stamp):
         for ext in (".ma", ".mb"):
             path = os.path.join(folder, pub.published_name(stamp["asset"], login,
                                                            stamp["department"], version, ext))
-            if os.path.isfile(path):
+            if hfs.isfile(path):
                 return path
     return None
 
@@ -2781,7 +2800,7 @@ def _look_of(path):
     """(look .ma, look .json) of a published file, or None if it has none."""
     stem = os.path.splitext(path)[0] + LOOK_SUFFIX
     files = (stem + ".ma", stem + ".json")
-    return files if all(os.path.isfile(f) for f in files) else None
+    return files if all(hfs.isfile(f) for f in files) else None
 
 
 def look_for_cache(h_root, film, info, cache_path=None):
@@ -2803,7 +2822,7 @@ def look_for_cache(h_root, film, info, cache_path=None):
             shot_dir = os.path.dirname(shot_dir)
         ma = os.path.join(shot_dir, *info["look"].split("/"))
         files = (ma, os.path.splitext(ma)[0] + ".json")
-        if not all(os.path.isfile(f) for f in files):
+        if not all(hfs.isfile(f) for f in files):
             return None
         return files + (ma[:-len(LOOK_SUFFIX + ".ma")] + ".ma",)
     def newest_look(code):
@@ -2832,7 +2851,7 @@ def _pull_textures(source, maya_dir):
     (where the look's $PIPE_SCRATCH paths point), without the file itself."""
     dest = os.path.join(publish_dir(maya_dir), *_maya_rel(source).split("/"))
     textures = texture_folder_of(source)
-    for dirpath, _, filenames in os.walk(textures):
+    for dirpath, _, filenames in hfs.walk(textures):
         for name in filenames:
             src = os.path.join(dirpath, name)
             _copy_if_changed(src, os.path.join(texture_folder_of(dest),
@@ -2909,7 +2928,7 @@ def apply_look(shot_dir, published, vid):
                                                         .get("version") or 0))
         return [], None
     look_ma, look_json, source = look
-    with open(look_json, "r") as f:
+    with hfs.open_text(look_json) as f:
         data = json.load(f)
     worn = (cmds.getAttr(group + "." + LOOK_ATTR)
             if cmds.attributeQuery(LOOK_ATTR, node=group, exists=True) else None)
@@ -3013,14 +3032,14 @@ def own_files(nodes, pulled, asset_dir):
     always references; Convert makes it editable)."""
     import publishTool_textures as tex
     folder = texture_folder_of(pulled)
-    if not os.path.isdir(folder):
+    if not hfs.isdir(folder):
         return 0
     own = os.path.join(asset_dir, tex.FOLDER, os.path.basename(folder))
-    for dirpath, _, filenames in os.walk(folder):
+    for dirpath, _, filenames in hfs.walk(folder):
         for name in filenames:
             dest = os.path.join(own, os.path.relpath(os.path.join(dirpath, name), folder))
-            if not os.path.isfile(dest):
-                if not os.path.isdir(os.path.dirname(dest)):
+            if not hfs.isfile(dest):
+                if not hfs.isdir(os.path.dirname(dest)):
                     os.makedirs(os.path.dirname(dest))
                 shutil.copyfile(os.path.join(dirpath, name), dest)     # writable: the asset's own
     key = os.path.normcase(os.path.normpath(folder)) + os.sep
@@ -3077,7 +3096,7 @@ SAFE, CHANGED, UNPUBLISHED = "safe", "changed", "unpublished"
 
 def _files(folder):
     found = []
-    for dirpath, _, filenames in os.walk(folder):
+    for dirpath, _, filenames in hfs.walk(folder):
         for name in filenames:
             if dirpath == folder and name in KEEP_FILES:
                 continue
@@ -3092,7 +3111,7 @@ def scratch_items(scratch_root, h_root, film):
     status (SAFE/CHANGED/UNPUBLISHED), latest (text), risky: [files]}.
     """
     items = []
-    published = list_published(h_root, film) if h_root and os.path.isdir(h_root) else []
+    published = list_published(h_root, film) if h_root and hfs.isdir(h_root) else []
 
     # Assets: safe if every file is a scene older than the newest publish.
     for asset_type, asset in pub.list_h_assets(scratch_root, film):
@@ -3146,7 +3165,7 @@ def scratch_items(scratch_root, h_root, film):
 
 def _item(kind, label, folder, files, status, latest, risky):
     return {"kind": kind, "label": label, "folder": folder, "files": files,
-            "size": sum(os.path.getsize(f) for f in files),
+            "size": sum(hfs.getsize(f) for f in files),
             "status": status, "latest": latest, "risky": risky}
 
 

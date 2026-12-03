@@ -33,13 +33,15 @@ import shutil
 import tempfile
 from datetime import datetime
 
-try:
-    import hfs                  # H as files or Google Drive (storageDev)
-except ImportError:             # running from the dev folders
+# H as files or Google Drive (storageDev). From the dev folders, always
+# the dev copy: an installed older hfs.py in Maya's scripts must not win.
+_DEV_STORAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "storageDev")
+if os.path.isfile(os.path.join(_DEV_STORAGE, "hfs.py")):
     import sys as _sys
-    _sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                  "storageDev"))
-    import hfs
+    if _DEV_STORAGE not in _sys.path:
+        _sys.path.insert(0, _DEV_STORAGE)
+import hfs  # noqa: E402
 
 import maya.cmds as cmds
 

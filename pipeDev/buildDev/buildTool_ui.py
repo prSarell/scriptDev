@@ -320,7 +320,7 @@ class BuildShotTab(QtWidgets.QWidget):
         caches), to build here (user, 2026-11-12: "any asset from any shot
         or department")."""
         h_root = self._get_roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and pub.hfs.isdir(h_root)):
             return []
         if kind == picker.SHOT:
             # Also the shots the department has published, for Load list.
@@ -440,7 +440,7 @@ class BuildShotTab(QtWidgets.QWidget):
         each the ones there are (a cache as scout_ABC, scout_USD...),
         keyed by their list key."""
         h_root = self._get_roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and pub.hfs.isdir(h_root)):
             return []
         items = self._shot_items_for(film, seq, shot, code)
         # Caches: every item's newest, in the formats ticked
@@ -657,7 +657,7 @@ class BuildShotTab(QtWidgets.QWidget):
         if shot not in self._shot_keys:
             h_root = self._get_roots()[0]
             self._shot_keys[shot] = (api.list_shot_keys(h_root, *shot)
-                                     if h_root and os.path.isdir(h_root) else {})
+                                     if h_root and pub.hfs.isdir(h_root) else {})
         return self._shot_keys[shot].get(self._key(p), {})
 
     def _keys_info(self, p, kid):
@@ -1283,7 +1283,7 @@ class BuildShotTab(QtWidgets.QWidget):
 
     def _repair(self):
         h_root, _ = self._get_roots()
-        if not h_root or not os.path.isdir(h_root):
+        if not h_root or not pub.hfs.isdir(h_root):
             self.status.show_message("Set the H drive first.", ok=False)
             return
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
