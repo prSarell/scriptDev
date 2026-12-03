@@ -323,8 +323,13 @@ class BuildShotTab(QtWidgets.QWidget):
         if not (h_root and pub.hfs.isdir(h_root)):
             return []
         if kind == picker.SHOT:
+            shots = api.list_shots(h_root, film)
+            # Google Drive: every shot's scenes and caches asked for at once,
+            # not shot by shot (441 requests one at a time took 100 s).
+            pub.hfs.warm(os.path.join(api.shot_folder(h_root, film, seq, shot), sub)
+                         for seq, shot in shots for sub in ("scenes", "cache"))
             # Also the shots the department has published, for Load list.
-            return [(seq, shot) for seq, shot in api.list_shots(h_root, film)
+            return [(seq, shot) for seq, shot in shots
                     if self._shot_items_for(film, seq, shot, code)
                     or self._dept_list(film, seq, shot, code)]
         found = []

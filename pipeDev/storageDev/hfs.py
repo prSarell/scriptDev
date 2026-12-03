@@ -139,7 +139,7 @@ class CloudH(object):
         for name in names:
             found = [c for c in self.children(node_id) if c["name"] == name
                      and c["mimeType"] == FOLDER]
-            if not found:
+            if not found and make:      # about to make it: be sure it isn't new
                 found = [c for c in self.children(node_id, fresh=True) if c["name"] == name
                          and c["mimeType"] == FOLDER]
             if found:
@@ -370,6 +370,15 @@ def walk_all(tops):
             out.append((path, dirs, files))
         level = nxt
     return out
+
+
+def warm(tops):
+    """Google Drive: list everything under tops now, all at once, so the
+    looks that follow (one shot at a time, say) are answered from what's
+    remembered. Nothing to do for a drive."""
+    tops = [t for t in tops if is_cloud(t)]
+    if tops:
+        walk_all(tops)
 
 
 def open_text(path, encoding="utf-8", errors=None):

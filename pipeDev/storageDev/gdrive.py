@@ -43,6 +43,27 @@ class DriveError(RuntimeError):
     pass
 
 
+# Every request to Google Drive, timed, in %TEMP%\pipe_gdrive.log (kept
+# small): where the pipe waits on Drive, and the gaps where it doesn't.
+LOG_PATH = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"), "pipe_gdrive.log")
+_log_lock = threading.Lock()
+
+
+def log_request(method, url, seconds, status, size=0):
+    try:
+        with _log_lock:
+            if os.path.isfile(LOG_PATH) and os.path.getsize(LOG_PATH) > 5 * 1024 * 1024:
+                os.replace(LOG_PATH, LOG_PATH + ".old")
+            what = urllib.parse.urlparse(url)
+            query = urllib.parse.parse_qs(what.query).get("q", [""])[0][:60]
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write("%s %-6s %6.2fs %s %7d %s %s %s\n" % (
+                    time.strftime("%H:%M:%S"), method, seconds, status, size,
+                    threading.current_thread().name[:12], what.path[-40:], query))
+    except Exception:   # noqa: BLE001 (the log never breaks the pipe)
+        pass
+
+
 def settings_dir():
     """Where the client file and the token live: $PIPE_GDRIVE_DIR, else
     Maya 2027's prefs."""
@@ -222,11 +243,14 @@ class Drive(object):
             req.add_header("Authorization", "Bearer " + self._access())
             for k, v in (headers or {}).items():
                 req.add_header(k, v)
+            started = time.time()
             try:
                 with self.opener(req) as r:
                     data = r.read()
+                    log_request(method, url, time.time() - started, 200, len(data))
                     return data if raw else (json.loads(data.decode()) if data else {})
             except urllib.error.HTTPError as e:
+                log_request(method, url, time.time() - started, e.code)
                 text = e.read().decode(errors="replace")
                 if e.code == 401 and attempt == 0:
                     self.token["expires_at"] = 0        # refresh and try again
