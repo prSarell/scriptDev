@@ -723,6 +723,7 @@ class BuildShotTab(QtWidgets.QWidget):
         return api.link_state(shot_dir, entry) not in (api.MISSING, api.STALE)
 
     def _on_refresh_clicked(self):
+        pub.hfs.look_again()        # Google Drive: ask again for new publishes
         # A scene opened from another drive since the tool opened: follow it.
         window = self.window()
         moved = window.follow_open_scene() if hasattr(window, "follow_open_scene") else None

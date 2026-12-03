@@ -26,7 +26,9 @@ import stat
 import time
 
 CLOUD_PREFIX = "gdrive:"
-CACHE_SECONDS = 30          # how long a cloud folder listing is trusted
+# How long a cloud folder listing is trusted. Build's Refresh asks again
+# (forget()), so a colleague's new publish shows when you ask for it.
+CACHE_SECONDS = 120
 CHUNK = 8 * 1024 * 1024     # upload / download piece size
 
 
@@ -84,6 +86,7 @@ class CloudH(object):
     def __init__(self, store):
         self.store = store
         self._listing = {}          # folder id -> (time, [items])
+        self._bytes = {}            # (file id, md5) -> its contents (small files)
 
     # -- finding things --
     def children(self, folder_id, fresh=False):
@@ -94,7 +97,7 @@ class CloudH(object):
         self._listing[folder_id] = (time.time(), items)
         return items
 
-    def children_many(self, folder_ids, workers=16):
+    def children_many(self, folder_ids, workers=32):
         """children() of many folders at once (Google answers each request
         in about a quarter of a second, so one at a time is slow)."""
         folder_ids = list(folder_ids)
@@ -107,6 +110,7 @@ class CloudH(object):
     def forget(self, folder_id=None):
         if folder_id is None:
             self._listing.clear()
+            self._bytes.clear()
         else:
             self._listing.pop(folder_id, None)
 
@@ -170,7 +174,16 @@ class CloudH(object):
         it = self.item(path)
         if not it or it["mimeType"] == FOLDER:
             raise HError("No file on H (Google Drive): %s" % path)
-        return self.store.read(it["id"])
+        # A file on H never changes (publishes are locked; a new version is
+        # a new file), so small ones are read once (Build reads the same
+        # .json files over and over).
+        key = (it["id"], it.get("md5Checksum"))
+        if key not in self._bytes:
+            data = self.store.read(it["id"])
+            if len(data) > 1024 * 1024:
+                return data
+            self._bytes[key] = data
+        return self._bytes[key]
 
     def download(self, path, local):
         """Copy a file from H to scratch (Build's copies)."""
@@ -232,6 +245,12 @@ def cloud():
         import gdrive
         _CLOUD["h"] = CloudH(gdrive.Drive())
     return _CLOUD["h"]
+
+
+def look_again():
+    """Forget what Google Drive said (Refresh): the next look asks again."""
+    if "h" in _CLOUD:
+        _CLOUD["h"].forget()
 
 
 def use_cloud(cloud_h):
