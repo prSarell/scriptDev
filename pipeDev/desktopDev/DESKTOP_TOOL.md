@@ -420,6 +420,19 @@ button was hidden in the dialog), so (user 2026-12-03):
   **Add person...** with someone not on the site now says to add them on
   the ShotGrid website, or drop a class list for the CSV.
 
+- **Edit > Pull movies** (built 2026-12-03, user: "pull movs from shotgrid
+  into the premier or da vinci folders for updating cuts and edls").
+  `sg_movies.py`: each shot's movie from its ShotGrid Version to scratch
+  `<film>\premiere\shotgridMovs\<SHOT>.mp4` (or `davinciResolve\`), same
+  name every time, replacing the old one (working copies; H is never
+  written, ShotGrid is only read). Which movie: the **most finished**
+  (agreed 2026-12-03): Lighting, then FX, then Animation, then Layout; or
+  one department. Camera movies and other Tasks only if there's nothing
+  else. `.pulled.json` records what each one is. Not yet hand tested:
+  the edit picking up a replaced file in Premiere and in Resolve.
+- **Later:** link each Cut's items to their movies on ShotGrid, so RV can
+  play the cut (2026-12-03: none are linked).
+
 ## Still open
 
 - Code signing: the terminal install runs no unsigned app (it's Python),

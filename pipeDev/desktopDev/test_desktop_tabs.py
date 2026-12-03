@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sg_people
 import sg_shots
 import sg_edit
+import sg_movies
 from fake_shotgun import FakeShotgun
 
 ok = []
@@ -304,6 +305,63 @@ try:
 except RuntimeError:
     refused = True
 check("never replaces a file on H", refused)
+
+# ---------------------------------------------------------------------------
+# Pull movies for the edit
+# ---------------------------------------------------------------------------
+
+msg = FakeShotgun()
+mp = {"type": "Project", "id": 5}
+s1 = msg.add("Shot", code="SEQ010_010", project=mp)
+s2 = msg.add("Shot", code="SEQ010_020", project=mp)
+msg.add("Shot", code="SEQ010_030", project=mp)
+msg.add("Shot", code="SEQ010_040", project=mp, sg_status_list="omt")
+tasks = dict((n, msg.add("Task", name=n)) for n in ("Final", "Lighting", "Layout"))
+
+
+def movie(shot, code, task, data=b"x", **more):
+    return msg.add("Version", code=code, project=mp, entity={"type": "Shot", "id": shot["id"]},
+                   sg_task={"type": "Task", "id": tasks[task]["id"]},
+                   sg_uploaded_movie=dict({"name": code + ".mp4", "data": data}, **more))
+
+
+light = movie(s1, "SEQ010_010_e1_render_v001", "Lighting", b"light")
+movie(s1, "SEQ010_010_e1_anim_v005", "Final", b"anim")
+movie(s2, "SEQ010_020_e1_anim_v001", "Final", b"one")
+movie(s2, "SEQ010_020_e1_cam_v009", "Final", b"camera")
+mdir = sg_movies.movie_folder(os.path.join(tempfile.mkdtemp(), "S"), "TST_SHF", "davinciResolve")
+rows = sg_movies.plan(msg, 5, mdir)
+got = dict((r["shot"], r["version"]["code"] if r["version"] else None) for r in rows)
+check("most finished: the render over a newer animation; anim over a newer camera; omitted left out",
+      got == {"SEQ010_010": "SEQ010_010_e1_render_v001", "SEQ010_020": "SEQ010_020_e1_anim_v001",
+              "SEQ010_030": None})
+check("one department only", dict((r["shot"], (r["version"] or {}).get("code")) for r in
+      sg_movies.plan(msg, 5, mdir, "Animation"))["SEQ010_010"] == "SEQ010_010_e1_anim_v005")
+check("nothing pulled yet", [r["state"] for r in rows] == [sg_movies.MISSING, sg_movies.MISSING,
+                                                           sg_movies.NO_MOVIE])
+quiet = lambda *_: None
+pulled, failed = sg_movies.pull(msg, rows, mdir, log=quiet)
+read = lambda n: open(os.path.join(mdir, n), "rb").read()
+check("pulled under the shot's own name", pulled == ["SEQ010_010", "SEQ010_020"] and not failed
+      and read("SEQ010_010.mp4") == b"light" and read("SEQ010_020.mp4") == b"one")
+rows = sg_movies.plan(msg, 5, mdir)
+check("then up to date, and nothing pulled again", rows[0]["state"] == sg_movies.CURRENT
+      and sg_movies.pull(msg, rows, mdir, log=quiet) == ([], []))
+movie(s2, "SEQ010_020_e1_anim_v002", "Final", b"two!")
+movie(s1, "SEQ010_010_e1_render_v002", "Lighting", b"bad", fail=True)
+os.chmod(os.path.join(mdir, "SEQ010_020.mp4"), stat.S_IREAD)
+rows = sg_movies.plan(msg, 5, mdir)
+check("a newer one on ShotGrid: out of date", rows[1]["state"] == sg_movies.OLD)
+pulled, failed = sg_movies.pull(msg, rows, mdir, log=quiet)
+check("replaced (even read-only); a failed download keeps the old movie and the rest carry on",
+      pulled == ["SEQ010_020"] and failed[0][0] == "SEQ010_010"
+      and read("SEQ010_020.mp4") == b"two!" and read("SEQ010_010.mp4") == b"light"
+      and not [n for n in os.listdir(mdir) if n.endswith(".part")])
+with open(os.path.join(mdir, "SEQ010_020.mp4"), "wb") as f:
+    f.write(b"published here since")
+check("a movie Publish put there since counts as out of date",
+      sg_movies.plan(msg, 5, mdir)[1]["state"] == sg_movies.OLD)
+check("ShotGrid is only read", not msg.writes)
 
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 sys.exit(0 if all(ok) else 1)

@@ -16,9 +16,9 @@ Tabs:
                       class-list CSVs, RMIT IDs, this computer's RMIT ID.
     Shots & assets    sequences, shots, assets and their Tasks; assigning.
     Edit              an EDL (+ edit project) to H, and a Cut per sequence
-                      to ShotGrid.
+                      to ShotGrid; pulls the shots' movies to scratch.
 The other tabs are in desktop_tabs.py; the work without the window in
-h_sync, sg_people, sg_shots and sg_edit.
+h_sync, sg_people, sg_shots, sg_edit and sg_movies.
 
 ShotGrid: the shared script key for now (DECIDED 2026-12-02), found the
 same way as h_sync.py (find_config). Never shown. Teachers will sign in

@@ -93,7 +93,7 @@ SCRIPTS = [
 # desktop. It runs on Maya's own Python, so it needs no Python of its own.
 DESKTOP_DIR = "pipeDev/desktopDev"
 DESKTOP_FILES = ["desktop_app.py", "desktop_tabs.py", "updater.py", "h_sync.py", "asset_tasks.py",
-                 "sg_people.py", "sg_shots.py", "sg_edit.py", "sg_design.py", "design_panel.py",
+                 "sg_people.py", "sg_shots.py", "sg_edit.py", "sg_movies.py", "sg_design.py", "design_panel.py",
                  "sheet_csv.py",
                  "mayaProjectTemplate/workspace.mel",
                  "icons/pipingHot.png", "icons/pipingHot.ico"]

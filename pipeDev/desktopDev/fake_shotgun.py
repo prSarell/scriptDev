@@ -89,6 +89,13 @@ class FakeShotgun(object):
         self.writes.append(("upload", entity_type, entity_id, os.path.basename(path)))
         return 1
 
+    def download_attachment(self, attachment, file_path=None):
+        if attachment.get("fail"):
+            raise RuntimeError("download failed")
+        with open(file_path, "wb") as f:
+            f.write(attachment["data"])
+        return file_path
+
     # Schema: list fields' valid values (sg_status_list, sg_sequence_type)
     def schema_field_read(self, entity_type, field):
         values = self.schema.get((entity_type, field), [])

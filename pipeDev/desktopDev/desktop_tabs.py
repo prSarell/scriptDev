@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 import h_sync
 import sg_edit
+import sg_movies
 import sg_people
 import sg_shots
 import sg_design
@@ -1093,6 +1094,23 @@ def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, 
                                 update_shots=update_shots, log=log)
 
 
+def check_movies(project_id, folder, which, log):
+    return sg_movies.plan(h_sync.connect(), project_id, folder, which)
+
+
+def pull_movies(rows, folder, log):
+    return sg_movies.pull(h_sync.connect(), rows, folder, log=log)
+
+
+def default_scratch():
+    """Scratch from this computer's pipe settings, or ""."""
+    try:
+        with open(sg_people.pipe_settings_path(), "r") as f:
+            return json.load(f).get("scratch_root") or ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 class EditTab(FilmBoundTab):
 
     def __init__(self, run, settings):
@@ -1152,27 +1170,159 @@ class EditTab(FilmBoundTab):
         actions.addWidget(self.update_shots)
         actions.addStretch()
         actions.addWidget(self.publish_btn)
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.addWidget(QtWidgets.QLabel(
+        publish_page = QtWidgets.QWidget()
+        page = QtWidgets.QVBoxLayout(publish_page)
+        page.addWidget(QtWidgets.QLabel(
             "Publishes an edit: the EDL (and the edit project) go to H, versioned, and the "
             "picture cut goes to ShotGrid as a Cut per sequence,\nwhere Publish and renderSub "
             "read each shot's edit range. Clips that aren't shots (music, titles) are left out."))
+        page.addLayout(grid)
+        page.addLayout(actions)
+        page.addWidget(self.dest)
+        page.addWidget(self.table)
+        self.pages = QtWidgets.QTabWidget()
+        self.pages.addTab(publish_page, "Publish an edit")
+        self.pages.addTab(self._movies_page(), "Pull movies")
+        lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.header)
-        lay.addLayout(grid)
-        lay.addLayout(actions)
-        lay.addWidget(self.dest)
+        lay.addWidget(self.pages, 3)
         lay.addWidget(self.status)
-        lay.addWidget(self.table, 3)
         lay.addWidget(self.out, 1)
         # Drag and drop the EDL (and the edit project) anywhere on the tab
         # (user 2026-12-02). The text boxes would take a drop as text, so
         # they pass it to the tab instead.
         self.setAcceptDrops(True)
-        for w in (self.edl, self.project_file, self.login, self.out, self.table):
+        for w in (self.edl, self.project_file, self.login, self.out, self.table, self.scratch):
             w.setAcceptDrops(False)
         self.edl.setPlaceholderText("The EDL (CMX 3600) from Premiere or Resolve: Choose, or "
                                     "drag and drop it here")
         self.update_buttons()
+
+    # -- pull movies (user 2026-12-03) ---------------------------------------
+
+    def _movies_page(self):
+        self.movies = None          # the list as last checked
+        self.editor = QtWidgets.QComboBox()
+        for label, folder in sg_movies.EDITORS:
+            self.editor.addItem(label, folder)
+        self.editor.setCurrentIndex(max(0, self.editor.findData(
+            self.settings.value("edit_software", ""))))
+        self.which = QtWidgets.QComboBox()
+        self.which.addItems([sg_movies.MOST_FINISHED] + list(sg_movies.DEPARTMENTS))
+        self.which.setToolTip("Most finished: Lighting if the shot has one, then FX, then "
+                              "Animation, then Layout.")
+        self.scratch = QtWidgets.QLineEdit(self.settings.value("edit_scratch", "")
+                                           or default_scratch())
+        self.scratch.setPlaceholderText("The folder your films are in on scratch, e.g. D:\\")
+        scratch_btn = QtWidgets.QPushButton("Choose...")
+        scratch_btn.clicked.connect(self._choose_scratch)
+        self.check_btn = QtWidgets.QPushButton("Check ShotGrid")
+        self.check_btn.clicked.connect(self.check_movies)
+        self.pull_btn = QtWidgets.QPushButton("Pull movies")
+        self.pull_btn.clicked.connect(self.pull_movies)
+        self.movies_dest = QtWidgets.QLabel()
+        self.movies_dest.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.movies_table = QtWidgets.QTableWidget(0, 4)
+        self.movies_table.setHorizontalHeaderLabels(("Shot", "Movie on ShotGrid", "Department",
+                                                     "Yours"))
+        self.movies_table.verticalHeader().setVisible(False)
+        self.movies_table.horizontalHeader().setStretchLastSection(True)
+        for box in (self.editor, self.which):
+            box.currentIndexChanged.connect(lambda *_: self._movies_changed())
+        self.scratch.editingFinished.connect(self._movies_changed)
+
+        grid = QtWidgets.QGridLayout()
+        grid.addWidget(QtWidgets.QLabel("For:"), 0, 0)
+        grid.addWidget(self.editor, 0, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("Movie:"), 1, 0)
+        grid.addWidget(self.which, 1, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("Scratch:"), 2, 0)
+        grid.addWidget(self.scratch, 2, 1)
+        grid.addWidget(scratch_btn, 2, 2)
+        actions = QtWidgets.QHBoxLayout()
+        actions.addWidget(self.check_btn)
+        actions.addStretch()
+        actions.addWidget(self.pull_btn)
+        page = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(page)
+        lay.addWidget(QtWidgets.QLabel(
+            "Brings each shot's movie from ShotGrid to the edit's folder on scratch. A shot's "
+            "file name never changes: a newer movie replaces the old one."))
+        lay.addLayout(grid)
+        lay.addLayout(actions)
+        lay.addWidget(self.movies_dest)
+        lay.addWidget(self.movies_table)
+        return page
+
+    def _movie_folder(self):
+        scratch = self.scratch.text().strip()
+        if not (scratch and self.film):
+            return None
+        return os.path.normpath(sg_movies.movie_folder(scratch, self.film,
+                                                       self.editor.currentData()))
+
+    def _choose_scratch(self):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, "Your scratch",
+                                                          self.scratch.text())
+        if path:
+            self.scratch.setText(os.path.normpath(path))
+            self._movies_changed()
+
+    def _movies_changed(self):
+        self.settings.setValue("edit_software", self.editor.currentData())
+        self.settings.setValue("edit_scratch", self.scratch.text().strip())
+        self.movies = None
+        self.movies_table.setRowCount(0)
+        folder = self._movie_folder()
+        self.movies_dest.setText("Goes to: %s" % folder if folder else "")
+        self.update_buttons()
+
+    def _movies_todo(self):
+        return [r for r in self.movies or [] if r["state"] in (sg_movies.MISSING, sg_movies.OLD)]
+
+    def check_movies(self):
+        scratch = self.scratch.text().strip()
+        if not os.path.isdir(scratch):
+            _warn(self, "Can't find your scratch folder:\n%s" % scratch)
+            return
+        # Movies here get replaced; H is add-only.
+        h = os.path.normcase(os.path.normpath(self.h_root or ""))
+        here = os.path.normcase(self._movie_folder())
+        if self.h_root and (here + os.sep).startswith(h.rstrip("\\/") + os.sep):
+            _warn(self, "That's H, not scratch. Movies are only pulled to scratch.")
+            return
+        self.work(check_movies, self.project_id, self._movie_folder(), self.which.currentText(),
+                  done=self._movies_checked, say="Looking for movies on ShotGrid...")
+
+    def _movies_checked(self, rows):
+        self.movies = rows
+        self.movies_table.setRowCount(len(rows))
+        for row, r in enumerate(rows):
+            for col, value in enumerate((r["shot"], (r["version"] or {}).get("code"),
+                                         r["department"], r["state"])):
+                self.movies_table.setItem(row, col, _item(value))
+        self.movies_table.resizeColumnsToContents()
+        none = len([r for r in rows if not r["version"]])
+        self.status.setText("%d movie(s) to pull, %d up to date, %d shot(s) with no movie." % (
+            len(self._movies_todo()), len(rows) - none - len(self._movies_todo()), none))
+        self.update_buttons()
+
+    def pull_movies(self):
+        todo, folder = self._movies_todo(), self._movie_folder()
+        old = len([r for r in todo if r["state"] == sg_movies.OLD])
+        if not _ask(self, "Pull %d movie(s) to:\n  %s%s" % (len(todo), folder, (
+                "\n\n%d of them replace the movie that's there." % old) if old else "")):
+            return
+        self.work(pull_movies, todo, folder, done=self._movies_pulled, say="Pulling movies...")
+
+    def _movies_pulled(self, result):
+        pulled, failed = result
+        text = "Pulled %d movie(s)." % len(pulled)
+        if failed:
+            text += " Not pulled: %s (see below)." % _short(s for s, _ in failed)
+        self.out.appendPlainText(text)
+        self._movies_changed()
+        self.status.setText(text)
 
     # -- drag and drop -------------------------------------------------------
 
@@ -1218,6 +1368,7 @@ class EditTab(FilmBoundTab):
 
     def film_changed(self):
         self._paths_changed()
+        self._movies_changed()
 
     def _choose(self, field, filters):
         start = os.path.dirname(field.text()) or self.settings.value("edit_dir", "")
@@ -1256,6 +1407,8 @@ class EditTab(FilmBoundTab):
         self.read_btn.setEnabled(on and os.path.isfile(edl))
         self.publish_btn.setEnabled(on and bool(self.plan and self.plan["cuts"]) and
                                     bool(self._login()))
+        self.check_btn.setEnabled(on and bool(self._movie_folder()))
+        self.pull_btn.setEnabled(on and bool(self._movies_todo()))
 
     def read(self):
         path = self.edl.text().strip()
