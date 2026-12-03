@@ -204,7 +204,8 @@ def resolve_root(path):
     that holds it (F:\\): a drive root is always the latter."""
     if not path:
         return path
-    path = os.path.normpath(path)
+    # A Google Drive folder link pasted in becomes gdrive:<id> (hfs).
+    path = hfs.normal_root(path)
     if FILM_FOLDER_RE.match(os.path.basename(path)):
         return os.path.dirname(path)
     return path

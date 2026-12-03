@@ -1477,6 +1477,10 @@ class BuildToolUI(QtWidgets.QDialog):
     def _on_root_edited(self, key):
         if self._root(key):
             pub.set_root(key, self._root(key))
+            # Show what's kept (a pasted Drive link shows as gdrive:<id>).
+            kept = pub.get_root(key)
+            if kept and kept != self.root_edits[key].text().strip():
+                self.root_edits[key].setText(kept)
         self.refresh()
 
     def _browse_root(self, key):
