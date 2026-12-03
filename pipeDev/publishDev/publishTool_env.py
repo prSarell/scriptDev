@@ -192,7 +192,7 @@ def plan_environment(scene_path, h_root, scratch_root, target):
         raise PublishError("Pick the environment asset to publish to.")
     film, asset = rel[0], target[1]
     asset_rel = [film, "maya", "assets", ENV_TYPE, asset]
-    if not os.path.isdir(os.path.join(h_root, *asset_rel)):
+    if not api.hfs.isdir(os.path.join(h_root, *asset_rel)):
         raise PublishError("No folder for environment '%s' on the H drive." % asset)
     # An environment publishes as Modeling: scenes\model\<login>\ (spec §4g).
     login = api.who()

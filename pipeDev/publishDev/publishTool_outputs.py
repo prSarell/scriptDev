@@ -288,7 +288,7 @@ def published_texture(src, cache_path):
     if len(rel) < 3 or rel[0].lower() != cache_rel[0].lower() or rel[1].lower() != "maya":
         return None
     inside = rel[3:] if rel[2].lower() == "publish" else rel[2:]
-    if not inside or not os.path.isfile(os.path.join(h_root, cache_rel[0], "maya", *inside)):
+    if not inside or not api.hfs.isfile(os.path.join(h_root, cache_rel[0], "maya", *inside)):
         return None
     return posixpath.relpath("/".join(inside), "/".join(cache_rel[2:-1]))
 
