@@ -61,6 +61,14 @@ check("read_json (the film's pipeline.json)",
 got = hfs.fetch(os.path.join(shot, "workspace.mel"), os.path.join(scratch, "copy", "workspace.mel"))
 check("fetch: a checked copy on scratch", open(got, "rb").read() == b"//")
 
+searches_before = len([c for c in store.calls if c[0] == "search"])
+walked = hfs.tree(os.path.join(H, "NWF_SHF"), ("workspace.mel",))
+by_path = dict((d[len(H) + 1:], (dirs, files)) for d, dirs, files in walked)
+check("tree: every folder under the film from two searches, workspace.mel marked",
+      by_path.get(os.path.join("NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_120"))
+      == ([], ["workspace.mel"]) and by_path.get("NWF_SHF") == (["maya"], [])
+      and len([c for c in store.calls if c[0] == "search"]) - searches_before == 2)
+
 # -- publishing: add only, confirmed, locked --
 cam = local_file("cam.ma", b"camera")
 keys = local_file("keys.ma", b"keys")

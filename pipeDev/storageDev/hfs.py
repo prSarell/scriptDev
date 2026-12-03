@@ -97,6 +97,44 @@ class CloudH(object):
         self._listing[folder_id] = (time.time(), items)
         return items
 
+    def tree(self, path, file_names=()):
+        """(dirpath, dirnames, filenames) for every folder under path, like
+        os.walk, from two or three searches instead of a request per folder
+        (3,500 folder requests ran into Google's per-minute limit,
+        2026-12-03). filenames: only the files called one of file_names."""
+        top = self.item(path)
+        if not top or top["mimeType"] != FOLDER:
+            return []
+        got = self._listing.get("__folders__")
+        if not got or time.time() - got[0] >= CACHE_SECONDS:
+            got = (time.time(), self.store.search(
+                "mimeType = '%s' and trashed = false" % FOLDER, fields="id,name,parents"))
+            self._listing["__folders__"] = got
+        kids = {}
+        for f in got[1]:
+            for parent in f.get("parents") or []:
+                kids.setdefault(parent, []).append(f)
+        named = {}
+        for name in file_names:
+            for f in self.store.search("name = '%s' and trashed = false and mimeType != '%s'"
+                                       % (name.replace("'", "\\'"), FOLDER),
+                                       fields="id,name,parents"):
+                for parent in f.get("parents") or []:
+                    named.setdefault(parent, set()).add(f["name"])
+        out, level = [], [(path, top["id"])]
+        while level:
+            nxt = []
+            for dirpath, fid in level:
+                dirs, seen = [], set()
+                for c in sorted(kids.get(fid, []), key=lambda c: c["name"]):
+                    if c["name"] not in seen:
+                        seen.add(c["name"])
+                        dirs.append(c["name"])
+                        nxt.append((os.path.join(dirpath, c["name"]), c["id"]))
+                out.append((dirpath, dirs, sorted(named.get(fid, ()))))
+            level = nxt
+        return out
+
     def children_many(self, folder_ids, workers=32):
         """children() of many folders at once (Google answers each request
         in about a quarter of a second, so one at a time is slow)."""
@@ -370,6 +408,15 @@ def walk_all(tops):
             out.append((path, dirs, files))
         level = nxt
     return out
+
+
+def tree(top, file_names=()):
+    """Every folder under top as (dirpath, dirnames, filenames) like os.walk,
+    filenames only those called one of file_names. On Google Drive from a
+    few searches, not a request per folder."""
+    if is_cloud(top):
+        return cloud().tree(top, file_names)
+    return [(d, dirs, [f for f in files if f in file_names]) for d, dirs, files in os.walk(top)]
 
 
 def warm(tops):

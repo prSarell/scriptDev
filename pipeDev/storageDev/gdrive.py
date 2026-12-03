@@ -266,6 +266,11 @@ class Drive(object):
                 if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                     time.sleep(2 ** attempt)
                     continue
+                if (e.code == 403 and ("Quota exceeded" in text or "ateLimit" in text)
+                        and attempt < 3):
+                    # Google's requests-per-minute limit: wait, then go on.
+                    time.sleep(15 * (attempt + 1))
+                    continue
                 raise DriveError("Google Drive said %s: %s" % (e.code, text[:300]))
         raise DriveError("Google Drive didn't answer.")
 
@@ -276,10 +281,16 @@ class Drive(object):
 
     def children(self, folder_id):
         """Everything directly in a folder (not in the bin), by name."""
+        return self.search("'%s' in parents and trashed = false" % folder_id)
+
+    def search(self, q, fields=FILE_FIELDS):
+        """Every item matching a Drive query, a page of 1000 at a time:
+        e.g. every folder this account can see, in a few requests rather
+        than one per folder."""
         out, page = [], None
         while True:
-            params = {"q": "'%s' in parents and trashed = false" % folder_id,
-                      "fields": "nextPageToken,files(%s)" % FILE_FIELDS,
+            params = {"q": q,
+                      "fields": "nextPageToken,files(%s)" % fields,
                       "pageSize": 1000, "supportsAllDrives": "true",
                       "includeItemsFromAllDrives": "true"}
             if page:

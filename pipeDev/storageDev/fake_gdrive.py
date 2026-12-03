@@ -32,6 +32,19 @@ class FakeDriveStore(object):
         self.calls.append(("children", folder_id))
         return [dict(i) for i in self.items.values() if folder_id in i.get("parents", [])]
 
+    def search(self, q, fields=None):
+        """The two searches hfs.CloudH.tree makes: every folder, or every
+        file with one name."""
+        self.calls.append(("search", q))
+        if q.startswith("mimeType = '%s'" % hfs.FOLDER):
+            return [dict(i) for i in self.items.values()
+                    if i["mimeType"] == hfs.FOLDER and i["id"] != self.root_id]
+        if q.startswith("name = '"):
+            name = q[len("name = '"):].split("'")[0]
+            return [dict(i) for i in self.items.values()
+                    if i["name"] == name and i["mimeType"] != hfs.FOLDER]
+        raise ValueError("fake Drive can't search: %s" % q)
+
     def make_folder(self, parent_id, name):
         self.calls.append(("make_folder", name))
         return dict(self._new(name=name, mimeType=hfs.FOLDER, parents=[parent_id]))

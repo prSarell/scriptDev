@@ -28,6 +28,8 @@ import publishTool_api as pub
 import pipeStudioLibrary as slib
 from publishTool_api import PublishError
 
+hfs = pub.hfs        # H as files or Google Drive (storageDev, 2026-12-03)
+
 WORKSPACE = "workspace.mel"
 # Settings key: who to be in ShotGrid on a machine whose Windows login isn't
 # an RMIT login (home testing). Same idea as publish_as, for ShotGrid only.
@@ -73,10 +75,10 @@ def films_by_project(h_root):
     """{ShotGrid project id: film folder name} for every film on the H
     drive with a pipeline.json."""
     found = {}
-    if not h_root or not os.path.isdir(h_root):
+    if not h_root or not hfs.isdir(h_root):
         return found
-    for name in sorted(os.listdir(h_root)):
-        if pub.FILM_FOLDER_RE.match(name) and os.path.isdir(os.path.join(h_root, name)):
+    for name in sorted(hfs.listdir(h_root)):
+        if pub.FILM_FOLDER_RE.match(name) and hfs.isdir(os.path.join(h_root, name)):
             try:
                 config = pub.load_film_config(h_root, name)
             except PublishError:
@@ -108,12 +110,12 @@ def film_projects(h_root, film):
         found.append({"kind": "asset", "group": asset_type, "name": asset,
                       "rel": [film, "maya", "assets", asset_type, asset]})
     seq_dir = os.path.join(h_root, film, "maya", "sequences")
-    if os.path.isdir(seq_dir):
-        for seq in sorted(os.listdir(seq_dir)):
-            if not os.path.isdir(os.path.join(seq_dir, seq)):
+    if hfs.isdir(seq_dir):
+        for seq in sorted(hfs.listdir(seq_dir)):
+            if not hfs.isdir(os.path.join(seq_dir, seq)):
                 continue
-            for shot in sorted(os.listdir(os.path.join(seq_dir, seq))):
-                if os.path.isdir(os.path.join(seq_dir, seq, shot)):
+            for shot in sorted(hfs.listdir(os.path.join(seq_dir, seq))):
+                if hfs.isdir(os.path.join(seq_dir, seq, shot)):
                     found.append({"kind": "shot", "group": seq, "name": shot,
                                   "rel": [film, "maya", "sequences", seq, shot]})
     return found
@@ -137,14 +139,18 @@ def _dirs(root, film):
     (film first), plus the set of those holding a workspace.mel."""
     dirs, workspaces = set(), set()
     top = os.path.join(root, film)
-    if not os.path.isdir(top):
+    if not hfs.isdir(top):
         return dirs, workspaces
-    for dirpath, dirnames, filenames in os.walk(top):
+    # Google Drive: every folder from a few searches (tree), not one by one.
+    walked = hfs.tree(top, (WORKSPACE,)) if hfs.is_cloud(top) else os.walk(top)
+    for dirpath, dirnames, filenames in walked:
         # Studio Library folders aren't structure: they come and go with
         # people's poses, and set_studio_library brings them down with
         # their files (spec §4b).
         dirnames[:] = [d for d in dirnames if d != slib.FOLDER]
         rel = (film,) + tuple(p for p in os.path.relpath(dirpath, top).split(os.sep) if p != ".")
+        if slib.FOLDER in rel:
+            continue
         dirs.add(rel)
         if WORKSPACE in filenames:
             workspaces.add(rel)
@@ -240,7 +246,10 @@ def update_structure(h_root, scratch_root, film, diff=None, progress=None):
         src = os.path.join(h_root, *(rel + (WORKSPACE,)))
         dest = os.path.join(scratch_root, *(rel + (WORKSPACE,)))
         if not os.path.exists(dest):
-            shutil.copyfile(src, dest)      # a plain, writable copy
+            if hfs.is_cloud(src):
+                hfs.fetch(src, dest)        # a plain, writable copy
+            else:
+                shutil.copyfile(src, dest)  # a plain, writable copy
     return len(diff["missing"]), len(diff["workspaces"])
 
 
@@ -264,7 +273,7 @@ def set_project(h_root, scratch_root, rel, login=None, progress=None):
     pub.check_roots(h_root, scratch_root)
     film = rel[0]
     done = []
-    if not os.path.isdir(os.path.join(h_root, *rel)):
+    if not hfs.isdir(os.path.join(h_root, *rel)):
         raise PublishError("%s isn't on the H drive any more." % "\\".join(rel))
     project = scratch_project(scratch_root, rel)
     if not os.path.isdir(os.path.join(scratch_root, film)):
