@@ -61,7 +61,7 @@ class ProjectToolUI(QtWidgets.QDialog):
         self.project_combo.currentIndexChanged.connect(self._fill_film)
         refresh_btn = QtWidgets.QPushButton("Refresh")
         refresh_btn.setToolTip("Look at ShotGrid and the H drive again.")
-        refresh_btn.clicked.connect(self.refresh)
+        refresh_btn.clicked.connect(self._refresh_clicked)
         top = QtWidgets.QHBoxLayout()
         top.addWidget(QtWidgets.QLabel("Project:"))
         top.addWidget(self.project_combo, 1)
@@ -139,6 +139,13 @@ class ProjectToolUI(QtWidgets.QDialog):
         return self.project_combo.currentData()
 
     # -- filling ----------------------------------------------------------
+
+    _rescan = False     # Refresh: look through H's folders again (Google Drive)
+
+    def _refresh_clicked(self):
+        pub.hfs.look_again()
+        self._rescan = True
+        self.refresh()
 
     def refresh(self):
         """Who you are and your projects from ShotGrid; films from the H drive."""
@@ -253,7 +260,8 @@ class ProjectToolUI(QtWidgets.QDialog):
         what's new and offer to update. Nothing changed = nothing shown."""
         h_root, scratch_root = self._roots()
         film = self._film()
-        self._diff = api.structure_diff(h_root, scratch_root, film)
+        self._diff = api.structure_diff(h_root, scratch_root, film, rescan=self._rescan)
+        self._rescan = False
         if not self._diff["on_scratch"]:
             self.update_box.hide()
             return

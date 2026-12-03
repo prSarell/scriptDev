@@ -20,7 +20,10 @@ Design: pipeDev/projectSwitcher_brief.md (DECIDED 2026-10-19), spec §3h
 """
 
 import os
+import re
+import json
 import shutil
+import tempfile
 
 import maya.cmds as cmds
 
@@ -106,6 +109,16 @@ def film_projects(h_root, film):
     [{"kind": "asset" | "shot", "group", "name", "rel"}]. rel is the path
     below the drive root, e.g. ["NWF_SHF", "maya", "assets", "prop", "backpack"]."""
     found = []
+    if hfs.is_cloud(h_root):
+        # Google Drive: from the film's saved folder list (_dirs), not by
+        # listing every asset type and sequence (5 s on Drive).
+        dirs, _ = _dirs(h_root, film)
+        rels = [r for r in dirs if len(r) == 5 and r[1] == "maya"]
+        for r in sorted((r for r in rels if r[2] == "assets"), key=lambda r: (r[3], r[4].lower())):
+            found.append({"kind": "asset", "group": r[3], "name": r[4], "rel": list(r)})
+        for r in sorted(r for r in rels if r[2] == "sequences"):
+            found.append({"kind": "shot", "group": r[3], "name": r[4], "rel": list(r)})
+        return found
     for asset_type, asset in pub.list_h_assets(h_root, film):
         found.append({"kind": "asset", "group": asset_type, "name": asset,
                       "rel": [film, "maya", "assets", asset_type, asset]})
@@ -134,11 +147,74 @@ def is_assigned(project, mine):
 # Folder structure: H drive -> scratch, 1:1
 # ---------------------------------------------------------------------------
 
-def _dirs(root, film):
+# H on Google Drive: the film's folders kept in one file on H, so the
+# structure check reads one file, not every folder (user 2026-12-03: "lets
+# do the propper fix now"; searching took 40 s). H is add-only: a change
+# adds the next version, never edits one. Refresh in the Project Tool
+# searches again and adds a version if anything changed.
+STRUCTURE_FILE = "pipe_structure_v%03d.json"
+_STRUCTURE_RE = re.compile(r"^pipe_structure_v(\d{3})\.json$")
+
+
+def _structure_versions(top):
+    try:
+        names = hfs.listdir(top)
+    except OSError:
+        return []
+    return sorted(int(m.group(1)) for m in map(_STRUCTURE_RE.match, names) if m)
+
+
+def _read_structure(top, version):
+    data = hfs.read_json(os.path.join(top, STRUCTURE_FILE % version))
+    return (set(tuple(d) for d in data["folders"]),
+            set(tuple(w) for w in data["workspaces"]))
+
+
+def _save_structure(top, version, dirs, workspaces):
+    """Add the next version of the film's folder list to H. A failure only
+    means the next check searches again."""
+    try:
+        by = pub.who()
+    except Exception:       # noqa: BLE001 (no login set: still save it)
+        by = ""
+    temp = tempfile.mkdtemp(prefix="pipeStructure_")
+    local = os.path.join(temp, STRUCTURE_FILE % version)
+    try:
+        with open(local, "w", encoding="utf-8") as f:
+            json.dump({"folders": sorted(dirs), "workspaces": sorted(workspaces),
+                       "saved_by": by}, f)
+        hfs.send([(local, os.path.join(top, STRUCTURE_FILE % version))])
+    except Exception:       # noqa: BLE001 (someone added it at the same moment, offline...)
+        pass
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def _dirs(root, film, rescan=False):
     """Every folder of the film below root, as relative path tuples
-    (film first), plus the set of those holding a workspace.mel."""
-    dirs, workspaces = set(), set()
+    (film first), plus the set of those holding a workspace.mel. H on
+    Google Drive: from the film's newest pipe_structure file unless
+    rescan (or there's none yet); a search saves a new one if it differs."""
     top = os.path.join(root, film)
+    if hfs.is_cloud(top):
+        versions = _structure_versions(top)
+        kept = None
+        if versions:
+            try:
+                kept = _read_structure(top, versions[-1])
+            except (OSError, ValueError, KeyError, TypeError):
+                kept = None
+        if kept and not rescan:
+            return kept
+        found = _scan_dirs(top, film)
+        if found[0] and found != kept:
+            _save_structure(top, (versions[-1] + 1) if versions else 1, *found)
+        return found
+    return _scan_dirs(top, film)
+
+
+def _scan_dirs(top, film):
+    dirs, workspaces = set(), set()
     if not hfs.isdir(top):
         return dirs, workspaces
     # Google Drive: every folder from a few searches (tree), not one by one.
@@ -176,13 +252,13 @@ def _publish_folder(rel):
             and rel[5] == "scenes" and rel[6] not in _NOT_PEOPLE)
 
 
-def structure_diff(h_root, scratch_root, film):
+def structure_diff(h_root, scratch_root, film, rescan=False):
     """How the film's folders on scratch differ from the H drive:
     {"on_scratch": the film exists on scratch,
      "missing": folders on H not on scratch (sorted rel tuples),
      "workspaces": of those + existing ones, where workspace.mel is missing,
      "gone": asset/shot projects on scratch that the H drive no longer has}."""
-    h_dirs, h_ws = _dirs(h_root, film)
+    h_dirs, h_ws = _dirs(h_root, film, rescan)
     s_dirs, s_ws = _dirs(scratch_root, film)
     h_projects = set(tuple(p["rel"]) for p in film_projects(h_root, film))
     s_projects = set(tuple(p["rel"]) for p in film_projects(scratch_root, film)) \
