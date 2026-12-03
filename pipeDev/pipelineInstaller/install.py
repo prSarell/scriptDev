@@ -373,6 +373,7 @@ def _install(root):
         for line in desktop_manifest:
             f.write(line + "\n")
 
+    cloud_note = _cloud_setup(root)
     warnings = _check_dependencies()
     summary = (
         "mpPipe installed%s\n\n"
@@ -384,12 +385,47 @@ def _install(root):
         % (" (build %s)" % version if version else "", len(scripts), _scripts_dir(),
            len(icons), _icons_dir(), shelf, buttons,
            scratch_var or "set when you open a scene", "\n".join(desktop_summary)))
+    if cloud_note:
+        summary += "\n" + cloud_note + "\n"
     if warnings:
         summary += "\nCheck before publishing:\n" + "\n".join("  - " + w for w in warnings) + "\n"
     summary += ("\nFirst run: set the H drive and Scratch drive in the tool.\n"
                 "To uninstall, drag uninstall.py onto the viewport.")
     print(summary)
     cmds.confirmDialog(title=_TITLE, message=summary, button=["OK"])
+
+
+def _cloud_setup(root):
+    """The Google Drive H build (build_zip --cloud, 2026-12-03): put the
+    Google sign-in file in Maya's prefs, and ask whether H is the Google
+    Drive (the "Where is your H?" question). Returns a line for the
+    summary, or None for an ordinary build."""
+    client = os.path.join(root, "gdrive_client_secret.json")
+    link_file = os.path.join(root, "cloud_h.txt")
+    if not os.path.isfile(client):
+        return None
+    shutil.copy2(client, os.path.join(_prefs_dir(), "gdrive_client_secret.json"))
+    if not os.path.isfile(link_file):
+        return "Google Drive sign-in file installed."
+    with open(link_file, encoding="utf-8") as f:
+        link = f.read().strip()
+    import importlib
+    import publishTool_api as pub
+    importlib.reload(pub)
+    current = pub.get_root(pub.H_DRIVE)
+    if pub.hfs.is_cloud(current) and pub.hfs.normal_root(link) == current:
+        return "H: Google Drive (already set)."
+    answer = cmds.confirmDialog(
+        title=_TITLE, message="Where is your H?\n\nThis build is for testing the pipe with H "
+        "on Google Drive.\n\nNow: %s" % (current or "not set"),
+        button=["Google Drive", "Keep it"], defaultButton="Google Drive",
+        cancelButton="Keep it", dismissString="Keep it")
+    if answer != "Google Drive":
+        return "H kept: %s (paste the Google Drive link in Build or Publish to switch)." % (
+            current or "not set")
+    pub.set_root(pub.H_DRIVE, link)
+    return ("H: Google Drive. The first time Build or Publish reaches it, a browser opens:\n"
+            "sign in with the Google account the H folder is shared with, and Allow.")
 
 
 def onMayaDroppedPythonFile(_obj):

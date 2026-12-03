@@ -148,9 +148,21 @@ def gaffer_zip():
     return sorted(found, key=os.path.basename)[-1] if found else None
 
 
-def build(with_gaffer=True):
+# --cloud (2026-12-03): the Google Drive H test build for colleagues. It
+# carries the Google sign-in file (a desktop app's client, from this
+# machine's Maya prefs; never in git) and the Drive H to offer at install.
+CLOUD_H = "https://drive.google.com/drive/folders/1eYo9oKu7z_4w0e4xm7romEBZviin9T3b"
+GDRIVE_CLIENT = os.path.join(os.path.expanduser("~"), "Documents", "maya", "2027", "prefs",
+                             "gdrive_client_secret.json")
+
+
+def build(with_gaffer=True, cloud=False):
     entries = [(os.path.join(HERE, n), "%s/%s" % (TOP, n))
                for n in ("install.py", "uninstall.py")]
+    if cloud:
+        if not os.path.isfile(GDRIVE_CLIENT):
+            sys.exit("No Google sign-in file at %s." % GDRIVE_CLIENT)
+        entries.append((GDRIVE_CLIENT, "%s/gdrive_client_secret.json" % TOP))
     gaffer = gaffer_zip() if with_gaffer else None
     if with_gaffer and not gaffer:
         sys.exit("No Gaffer zip found (MPPIPE_GAFFER_ZIP, or gaffer-*-windows.zip in "
@@ -179,26 +191,29 @@ def build(with_gaffer=True):
     version = "%s (%s)" % (datetime.now().strftime("%Y-%m-%d %H:%M"), _git_hash())
     dist = os.path.join(HERE, "dist")
     os.makedirs(dist, exist_ok=True)
-    out = os.path.join(dist, "mpPipe.zip")
+    name = "mpPipe_cloud.zip" if cloud else "mpPipe.zip"
+    out = os.path.join(dist, name)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for src, arc in entries:
             # The Gaffer zip is already compressed: store it as it is.
             z.write(src, arc, compress_type=zipfile.ZIP_STORED if src == gaffer else None)
         z.writestr(TOP + "/version.txt", version + "\n")
+        if cloud:
+            z.writestr(TOP + "/cloud_h.txt", CLOUD_H + "\n")
     print("Built %s\n  build %s\n  %d files%s" % (
         out, version, len(entries) + 1,
         "\n  Gaffer: %s" % os.path.basename(gaffer) if gaffer else "\n  without Gaffer"))
 
     if os.path.isdir(DROPBOX):
         os.makedirs(COPY_TO, exist_ok=True)
-        shutil.copy2(out, os.path.join(COPY_TO, "mpPipe.zip"))
-        with open(os.path.join(COPY_TO, "mpPipe_build.txt"), "w") as f:
+        shutil.copy2(out, os.path.join(COPY_TO, name))
+        with open(os.path.join(COPY_TO, name.replace(".zip", "_build.txt")), "w") as f:
             f.write("mpPipe build %s\n" % version)
-        print("Copied to %s" % os.path.join(COPY_TO, "mpPipe.zip"))
+        print("Copied to %s" % os.path.join(COPY_TO, name))
     else:
         print("No Dropbox folder on this machine; not copied.")
     return out
 
 
 if __name__ == "__main__":
-    build(with_gaffer="--no-gaffer" not in sys.argv[1:])
+    build(with_gaffer="--no-gaffer" not in sys.argv[1:], cloud="--cloud" in sys.argv[1:])

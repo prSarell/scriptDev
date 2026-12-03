@@ -67,8 +67,16 @@ def log_request(method, url, seconds, status, size=0):
 def settings_dir():
     """Where the client file and the token live: $PIPE_GDRIVE_DIR, else
     Maya 2027's prefs."""
-    return os.environ.get("PIPE_GDRIVE_DIR") or os.path.join(
-        os.path.expanduser("~"), "Documents", "maya", "2027", "prefs")
+    if os.environ.get("PIPE_GDRIVE_DIR"):
+        return os.environ["PIPE_GDRIVE_DIR"]
+    try:                    # in Maya: its prefs, wherever MAYA_APP_DIR puts them
+        import maya.cmds as cmds
+        prefs = cmds.internalVar(userPrefDir=True)
+        if prefs:
+            return os.path.normpath(prefs)
+    except Exception:       # noqa: BLE001 (plain Python, or Maya not started)
+        pass
+    return os.path.join(os.path.expanduser("~"), "Documents", "maya", "2027", "prefs")
 
 
 def _read_json(path):
