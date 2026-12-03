@@ -33,6 +33,7 @@ import posixpath
 import re
 import json
 import shutil
+import tempfile
 from datetime import datetime
 
 import maya.cmds as cmds
@@ -114,6 +115,7 @@ class _RealTextures(object):
 
     def __init__(self, roots, h_root):
         self.roots, self.h_root, self.changed = roots, h_root, []
+        self.temp = None        # Google Drive: textures fetched to read
         self.files = {}         # file name -> real path, of every texture used
 
     def __enter__(self):
@@ -144,7 +146,7 @@ class _RealTextures(object):
             if not tex.exists(real):
                 # Published before this publish (another asset's textures):
                 # on H, not in this publish's staging folder.
-                real = api.on_h(real)
+                real = self._readable(api.on_h(real), path)
             real = real.replace("\\", "/")
             locked = cmds.getAttr(plug, lock=True)
             if locked:
@@ -154,12 +156,34 @@ class _RealTextures(object):
             self.files[os.path.basename(real)] = real
         return self
 
+    def _readable(self, real, path):
+        """A texture on H as a file Maya and USD can open. Google Drive
+        (2026-12-03) isn't one: Build's scratch copy, else fetched to a temp
+        folder for this publish."""
+        if not api.hfs.is_cloud(real):
+            return real
+        local = os.path.normpath(os.path.expandvars(path))
+        if tex.exists(local):
+            return local
+        tiles = tex.token_files(real)
+        found = [real] if tiles is None and api.hfs.isfile(real) else tiles or []
+        if not found:
+            return local
+        self.temp = self.temp or tempfile.mkdtemp(prefix="pipeTextures_")
+        # By its folder on H, so two textures with one name stay apart.
+        folder = os.path.join(self.temp, "%d" % len(os.listdir(self.temp)))
+        for f in found:
+            api.hfs.fetch(f, os.path.join(folder, os.path.basename(f)))
+        return os.path.join(folder, os.path.basename(real))
+
     def __exit__(self, *exc):
         for plug, path, locked in reversed(self.changed):
             if cmds.objExists(plug.split(".")[0]):
                 cmds.setAttr(plug, path, type="string")
                 if locked:
                     cmds.setAttr(plug, lock=True)
+        if self.temp:
+            shutil.rmtree(self.temp, ignore_errors=True)
         return False
 
 

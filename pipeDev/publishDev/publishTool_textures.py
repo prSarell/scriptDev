@@ -108,7 +108,7 @@ def token_files(path):
         return None
     match = re.compile("^%s$" % "".join(TILE_TOKENS[p.lower()] if i % 2 else re.escape(p)
                                         for i, p in enumerate(pieces)), re.IGNORECASE)
-    names = os.listdir(folder) if os.path.isdir(folder) else []
+    names = api.hfs.listdir(folder) if api.hfs.isdir(folder) else []
     return sorted(os.path.join(folder, n) for n in names if match.match(n))
 
 

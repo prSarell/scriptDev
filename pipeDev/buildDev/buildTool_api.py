@@ -832,6 +832,8 @@ def copy_published(source, maya_dir):
     # ...and the published textures it points at (an asset's, relatively),
     # each to its own place in the publish folder.
     if source.lower().endswith(USD_EXTENSIONS):
+        if hfs.is_cloud(source):
+            return _fetch_usd(source, maya_dir)
         for path in usd_files(source)[0][1:]:
             _copy_if_changed(path, os.path.join(publish_dir(maya_dir),
                                                 *_maya_rel(path).split("/")))
@@ -2423,11 +2425,38 @@ def usd_files(usd):
     return files, missing
 
 
+def _fetch_usd(source, maya_dir):
+    """copy_usd from Google Drive (2026-12-03): USD can't open a file there,
+    so the .usd comes to scratch first, then whatever it says is missing
+    beside it, until nothing more is on H. A UDIM pattern brings every
+    tile. Returns (dest, copied)."""
+    root, rel = pub.find_film_folder(source)
+    import publishTool_textures as tex
+    h_maya, folder = os.path.join(root, rel[0], "maya"), publish_dir(maya_dir)
+    dest = os.path.join(folder, *_maya_rel(source).split("/"))
+    copied = _copy_if_changed(source, dest)
+    tried = set()
+    while True:
+        wanted = [os.path.normpath(p) for p in usd_files(dest)[1]]
+        wanted = [p for p in wanted if p not in tried and os.path.normcase(p).startswith(
+            os.path.normcase(os.path.normpath(folder)) + os.sep)]
+        if not wanted:
+            return dest, copied
+        for path in wanted:
+            tried.add(path)
+            on_h = os.path.join(h_maya, os.path.relpath(path, folder))
+            tiles = tex.token_files(on_h)
+            for f in ([on_h] if tiles is None and hfs.isfile(on_h) else tiles or []):
+                _copy_if_changed(f, os.path.join(os.path.dirname(path), os.path.basename(f)))
+
+
 def copy_usd(source, maya_dir):
     """Copy a published .usd and its dependencies (textures) from the H
     drive into the shared publish folder at the same paths, read-only, like
     copy_published. Returns (dest, copied)."""
     dest = os.path.join(publish_dir(maya_dir), *_maya_rel(source).split("/"))
+    if hfs.is_cloud(source):
+        return _fetch_usd(source, maya_dir)
     files, _ = usd_files(source)
     for path in files[1:]:
         _copy_if_changed(path, os.path.join(publish_dir(maya_dir), *_maya_rel(path).split("/")))
