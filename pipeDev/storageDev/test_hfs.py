@@ -48,6 +48,7 @@ check("a pasted Google Drive link or gdrive: id becomes the H setting",
       and hfs.normal_root("https://drive.google.com/drive/u/0/folders/abc-_1?usp=sharing")
       == "gdrive:abc-_1"
       and hfs.normal_root(" gdrive:abc/ ") == "gdrive:abc"
+      and hfs.normal_root("https:\\drive.google.com\\drive\\folders\\1eYo9oK") == "gdrive:1eYo9oK"
       and hfs.normal_root("G:/H/") == os.path.normpath("G:/H"))
 
 # -- looking --

@@ -38,7 +38,8 @@ def is_cloud(path):
     return str(path or "").lower().startswith(CLOUD_PREFIX)
 
 
-_DRIVE_LINK = re.compile(r"drive\.google\.com/.*?folders/([A-Za-z0-9_-]+)")
+# Slashes either way: a link tidied as a Windows path has backslashes.
+_DRIVE_LINK = re.compile(r"drive\.google\.com[\\/].*?folders[\\/]([A-Za-z0-9_-]+)")
 
 
 def normal_root(text):

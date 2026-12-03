@@ -148,7 +148,9 @@ SCRATCH = "scratch_root"
 
 
 def get_root(key):
-    return load_config().get(key, "")
+    value = load_config().get(key, "")
+    # A Drive link saved before it was turned into gdrive:<id> still works.
+    return hfs.normal_root(value) if value and key == H_DRIVE else value
 
 
 # Who is publishing. Publishes are personal (spec §4 "Personal work
