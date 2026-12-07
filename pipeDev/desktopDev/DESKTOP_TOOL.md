@@ -440,7 +440,8 @@ button was hidden in the dialog), so (user 2026-12-03):
   **Pick shots (user 2026-12-07):** after Check ShotGrid each shot with a
   movie has a tick box; Pull takes only the ticked ("Pull 3 ticked"), an
   up-to-date one included (ticking it asks for it again); nothing ticked
-  pulls every missing or out-of-date one, as before.
+  pulls every missing or out-of-date one, as before. **Hand tested 2026-12-07** (NWF, ticked
+  shots): "mov pull worked perfectly".
 - **Later:** link each Cut's items to their movies on ShotGrid, so RV can
   play the cut (2026-12-03: none are linked).
 
