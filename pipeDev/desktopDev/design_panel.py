@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 import h_sync
 import sg_design
+import sg_owners
 
 SEQ_COLUMNS = ("Name", "Type", "Shots", "Milestone", "Due date")
 TYPE_LABELS = (("Film", sg_design.FILM), ("Assignment", sg_design.ASSIGNMENT))
@@ -463,8 +464,11 @@ class DesignPanel(QtWidgets.QGroupBox):
 
 def _plan_job(project_id, design, log):
     sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "apply the design (make sequences and shots)")
     return sg_design.plan(design, sg_design.shotgrid_state(sg, project_id), project_id)
 
 
 def _apply_job(project_id, p, log):
-    sg_design.apply(h_sync.connect(), project_id, p, log=log)
+    sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "apply the design (make sequences and shots)")
+    sg_design.apply(sg, project_id, p, log=log)

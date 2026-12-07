@@ -17,6 +17,7 @@ import sg_movies
 import sg_people
 import sg_shots
 import sg_design
+import sg_owners
 import sheet_csv
 
 
@@ -146,8 +147,15 @@ def load_people(project_id, log):
     return sg_people.site_people(sg)
 
 
+def check_owner(project_id, what, log):
+    """Refuses unless the signed-in person owns the project (or is a
+    ShotGrid admin): sg_owners."""
+    return sg_owners.require_owner(h_sync.connect(), project_id, what)
+
+
 def save_people(project_id, add, remove, fill, h_root, film, log):
     sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "change the project's people")
     if fill:
         sg_people.apply_rmit_ids(sg, fill)
         for user, new, how in fill:
@@ -540,6 +548,12 @@ class PeopleTab(FilmBoundTab):
         if not students:
             _warn(self, "No student numbers (s1234567 or 1234567) found in %s." % path)
             return
+        # Owners only (sg_owners): checked before anything is ticked or saved.
+        self.work(check_owner, self.project_id, "read a class list onto it",
+                  done=lambda _: self._class_list_owned(path, students),
+                  say="Checking you own this project...")
+
+    def _class_list_owned(self, path, students):
         if not self.users:          # not loaded yet: load, then read it
             self.work(load_people, self.project_id,
                       done=lambda users: (self._loaded(users), self._match_list(path, students)),
@@ -674,12 +688,15 @@ def film_design(h_root, film):
 
 
 def make_shots(project_id, sequence, codes, names, log):
-    sg_shots.create_shots(h_sync.connect(), project_id, sequence, codes, log=log, names=names)
+    sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "make shots")
+    sg_shots.create_shots(sg, project_id, sequence, codes, log=log, names=names)
 
 
 def make_assets(project_id, asset_type, names, allowed, log):
-    sg_shots.create_assets(h_sync.connect(), project_id, asset_type, names, log=log,
-                           allowed=allowed)
+    sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "make assets")
+    sg_shots.create_assets(sg, project_id, asset_type, names, log=log, allowed=allowed)
 
 
 def omit_shots(shot_ids, restore, log):
@@ -689,6 +706,7 @@ def omit_shots(shot_ids, restore, log):
 
 def make_missing_tasks(project_id, shot_todo, asset_todo, log):
     sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "make Tasks")
     sg_shots.create_tasks(sg, project_id, shot_todo, "Shot", log=log)
     sg_shots.create_tasks(sg, project_id, asset_todo, "Asset", log=log)
 
@@ -1093,7 +1111,9 @@ def film_sequences(project_id, log):
 
 def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
                  update_shots, log):
-    return sg_edit.publish_edit(h_sync.connect(), project_id, h_root, film, login, edl, cuts, fps,
+    sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "publish an edit")
+    return sg_edit.publish_edit(sg, project_id, h_root, film, login, edl, cuts, fps,
                                 project_file=project_file, title=title,
                                 update_shots=update_shots, log=log)
 

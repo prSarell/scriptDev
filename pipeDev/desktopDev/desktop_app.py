@@ -42,6 +42,8 @@ import desktop_tabs  # noqa: E402
 import updater  # noqa: E402
 import design_panel  # noqa: E402
 import sg_signin  # noqa: E402
+import sg_owners  # noqa: E402
+import sg_people  # noqa: E402
 
 APP_NAME = "pipingHot"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
@@ -427,8 +429,12 @@ class CreateTab(QtWidgets.QWidget):
 def make_film(h_root, film, project, relink, medium, log):
     """The project on H, making its ShotGrid project first if it's new."""
     if "new" in project:
-        project = h_sync.create_project(h_sync.connect(), project["new"], project.get("kind"),
-                                        log=log)
+        # Whoever makes it owns it (sg_owners; user 2026-12-07), from their
+        # ShotGrid sign-in: no sign-in, no new project.
+        sg = h_sync.connect()
+        sg_owners.ensure_fields(sg, log=log)
+        project = h_sync.create_project(sg, project["new"], project.get("kind"), log=log,
+                                        fields=sg_owners.new_project_fields(sg))
         log("Made ShotGrid project %s (id %d)." % (project["name"], project["id"]))
     path = h_sync.new_film(h_root, film, project["id"], project["name"], relink=relink)
     if medium:
@@ -436,6 +442,26 @@ def make_film(h_root, film, project, relink, medium, log):
     log("%s %s\nLinked to ShotGrid project %s (id %d)."
         % ("Relinked" if relink else "Made", path, project["name"], project["id"]))
     return film
+
+
+def load_owners(h_root, film, log):
+    """The project's owners and what the signed-in person may do
+    (sg_owners.standing), with the staff who could be added."""
+    project_id = h_sync.own_project_id(h_root, film)
+    sg = h_sync.connect()
+    s = sg_owners.standing(sg, project_id)
+    s["staff"] = [{"id": u["id"], "name": u["name"]} for u in sg_people.site_people(sg)
+                  if sg_people.is_staff(u)]
+    return dict(s, film=film, project_id=project_id)
+
+
+def change_owner(project_id, person, remove, log):
+    sg = h_sync.connect()
+    if remove:
+        sg_owners.remove_owner(sg, project_id, person, log=log)
+    else:
+        sg_owners.ensure_fields(sg, log=log)
+        sg_owners.add_owner(sg, project_id, person, log=log)
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +503,20 @@ class FilmTab(QtWidgets.QWidget):
         self.build_btn.clicked.connect(self._build)
         self.summary = QtWidgets.QLabel()
         self.summary.setWordWrap(True)
+        # Owners (sg_owners; user 2026-12-07): only they (and ShotGrid
+        # admins) change the project. Any owner adds one; only the creator
+        # takes one off.
+        self.owners = None
+        self.owners_lbl = QtWidgets.QLabel()
+        self.owners_lbl.setWordWrap(True)
+        self.add_owner_btn = QtWidgets.QPushButton("Add owner...")
+        self.add_owner_btn.setToolTip("Give another staff member the same say over this "
+                                      "project as you (e.g. a teacher sharing the class).")
+        self.add_owner_btn.clicked.connect(self._add_owner)
+        self.remove_owner_btn = QtWidgets.QPushButton("Remove owner...")
+        self.remove_owner_btn.setToolTip("Only the project's creator (or a ShotGrid admin) can "
+                                         "take an owner off. The creator always stays.")
+        self.remove_owner_btn.clicked.connect(self._remove_owner)
 
         self.out = QtWidgets.QPlainTextEdit()
         self.out.setReadOnly(True)
@@ -513,7 +553,13 @@ class FilmTab(QtWidgets.QWidget):
         row.addWidget(self.check_btn)
         row.addWidget(self.build_btn)
         grid.addLayout(row, 1, 1, 1, 2)
-        grid.addWidget(self.summary, 2, 1, 1, 2)
+        grid.addWidget(QtWidgets.QLabel("Owners:"), 2, 0)
+        owners_row = QtWidgets.QHBoxLayout()
+        owners_row.addWidget(self.owners_lbl, 1)
+        owners_row.addWidget(self.add_owner_btn)
+        owners_row.addWidget(self.remove_owner_btn)
+        grid.addLayout(owners_row, 2, 1, 1, 2)
+        grid.addWidget(self.summary, 3, 1, 1, 2)
         split = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         split.addWidget(self.design)
         split.addWidget(self.out)
@@ -572,7 +618,73 @@ class FilmTab(QtWidgets.QWidget):
         self._set_enabled(True)
         self.design.set_film(self.h_root.text().strip(), self.film.currentText())
         self._show_thumbnail()
+        self._load_owners()
         self.film_picked.emit(self.h_root.text().strip(), self.film.currentText())
+
+    # -- owners ------------------------------------------------------------
+
+    def _load_owners(self):
+        self.owners = None
+        self.add_owner_btn.setEnabled(False)
+        self.remove_owner_btn.setEnabled(False)
+        film = self.film.currentText()
+        if not film:
+            self.owners_lbl.setText("")
+            return
+        self.owners_lbl.setText("Loading...")
+        self.run(load_owners, self.h_root.text().strip(), film, done=self._owners_loaded,
+                 failed=self._owners_failed, log=self.out.appendPlainText)
+
+    def _owners_loaded(self, s):
+        if s["film"] != self.film.currentText():
+            return                          # picked another project meanwhile
+        self.owners = s
+        names = ", ".join(o["name"] + (" (creator)" if s["creator"] and
+                                       o["id"] == s["creator"]["id"] else "")
+                          for o in s["owners"]) or "none yet"
+        if s["is_owner"]:
+            you = "you're an owner"
+        elif s["me"]["admin"]:
+            you = "you're a ShotGrid admin"
+        else:
+            you = "view only: ask an owner to add you"
+        self.owners_lbl.setText("%s  <i>(%s)</i>" % (names, you))
+        self.add_owner_btn.setEnabled(s["can_change"])
+        self.remove_owner_btn.setEnabled(s["can_remove"] and len(s["owners"]) > 1)
+
+    def _owners_failed(self, message):
+        self.owners_lbl.setText(message.strip().splitlines()[0] if message.strip() else "")
+
+    def _pick_person(self, title, people):
+        names = [p["name"] for p in people]
+        name, ok = QtWidgets.QInputDialog.getItem(self, APP_NAME, title, names, 0, False)
+        return people[names.index(name)] if ok and name in names else None
+
+    def _add_owner(self):
+        s = self.owners
+        have = set(o["id"] for o in s["owners"])
+        person = self._pick_person("Add an owner to %s (staff on ShotGrid):" % s["name"],
+                                   [p for p in s["staff"] if p["id"] not in have])
+        if person and QtWidgets.QMessageBox.question(
+                self, APP_NAME, "Make %s an owner of %s?\n\nThey'll be able to do everything "
+                "you can here: make shots, assets and Tasks, publish edits, change the "
+                "project's people and add more owners." % (person["name"], s["name"])
+                ) == QtWidgets.QMessageBox.Yes:
+            self.run(change_owner, s["project_id"], person, False,
+                     done=lambda _: self._load_owners(), failed=self._failed,
+                     log=self.out.appendPlainText)
+
+    def _remove_owner(self):
+        s = self.owners
+        creator = (s["creator"] or {}).get("id")
+        person = self._pick_person("Take an owner off %s:" % s["name"],
+                                   [o for o in s["owners"] if o["id"] != creator])
+        if person and QtWidgets.QMessageBox.question(
+                self, APP_NAME, "Take %s off %s's owners?" % (person["name"], s["name"])
+                ) == QtWidgets.QMessageBox.Yes:
+            self.run(change_owner, s["project_id"], person, True,
+                     done=lambda _: self._load_owners(), failed=self._failed,
+                     log=self.out.appendPlainText)
 
     # -- Check and Build ---------------------------------------------------
 
@@ -715,6 +827,7 @@ class MainWindow(QtWidgets.QMainWindow):
         create_tab = CreateTab(self.run, self.settings)
         tabs.addTab(create_tab, "Create")
         film_tab = FilmTab(self.run, self.settings)
+        self.film_tab = film_tab
         tabs.addTab(film_tab, "Project")
         film_tab.film_picked.connect(create_tab.set_film)
 
@@ -769,6 +882,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _show_signed_in(self, session, problem=None):
         self.sign_btn.setEnabled(True)
+        # Someone else signed in (or out): what they may do changes.
+        who = (session or {}).get("id")
+        if hasattr(self, "_signed_as") and who != self._signed_as:
+            self.film_tab._load_owners()
+        self._signed_as = who
         if session:
             self.signed_lbl.setText("Signed in: %s (%s) on %s" % (
                 session["name"], session.get("rmit_id") or "no RMIT ID on ShotGrid",

@@ -74,6 +74,11 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
   decides the site and who you are (your RMIT ID from ShotGrid). **No
   tool works unless you're signed in:** "If he's not properly logged in
   or connected to shotgrid none of the tools should work."
+- **A project belongs to whoever created it.** "Only the person who
+  created the project can add shots sequences and assets" (2026-12-07);
+  the creator can share it with another teacher, who gets "the same
+  permissions as themselves". Owners are kept on the ShotGrid Project
+  (pipingHot's Project tab); ShotGrid admins can always step in.
 - **Identity never comes from the storage.** Google Drive's sign-in (a
   personal Gmail, because Google wouldn't take RMIT emails) is only for
   reaching H. "Google is a temporary fix and we will be shifting the pipe

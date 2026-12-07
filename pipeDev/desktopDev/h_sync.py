@@ -661,20 +661,21 @@ def films_by_project(h_root):
     return linked
 
 
-def create_project(sg, name, kind=None, log=print):
+def create_project(sg, name, kind=None, log=print, fields=None):
     """A new ShotGrid project for a new film / class: {id, name}. Refuses a
     name a project (archived ones included) already has. Projects use no
     seats; people are added on pipingHot's People tab. kind (a
     PROJECT_TYPES code) sets the project's Type on ShotGrid, adding Class /
     Film / Major Project to the site's list once; if ShotGrid won't, the
-    project is made without it (the folder name holds the type anyway)."""
+    project is made without it (the folder name holds the type anyway).
+    fields: more Project fields to set (pipingHot: its Creator and Owners)."""
     name = (name or "").strip()
     if not name:
         raise RuntimeError("Give the new ShotGrid project a name.")
     if sg.find("Project", [["name", "is", name]], ["name"]):
         raise RuntimeError("ShotGrid already has a project called %s: pick it instead, or "
                            "choose another name." % name)
-    data = {"name": name}
+    data = dict(fields or {}, name=name)
     sg_type = PROJECT_TYPES.get(kind, (None, None))[1]
     if sg_type:
         try:

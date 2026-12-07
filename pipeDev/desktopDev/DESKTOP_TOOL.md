@@ -142,8 +142,41 @@ The project lead: "It's going to need a UI for a few things."
     move them to the sign-in where the site's permissions allow.
   - Tests: `run_tests.py` gives the tests a stand-in sign-in
     (`MPPIPE_SIGNIN_FILE`, `test_only`); `test_sg_signin.py` fakes
-    ShotGrid's replies. **Not yet hand tested:** a real sign-in in the
-    browser, an expired session, Chris's machine.
+    ShotGrid's replies. Real sign-in in the browser hand tested
+    2026-12-07 (Patrick). **Not yet:** an expired session, Chris's machine.
+
+## Project owners (DECIDED + BUILT 2026-12-07)
+
+- **Rule:** "Only the person who created the project can add shots
+  sequences and assets." And for a class shared between teachers, the
+  creator "can add another person with the same permissions as
+  themselves" (user 2026-12-07).
+- **Kept on the ShotGrid Project** (decided over pipeline.json on H: who
+  you are never comes from the storage): `sg_creator` (Creator, one
+  person) and `sg_owners` (Owners, the creator plus anyone added).
+  ShotGrid's own `created_by` can't say: pipingHot makes projects with the
+  script key, so they all read "rmitPipe 1.0". Create fills both from the
+  sign-in (no sign-in, no new project). Not Worth Fixing, NUL and Winston
+  were set to Patrick (creator + owner) on 2026-12-07.
+- **Owners and ShotGrid admins** (permission group Admin) only, decided
+  2026-12-07: make shots, assets and sequences (Shots tab, the Design's
+  Apply), make Tasks, publish an EDL, and the People tab (reading a class
+  list, people on or off the project, RMIT IDs). Everyone else is refused
+  before anything is written, told who the owners are and to ask one to add
+  them. Not covered (not asked): omit/restore shots, assigning Tasks,
+  thumbnails, Check / Build of H folders, Pull movies.
+- **Project tab, Owners line:** the owners (creator marked) and what you
+  may do. **Add owner...** (any owner or admin) picks from the site's staff
+  and gives them the same say, adding owners included. **Remove owner...**
+  is the creator's (or an admin's) only (decided 2026-12-07); the creator
+  can't be taken off, so a project always has an owner. A project with no
+  owner yet: admins only; the first owner an admin adds becomes its
+  creator.
+- `sg_owners.py` (no Qt); `test_sg_owners.py` (27). Hand tested offscreen
+  on dsc: NWF shows "Patrick Sarell (creator) (you're an owner)".
+- **Limit:** pipingHot still writes with the shared key, so this holds in
+  pipingHot only. On ShotGrid's web pages, the site's permission groups
+  decide. Moving pipingHot's tabs onto the sign-in is still to do.
 
 ## Built so far (2026-12-02, `pipe/desktop-tool-ui`)
 

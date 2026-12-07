@@ -10,6 +10,7 @@ class FakeShotgun(object):
 
     def __init__(self):
         self.db, self.writes, self.next_id = {}, [], 1000
+        self.made_fields = set()
         self.schema = {("Shot", "sg_status_list"): ["wtg", "ip", "fin"],
                        ("Sequence", "sg_sequence_type"): []}
 
@@ -97,7 +98,10 @@ class FakeShotgun(object):
         return file_path
 
     # Schema: list fields' valid values (sg_status_list, sg_sequence_type)
-    def schema_field_read(self, entity_type, field):
+    def schema_field_read(self, entity_type, field=None):
+        if field is None:               # every field of the entity type
+            return dict((f, {}) for t, f in list(self.schema) + sorted(self.made_fields)
+                        if t == entity_type)
         values = self.schema.get((entity_type, field), [])
         return {field: {"properties": {"valid_values": {"value": list(values)}}}}
 
@@ -105,3 +109,9 @@ class FakeShotgun(object):
         self.writes.append(("schema", entity_type, field, properties))
         self.schema[(entity_type, field)] = list(properties["valid_values"])
         return True
+
+    def schema_field_create(self, entity_type, data_type, display_name, properties=None):
+        code = "sg_" + display_name.lower().replace(" ", "_")
+        self.writes.append(("schema_create", entity_type, code, data_type, properties))
+        self.made_fields.add((entity_type, code))
+        return code
