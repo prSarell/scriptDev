@@ -934,6 +934,19 @@ hand. One T7 session could cover most of it.
       from the working scene `setUP_v012`; every publish of it copies the
       lot. Look into it before the pile-up decision above: size, not file
       count, is what fills H.
+- [?] **A reference left in an environment scene** (2026-12-07). The
+      fieldB environment publish failed with a bare "list index out of
+      range". The lead's diagnosis: grass was referenced in to dress it,
+      duplicated, and the reference left in the scene, so Publish tripped
+      moving the referenced textures. They removed the reference and the
+      publish then went through, which backs the diagnosis; no traceback
+      was kept, so the exact line is unknown (the installed pipe was the
+      3 Dec build). To do: rebuild it in a throwaway test (textured grass
+      referenced into an environment, duplicated, reference kept) to find
+      the line, then make Publish say what's wrong. Decision needed:
+      **refuse** ("fieldB still references incameraGrass: import it or
+      remove the reference") or **bring it on pipe** (as stray textures are
+      copied into the publish, CLAUDE.md §6)?
 
 ## 3. Bugs and risks found in the review
 
