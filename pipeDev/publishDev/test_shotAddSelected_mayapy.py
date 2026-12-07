@@ -335,4 +335,25 @@ cmds.select("box", replace=True)
 w._add_row()
 check("+ adds the asset with the selection", [(r["asset"], r["code"], r["objects"])
                                                 for r in w._rows] == [("backpack", "model", ["box"])])
+
+# Bringing the window forward doesn't re-read H unless the scene changed
+# (user 2026-12-08: moving Publish froze the machine; on Google Drive each
+# re-read took ~6 s on Maya's thread). Refresh does.
+reads = []
+_real_assets, _real_shots = api.list_h_assets, api.list_shots
+api.list_h_assets = lambda *a: (reads.append("assets"), _real_assets(*a))[1]
+api.list_shots = lambda *a: (reads.append("shots"), _real_shots(*a))[1]
+w.refresh(); reads[:] = []
+for _ in range(5):
+    w._on_activated()
+check("activated five times, same scene: H isn't read", reads == [])
+[b for b in w.findChildren(QtWidgets.QPushButton) if b.text() == "Refresh"][0].click()
+check("Refresh re-reads H", reads != [])
+reads[:] = []
+cmds.file(rename=os.path.join(SC, *shot_rel, "scenes", "anim_002.ma"))
+cmds.file(save=True, type="mayaAscii")
+w._on_activated()
+check("activated with another scene open: a full refresh, H read", reads != []
+      and "anim_002" in w.scene_lbl.text())
+api.list_h_assets, api.list_shots = _real_assets, _real_shots
 print("%d/%d passed" % (sum(ok), len(ok)))

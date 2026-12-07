@@ -336,6 +336,15 @@ class PublishToolUI(QtWidgets.QDialog):
         scene_row = QtWidgets.QHBoxLayout()
         scene_row.addWidget(QtWidgets.QLabel("Scene:"))
         scene_row.addWidget(self.scene_lbl, 1)
+        # Re-reads the H drive. Bringing the window forward only does that
+        # for a new scene (user 2026-12-08: "moving the publish tool is
+        # freezing the whole machine": each activation re-read H, ~6 s on
+        # Google Drive, on Maya's thread).
+        refresh_btn = QtWidgets.QPushButton("Refresh")
+        refresh_btn.setToolTip("Re-read the H drive: assets and shots made since the "
+                               "window opened, and each row's next version.")
+        refresh_btn.clicked.connect(lambda: self.refresh())
+        scene_row.addWidget(refresh_btn)
         # Scene and Maya project in different shots/assets (2026-10-28).
         self.project_banner = picker.ProjectBanner(self._match_project)
 
@@ -512,6 +521,28 @@ class PublishToolUI(QtWidgets.QDialog):
             return scene, ctx
         return scene, None
 
+    def _scene_key(self):
+        """What decides the picker's start: the open scene, the H drive, and
+        for an unsaved scene the Maya project's shot or asset."""
+        scene = cmds.file(query=True, sceneName=True)
+        place = None if scene else api.pipe_place(cmds.workspace(query=True, rootDirectory=True))
+        return (scene, self._roots()[0], place and place["folder"])
+
+    def _on_activated(self):
+        """The window brought forward: a full refresh only when another scene
+        (or project) is open; otherwise just what's read from Maya, not H."""
+        if self._scene_key() != self._picker_key:
+            return self.refresh()
+        scene, _ = self._scene_context()
+        try:
+            login = api.who()
+        except api.PublishError:
+            login = "?"
+        self.scene_lbl.setText("%s\nPublishing as: %s" % (scene or "(unsaved scene)", login))
+        mismatch = api.project_mismatch()
+        self.project_banner.show_mismatch(api.mismatch_text(mismatch, "Publish") if mismatch
+                                          else None)
+
     def refresh(self):
         # The scratch drive follows the open scene (spec "Scratch drive
         # follows the work"); the saved setting is only the fallback.
@@ -533,7 +564,7 @@ class PublishToolUI(QtWidgets.QDialog):
         # An unsaved scene starts the picker on the Maya project's shot or
         # asset (as Build does, 2026-10-28), e.g. just after Set Project.
         place = None if scene else api.pipe_place(cmds.workspace(query=True, rootDirectory=True))
-        key = (scene, h_root, place and place["folder"])
+        key = self._scene_key()
         if key != self._picker_key:
             # New scene or H drive: refill the picker, starting on what the
             # open scene is. The student can still pick anything.
@@ -1459,9 +1490,10 @@ class PublishToolUI(QtWidgets.QDialog):
             return "Studio Library not backed up: %s" % e
 
     def changeEvent(self, event):
-        # Re-check the open scene whenever the window is brought forward.
+        # Re-check the open scene whenever the window is brought forward
+        # (H only for a new scene: _on_activated).
         if event.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow():
-            self.refresh()
+            self._on_activated()
         # QDialog directly, not super(PublishToolUI, ...): a window left open
         # through a reinstall is an instance of the old class, and the
         # reloaded module's PublishToolUI isn't its type (2026-10-30).
