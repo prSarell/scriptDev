@@ -140,6 +140,11 @@ The project lead: "It's going to need a UI for a few things."
   - **pipingHot's own tabs still use the shared key** for now (People
     creates and edits people, which needs the script's rights). Next:
     move them to the sign-in where the site's permissions allow.
+  - **Students' RMIT ID:** the RMIT ID field, else their student number
+    from their login / email (s4090889@student.rmit.edu.au), so a student
+    whose field is still empty isn't refused (user 2026-12-07: "piping
+    hot can harvest the student numbers from their emails"; e.g. Jax
+    Molaeb, field empty).
   - Tests: `run_tests.py` gives the tests a stand-in sign-in
     (`MPPIPE_SIGNIN_FILE`, `test_only`); `test_sg_signin.py` fakes
     ShotGrid's replies. Real sign-in in the browser hand tested

@@ -28,6 +28,7 @@ import datetime
 import json
 import os
 import platform
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -136,14 +137,35 @@ def _shotgun():
     return shotgun_api3
 
 
+# A student's number starts their RMIT login and email
+# (s4090889@student.rmit.edu.au): read from there when their RMIT ID field
+# is still empty (user 2026-12-07: "student emails addresses start with the
+# student number ... piping hot can harvest the student numbers from their
+# emails"). As sg_people.student_id_of; kept here so Maya needs only this file.
+_STUDENT_LOGIN = re.compile(r"^(s\d{7})@", re.IGNORECASE)
+
+
+def rmit_id_of(user):
+    """The RMIT ID field, else a student's number from their login / email."""
+    rmit_id = (user.get(RMIT_ID_FIELD) or "").strip().lower()
+    if rmit_id:
+        return rmit_id
+    for value in (user.get("login"), user.get("email")):
+        m = _STUDENT_LOGIN.match((value or "").strip())
+        if m:
+            return m.group(1).lower()
+    return ""
+
+
 def person(site, token, login):
     """{name, login, id, rmit_id} of the person signed in."""
     sg = _shotgun().Shotgun(site, session_token=token)
-    user = sg.find_one("HumanUser", [["login", "is", login]], ["name", "login", RMIT_ID_FIELD])
+    user = sg.find_one("HumanUser", [["login", "is", login]],
+                       ["name", "login", "email", RMIT_ID_FIELD])
     if not user:
         raise SignInError("ShotGrid signed you in as %s but can't find that person." % login)
     return {"id": user["id"], "name": user.get("name") or login, "login": user["login"],
-            "rmit_id": (user.get(RMIT_ID_FIELD) or "").strip().lower()}
+            "rmit_id": rmit_id_of(user)}
 
 
 def sign_in(site=SITE, open_browser=None, keep_waiting=lambda: True, log=None):

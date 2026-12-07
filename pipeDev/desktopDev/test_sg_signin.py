@@ -100,6 +100,13 @@ check("site names and the same site",
       sg_signin.site_name("https://dsc-sod-animation.shotgrid.autodesk.com") == "dsc-sod-animation"
       and sg_signin.same_site("https://DSC.x.com/", "http://dsc.x.com")
       and not sg_signin.same_site("https://nfw.shotgrid.autodesk.com", sg_signin.SITE))
+check("RMIT ID: the field first, else a student's number from their login / email",
+      sg_signin.rmit_id_of({"sg_rmit_id": " E131988 "}) == "e131988"
+      and sg_signin.rmit_id_of({"sg_rmit_id": None,
+                                "login": "S4090889@student.rmit.edu.au"}) == "s4090889"
+      and sg_signin.rmit_id_of({"login": "jax", "email": "s4090889@student.rmit.edu.au"})
+      == "s4090889"
+      and sg_signin.rmit_id_of({"login": "patrick@rmit.edu.au"}) == "")
 
 print("%d/%d passed" % (sum(ok), len(ok)))
 sys.exit(0 if all(ok) else 1)
