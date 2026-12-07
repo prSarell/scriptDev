@@ -74,7 +74,7 @@ TEMPLATE_FOLDERS = (
 # {code: (label, ShotGrid Project.sg_type)}; GSF (group short film) is
 # still read in old names but no longer offered.
 PROJECT_TYPES = {"CLA": ("Class", "Class"), "SHF": ("Film", "Film"),
-                 "MAJ": ("Major project", "Major Project")}
+                 "MP": ("Major project", "Major Project")}  # MP as on the Maya shelves (user 2026-12-07)
 FILM_TYPES = dict((code, label.lower()) for code, (label, _) in PROJECT_TYPES.items())
 OLD_TYPES = {"GSF": "group short film"}
 

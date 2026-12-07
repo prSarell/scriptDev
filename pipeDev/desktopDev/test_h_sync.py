@@ -202,7 +202,7 @@ class NoSchema(FakeShotgun):
 
 nsg = NoSchema()
 said = []
-made = h_sync.create_project(nsg, "Major", "MAJ", log=said.append)
+made = h_sync.create_project(nsg, "Major", "MP", log=said.append)
 check("... if ShotGrid won't add the type, the project is still made, without it",
       made["name"] == "Major" and "sg_type" not in nsg.db["Project"][0] and said)
 h_sync.set_medium(H, WRONG, "Stop-motion")
@@ -240,9 +240,9 @@ check("... only images; and a thumbnail doesn't make a project 'built' (still bo
       _raises(lambda: h_sync.save_thumbnail(H, EMPTY, cfg))
       and h_sync.borrowed_from(H, EMPTY) == [NEW])
 check("project types: Class, Film, Major project from the folder name (old GSF still read)",
-      [h_sync.project_type(f) for f in ("A3_CLA", "NWF_SHF", "BIG_MAJ", "OLD_GSF", "odd")]
+      [h_sync.project_type(f) for f in ("A3_CLA", "NWF_SHF", "BIG_MP", "OLD_GSF", "odd")]
       == ["Class", "Film", "Major project", "Group short film", ""]
-      and h_sync.film_folder_name("big", "MAJ") == "BIG_MAJ"
+      and h_sync.film_folder_name("big", "MP") == "BIG_MP"
       and _raises(lambda: h_sync.film_folder_name("old", "GSF")))
 fsg.writes = []
 check("... refusing a name ShotGrid already has, or none",

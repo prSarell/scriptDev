@@ -128,7 +128,7 @@ production-type code:
 |------|---------|
 | `SHF` | film (short film) |
 | `CLA` | class |
-| `MAJ` | major project (added 2026-12-02) |
+| `MP` | major project (added 2026-12-02 as `MAJ`; `MP` from 2026-12-07, as on the Maya shelves) |
 | `GSF` | group short film (no longer offered; old names still read) |
 
 pipingHot's New project asks for one of the first three (user 2026-12-02:

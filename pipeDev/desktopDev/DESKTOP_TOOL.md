@@ -388,13 +388,13 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
 - **"Film" is "Project"** on Film folders ("so it can be a class or a
   film"): the label, **New project...**, the dialog and its messages.
 - **What a project is, first:** New project starts with "It's a:"
-  **Class / Film / Major project** (folder codes `CLA` / `SHF` / `MAJ`;
+  **Class / Film / Major project** (folder codes `CLA` / `SHF` / `MP`;
   `GSF` is still read in old names but no longer offered). The type is in
   the folder name (no label on Film folders: the medium dropdown took its place, user 2026-12-02). A new ShotGrid project gets it as
   its Type (Class / Film / Major Project added to the site's list once; if
-  ShotGrid refuses, the project is made without it). `MAJ` is pipingHot's
-  choice of code: change it before the first major project if you want
-  another.
+  ShotGrid refuses, the project is made without it). `MP` (was `MAJ`;
+  pipingHot's first code; changed 2026-12-07 to match the Maya shelves, user:
+  "can we use MP for major project like the tool shelves in maya?").
 - **Medium:** Stop-motion / 2D / 3D / AI / Mashup ("We need to be able to define if
   a project is stopmo 2D 3D or AI on the first tab"; Mashup added the same night): a dropdown beside the
   project (and "Made in:" in New project), saved in `pipeline.json` as
@@ -530,6 +530,25 @@ button was hidden in the dialog), so (user 2026-12-03):
   shots): "mov pull worked perfectly".
 - **Later:** link each Cut's items to their movies on ShotGrid, so RV can
   play the cut (2026-12-03: none are linked).
+
+## Student version (DISCUSSING 2026-12-07, not built)
+
+- **What students get** (user 2026-12-07: "That sounds about right"):
+  sign in to ShotGrid, see their own shots and assets, pull the latest
+  edit movies. None of the owner tools (Create, Project design, People,
+  making shots).
+- **Edit tab: Major Projects only** (user: "Only students working on their
+  major projects will need the edit tab"). DECIDED: the project's type
+  decides, not the student ("that is a brilliant idea"): the student
+  version shows Edit only when the project picked is a Major Project
+  (`_MP`; the code changed from `MAJ` to `MP` to match the Maya shelves,
+  same day). A student on a class and a major project sees the right tabs
+  for each.
+- **OPEN:** Film (`_SHF`) projects too? Proposed, not yet answered: Pull
+  movies for every student on the project; Publish EDL for **editors**
+  the owners pick per project (an Editors list beside Owners on the
+  Project tab), rather than ShotGrid's site-wide Artist - Cut Publisher
+  group.
 
 ## Still open
 
