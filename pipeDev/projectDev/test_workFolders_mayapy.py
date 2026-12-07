@@ -27,7 +27,10 @@ except ImportError:
 _cfg = os.path.join(base, "pipeline_config.json")
 pub._config_path = lambda: _cfg
 
-# -- who: publish_as, else shotgrid_as, else the Windows login -------------
+# -- who: publish_as, else the ShotGrid sign-in (2026-12-07), else
+# shotgrid_as, else the Windows login --------------------------------------
+import json
+os.environ["MPPIPE_SIGNIN_FILE"] = os.path.join(base, "nobody_signed_in.json")
 pub.save_config({})
 check("who: the Windows login by default", pub.who() == pub.clean_login(getpass.getuser()))
 pub.save_config({"shotgrid_as": "E131988"})
@@ -36,6 +39,18 @@ pub.save_config({"shotgrid_as": "e131988", "publish_as": "s1234567"})
 check("who: publish_as beats shotgrid_as", pub.who() == "s1234567")
 pub.save_config({"shotgrid_as": "e131988"})
 check("Project Tool finds staff in ShotGrid by the same number", api.rmit_id() == "e131988")
+
+signed = os.path.join(base, "signed_in.json")
+with open(signed, "w") as f:
+    json.dump({"site": "https://test.invalid", "session_token": "t", "id": 1, "name": "Pat",
+               "login": "pat@rmit.edu.au", "rmit_id": "e131988", "test_only": True}, f)
+os.environ["MPPIPE_SIGNIN_FILE"] = signed
+pub.save_config({"shotgrid_as": "e999999"})
+check("who: the ShotGrid sign-in's RMIT ID beats shotgrid_as",
+      pub.who() == "e131988" and api.rmit_id() == "e131988")
+pub.save_config({"shotgrid_as": "e999999", "publish_as": "s1234567"})
+check("who: publish_as still beats the sign-in", pub.who() == "s1234567")
+pub.save_config({"shotgrid_as": "e131988"})
 
 # -- Set Project makes the person's folders ----------------------------------
 H, SC = os.path.join(base, "H"), os.path.join(base, "scratch")
