@@ -361,6 +361,10 @@ class PublishToolUI(QtWidgets.QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._on_item_changed)
+        # A click anywhere in a format's cell ticks it, not just on its small
+        # box at the cell's left edge (user 2026-12-08: the Camera row's USD
+        # "is just not displaying"; clicks in the middle did nothing).
+        self.table.itemClicked.connect(self._tick_on_click)
         self.objects_btn = QtWidgets.QPushButton("Set Objects from Selection")
         self.objects_btn.setToolTip("Publish only the objects selected in Maya (and "
                                     "their children) for the selected row(s).")
@@ -838,11 +842,26 @@ class PublishToolUI(QtWidgets.QDialog):
         box.exec()
         return box.clickedButton() is go
 
+    def _tick_on_click(self, item):
+        """A click in a format cell away from its box: toggle it. A click on
+        the box has toggled it already: Qt reports that change (_changed)
+        just before the click, in the same mouse release."""
+        changed, self._changed = getattr(self, "_changed", None), None
+        if item.column() < OUTPUT_COLUMN or not item.flags() & QtCore.Qt.ItemIsUserCheckable:
+            return
+        if changed != (item.row(), item.column()):
+            item.setCheckState(QtCore.Qt.Unchecked if item.checkState() == QtCore.Qt.Checked
+                               else QtCore.Qt.Checked)
+
     def _on_item_changed(self, item):
         """A row's tick: only ticked rows are published. A format's tick:
         also publish that format."""
         if item.row() >= len(self._rows):
             return
+        # For _tick_on_click; forgotten once this event is done, so a tick
+        # set from code doesn't swallow the next click.
+        self._changed = (item.row(), item.column())
+        QtCore.QTimer.singleShot(0, lambda: setattr(self, "_changed", None))
         row = self._rows[item.row()]
         if item.column() >= OUTPUT_COLUMN:
             key = outputs.FORMAT_KEYS[item.column() - OUTPUT_COLUMN]

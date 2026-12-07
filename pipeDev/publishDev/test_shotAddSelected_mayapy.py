@@ -165,6 +165,29 @@ w._publish()
 check("the camera's ticks reach the publish it goes out with",
       [c[4] for c in calls if c[0] == "anim"] == [["usd", "fbx"]])
 
+# A real mouse click anywhere in a format's cell ticks it (user 2026-12-08:
+# the Camera row's USD "is just not displaying": only the small box at the
+# cell's left edge took the click).
+from PySide6 import QtCore as _qc, QtGui as _qg
+w.resize(1300, 500); w.show(); app.processEvents()
+def click_cell(r, key, where):
+    import time
+    time.sleep(0.6); app.processEvents()           # not a double-click
+    rect = w.table.visualRect(w.table.model().index(
+        r, ui.OUTPUT_COLUMN + ui.outputs.FORMAT_KEYS.index(key)))
+    pt = rect.center() if where == "middle" else _qc.QPoint(rect.left() + 10, rect.center().y())
+    port = w.table.viewport()
+    for kind in (_qc.QEvent.MouseButtonPress, _qc.QEvent.MouseButtonRelease):
+        QtWidgets.QApplication.sendEvent(port, _qg.QMouseEvent(
+            kind, _qc.QPointF(pt), _qc.QPointF(port.mapToGlobal(pt)), _qc.Qt.LeftButton,
+            _qc.Qt.LeftButton if kind == _qc.QEvent.MouseButtonPress else _qc.Qt.NoButton,
+            _qc.Qt.NoModifier))
+    app.processEvents()
+    return "abc" in w._rows[r].get("outputs", [])
+check("Camera row: a click in the middle of ABC ticks it, again unticks it; the box itself too",
+      [click_cell(row, "abc", where) for where in ("middle", "middle", "box", "box")]
+      == [True, False, True, False])
+
 # Cache all as: one tick for a format on every Animation row (2026-12-01).
 w.table.item([i for i, r in enumerate(w._rows) if r["asset"] == "ball"][0], 0).setCheckState(
     ui.QtCore.Qt.Checked)
