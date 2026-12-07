@@ -943,10 +943,13 @@ hand. One T7 session could cover most of it.
       was kept, so the exact line is unknown (the installed pipe was the
       3 Dec build). To do: rebuild it in a throwaway test (textured grass
       referenced into an environment, duplicated, reference kept) to find
-      the line, then make Publish say what's wrong. Decision needed:
-      **refuse** ("fieldB still references incameraGrass: import it or
-      remove the reference") or **bring it on pipe** (as stray textures are
-      copied into the publish, CLAUDE.md §6)?
+      the line, then make Publish say what's wrong. The lead chose to
+      **refuse** (2026-12-07: "we might need an error message eg 'you
+      cannot published a referenced asset or texture'"). Still to decide
+      (they asked to be reminded 2026-12-08), as Build brings published
+      assets in as references: (1) blanket: Model and Environment publishes
+      refuse anything from a reference, published or not (recommended), or
+      (2) only references to files off pipe. Shot publishes untouched.
 
 ## 3. Bugs and risks found in the review
 
