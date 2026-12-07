@@ -41,6 +41,7 @@ import h_sync  # noqa: E402
 import desktop_tabs  # noqa: E402
 import updater  # noqa: E402
 import design_panel  # noqa: E402
+import sg_signin  # noqa: E402
 
 APP_NAME = "pipingHot"
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons", "pipingHot.png")
@@ -734,6 +735,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(
             "ShotGrid: %s (shared key)" % site if site else
             "No ShotGrid settings found: put %s in ~/.mpPipe/" % h_sync.CONFIG_NAMES[0])
+        # Signing in as yourself (user 2026-12-07): every pipe tool, in Maya
+        # too, connects with this sign-in (sg_signin.py).
+        self.signed_lbl = QtWidgets.QLabel()
+        self.sign_btn = QtWidgets.QPushButton()
+        self.sign_btn.clicked.connect(self._sign_clicked)
+        self.statusBar().addPermanentWidget(self.signed_lbl)
+        self.statusBar().addPermanentWidget(self.sign_btn)
+        self._show_signed_in(sg_signin.load())
+        if sg_signin.load():
+            self.run(lambda log: sg_signin.check(), done=self._show_signed_in,
+                     failed=lambda message: self._show_signed_in(None, message))
         geometry = self.settings.value("geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -748,6 +760,44 @@ class MainWindow(QtWidgets.QMainWindow):
         if version:
             self.setWindowTitle("%s  (%s)" % (APP_NAME, version))
             self.run(lambda log: updater.check(), done=self._update_found)
+
+    # -- signing in to ShotGrid --------------------------------------------------
+
+    def _show_signed_in(self, session, problem=None):
+        self.sign_btn.setEnabled(True)
+        if session:
+            self.signed_lbl.setText("Signed in: %s (%s) on %s" % (
+                session["name"], session.get("rmit_id") or "no RMIT ID on ShotGrid",
+                sg_signin.site_name(session["site"])))
+            self.sign_btn.setText("Sign out")
+        else:
+            self.signed_lbl.setText("Not signed in to ShotGrid" + (
+                ": %s" % problem.splitlines()[0] if problem else ""))
+            self.sign_btn.setText("Sign in to ShotGrid")
+
+    def _sign_clicked(self):
+        session = sg_signin.load()
+        if session:
+            if QtWidgets.QMessageBox.question(
+                    self, APP_NAME, "Sign %s out of ShotGrid on this computer?\n\nThe pipe's "
+                    "tools in Maya stop working until someone signs in again." % session["name"]) \
+                    == QtWidgets.QMessageBox.Yes:
+                sg_signin.sign_out()
+                self._show_signed_in(None)
+            return
+        self.sign_btn.setEnabled(False)
+        self.signed_lbl.setText("Sign in to %s in your browser, then click Approve..." %
+                                sg_signin.site_name(sg_signin.SITE))
+        self.run(lambda log: sg_signin.sign_in(log=log), done=self._signed_in,
+                 failed=lambda message: self._show_signed_in(None, message))
+
+    def _signed_in(self, session):
+        self._show_signed_in(session)
+        if not session.get("rmit_id"):
+            QtWidgets.QMessageBox.warning(
+                self, APP_NAME, "You're signed in as %s, but your ShotGrid person has no RMIT "
+                "ID, so the pipe can't name your work.\nPut it in on the People tab (RMIT ID "
+                "column), then sign out and in again." % session["name"])
 
     # -- its own updates ------------------------------------------------------
 

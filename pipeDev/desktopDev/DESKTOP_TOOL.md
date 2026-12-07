@@ -112,6 +112,35 @@ The project lead: "It's going to need a UI for a few things."
   their RMIT ID comes from their ShotGrid person (asked once if blank).
   Typing an Autodesk password into the tool was considered and dropped:
   ShotGrid refuses it from scripts on Autodesk sign-in sites.
+- **BUILT 2026-12-07: Sign in to ShotGrid, for every tool** (user: "make
+  the shotgrid login happen through pipingHot and then that filters out
+  to all the tools"; prompted by a tester whose Project Tool couldn't see
+  ShotGrid while Build worked, likely an old nfw settings file).
+  `sg_signin.py` (plain Python, shared with Maya: the pipe install copies
+  it to Maya's scripts too) does ShotGrid's app sign-in, the one
+  Autodesk's Toolkit uses: POST `/internal_api/app_session_request`, the
+  browser opens its url, the person signs in and approves, PUT
+  `.../<id>` until approved gives a session token. Checked on dsc
+  2026-12-07 (the request works). Saved per person, per computer, in
+  `~/.mpPipe/shotgrid_session.json` with the site (`sg_signin.SITE`, the
+  one place to change it), name, ShotGrid login and RMIT ID
+  (`sg_rmit_id`). pipingHot's status bar: "Signed in: <name> (<RMIT ID>)
+  on <site>" + Sign out, or Sign in to ShotGrid.
+  - **Maya:** `shotgridConnect.get_connection` uses the session (as that
+    person, on that site, whatever `shotSub_config.json` says) when
+    there is one; without the pipe it works as before (the student
+    toolset's shotSub, shared key). The pipe refuses without a sign-in:
+    `_shotgrid()`, Publish (before anything reaches H), Project Tool and
+    Build at open (Build asks ShotGrid once per window). `who()`: the
+    signed-in RMIT ID (after `publish_as`), before `shotgrid_as` and the
+    Windows login. No RMIT ID on the person = refused, with the fix.
+  - **pipingHot's own tabs still use the shared key** for now (People
+    creates and edits people, which needs the script's rights). Next:
+    move them to the sign-in where the site's permissions allow.
+  - Tests: `run_tests.py` gives the tests a stand-in sign-in
+    (`MPPIPE_SIGNIN_FILE`, `test_only`); `test_sg_signin.py` fakes
+    ShotGrid's replies. **Not yet hand tested:** a real sign-in in the
+    browser, an expired session, Chris's machine.
 
 ## Built so far (2026-12-02, `pipe/desktop-tool-ui`)
 

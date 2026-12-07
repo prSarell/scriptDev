@@ -68,6 +68,17 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
   tool asks for a student number or email (2026-12-01: "I don't want shot
   sub to define how I get to shotgrid like it use to. It wasn't a great
   work flow for the students").
+- **You sign in to ShotGrid as yourself, once, in pipingHot, and every
+  tool uses it** (2026-12-07: "make the shotgrid login happen through
+  pipingHot and then that filters out to all the tools"). The sign-in
+  decides the site and who you are (your RMIT ID from ShotGrid). **No
+  tool works unless you're signed in:** "If he's not properly logged in
+  or connected to shotgrid none of the tools should work."
+- **Identity never comes from the storage.** Google Drive's sign-in (a
+  personal Gmail, because Google wouldn't take RMIT emails) is only for
+  reaching H. "Google is a temporary fix and we will be shifting the pipe
+  another cloud server that will work with his RMIT email" (2026-12-07):
+  moving H changes the storage sign-in, never who you are.
 
 ## 5. Structure is the same everywhere
 

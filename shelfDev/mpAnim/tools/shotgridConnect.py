@@ -62,6 +62,17 @@ _STUDENT_ID_DIGITS_RE = re.compile(r"^s?(\d+)$", re.IGNORECASE)
 RMIT_ID_FIELD = "sg_rmit_id"
 _staff_logins = {}
 
+
+def signed_in():
+    """The pipe's ShotGrid sign-in (sg_signin, made by pipingHot's Sign in
+    button, user 2026-12-07), or None: none saved, or no pipe here (the
+    student toolset's shotSub then works as before, on the shared key)."""
+    try:
+        import sg_signin
+    except ImportError:
+        return None
+    return sg_signin.load()
+
 # Cached after the first successful load -- see jiffySG.py's identical
 # cache for why this matters (cmds.internalVar is main-thread-only), kept
 # here even though shotSub calls this backend synchronously on the main
@@ -166,6 +177,9 @@ def current_login():
 
 
 def _known_login():
+    session = signed_in()
+    if session:
+        return session["login"]
     try:
         config = _load_config()
     except RuntimeError:
@@ -183,7 +197,12 @@ def has_known_identity():
 
 def get_connection(as_login=None):
     """Return an authenticated shotgun_api3.Shotgun connection, impersonating
-    as_login (defaults to current_login()) via sudo_as_login."""
+    as_login (defaults to current_login()) via sudo_as_login. Signed in
+    (signed_in()): as that person, on the site they signed in to, whatever
+    the settings file says (it can name an old site)."""
+    session = signed_in()
+    if session:
+        return shotgun_api3.Shotgun(session["site"], session_token=session["session_token"])
     config = _load_config()
     return shotgun_api3.Shotgun(
         config["site_url"],

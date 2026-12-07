@@ -161,6 +161,13 @@ class ProjectToolUI(QtWidgets.QDialog):
             self._message(str(e) + "\nSet them in the Publish or Build tool first.", ok=False)
             return
         try:
+            pub.check_signed_in()       # no tool works unless you're signed in (2026-12-07)
+        except pub.PublishError as e:
+            self.who_lbl.setText("")
+            self.project_combo.blockSignals(False)
+            self._message(str(e), ok=False)
+            return
+        try:
             self._user = api.shotgrid_user()
             if self._user:
                 self._projects = api.user_projects(self._user)

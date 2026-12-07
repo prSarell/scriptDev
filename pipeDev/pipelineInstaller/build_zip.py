@@ -80,6 +80,9 @@ SCRIPTS = [
     # said ShotGrid didn't know who you were. (shotgun_api3 still comes
     # with the mpAnim shelf.)
     ("shelfDev/mpAnim/tools", "shotgridConnect.py"),
+    # Signing in as yourself, made in pipingHot and used by every pipe tool
+    # (user 2026-12-07). One file, shared with pipingHot.
+    ("pipeDev/desktopDev", "sg_signin.py"),
     ("shelfDev/mpAnim/tools", "shotSub.py"),
     ("pipeDev/lightingDev", "gafferPipeStartup.py"),   # runs in Gaffer, copied there by gafferSend
     ("pipeDev/scoutDev", "scout_api.py"),
@@ -94,6 +97,7 @@ SCRIPTS = [
 DESKTOP_DIR = "pipeDev/desktopDev"
 DESKTOP_FILES = ["desktop_app.py", "desktop_tabs.py", "updater.py", "h_sync.py", "asset_tasks.py",
                  "sg_people.py", "sg_shots.py", "sg_edit.py", "sg_movies.py", "sg_design.py", "design_panel.py",
+                 "sg_signin.py",
                  "sheet_csv.py",
                  "mayaProjectTemplate/workspace.mel",
                  "icons/pipingHot.png", "icons/pipingHot.ico"]

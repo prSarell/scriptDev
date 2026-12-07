@@ -56,6 +56,27 @@ def find_tests(pattern=""):
 TEST_ENV = dict(os.environ, MAYA_SKIP_USERSETUP_PY="1")
 
 
+def _test_signin():
+    """The pipe's tools refuse unless someone is signed in to ShotGrid
+    (sg_signin, 2026-12-07). Tests get a stand-in sign-in of their own, in a
+    temporary file, so they run the same whether or not anyone is signed in
+    on this machine. Its RMIT ID is the Windows login, as who() gave before."""
+    import getpass
+    import json
+    import re
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(prefix="pipeTests_signin_"), "shotgrid_session.json")
+    with open(path, "w") as f:
+        json.dump({"site": "https://test.invalid", "session_token": "test", "id": 0,
+                   "name": "Pipe tests", "login": "tests",
+                   "rmit_id": re.sub(r"[^a-z0-9]", "", getpass.getuser().lower()),
+                   "test_only": True}, f)
+    return path
+
+
+TEST_ENV["MPPIPE_SIGNIN_FILE"] = _test_signin()
+
+
 def run(mayapy, path):
     start = time.time()
     try:

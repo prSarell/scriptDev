@@ -47,8 +47,10 @@ SCRATCH_ONLY = (("maya", "publish"),)
 
 def rmit_id():
     """The RMIT staff/student number to find the person by in ShotGrid
-    (HumanUser.sg_rmit_id): the shotgrid_as setting, else the login."""
-    return pub.clean_login(pub.load_config().get(SHOTGRID_AS, "")) or pub.who()
+    (HumanUser.sg_rmit_id): whoever is signed in (pipingHot), else the
+    shotgrid_as setting, else the login."""
+    return (pub._signed_in_id() or pub.clean_login(pub.load_config().get(SHOTGRID_AS, ""))
+            or pub.who())
 
 
 def shotgrid_user(sg=None):

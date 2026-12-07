@@ -1200,6 +1200,13 @@ class PublishToolUI(QtWidgets.QDialog):
         self.refresh()
 
     def _publish(self):
+        # Signed in to ShotGrid as yourself, or nothing is published (and
+        # nothing reaches H) (user 2026-12-07).
+        try:
+            api.check_signed_in()
+        except api.PublishError as e:
+            self.status.show_message("Not published. " + str(e), ok=False)
+            return
         mismatch = api.project_mismatch()
         if mismatch and not picker.confirm_mismatch(
                 self, api.mismatch_text(mismatch, "Publish"), "Publish"):

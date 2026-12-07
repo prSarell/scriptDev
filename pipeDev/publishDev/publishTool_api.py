@@ -42,6 +42,13 @@ if os.path.isfile(os.path.join(_DEV_STORAGE, "hfs.py")):
     if _DEV_STORAGE not in _sys.path:
         _sys.path.insert(0, _DEV_STORAGE)
 import hfs  # noqa: E402
+# The ShotGrid sign-in (sg_signin, shared with pipingHot): the same, from
+# the dev folders the dev copy.
+_DEV_DESKTOP = os.path.join(os.path.dirname(_DEV_STORAGE), "desktopDev")
+if os.path.isfile(os.path.join(_DEV_DESKTOP, "sg_signin.py")):
+    import sys as _sys
+    if _DEV_DESKTOP not in _sys.path:
+        _sys.path.insert(0, _DEV_DESKTOP)
 
 import maya.cmds as cmds
 
@@ -182,11 +189,55 @@ def clean_login(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
+def signed_in():
+    """The ShotGrid sign-in made in pipingHot (sg_signin, user 2026-12-07:
+    the login goes through pipingHot and "filters out to all the tools"),
+    or PublishError saying how to sign in. Says nothing about whether
+    ShotGrid still takes it (sg_signin.check does, with a request)."""
+    try:
+        import sg_signin
+    except ImportError:
+        raise PublishError("The pipe's ShotGrid sign-in (sg_signin) isn't installed: "
+                           "reinstall the pipe.")
+    try:
+        session = sg_signin.require()
+    except sg_signin.NotSignedIn as e:
+        raise PublishError(str(e))
+    if not session.get("rmit_id"):
+        raise PublishError(
+            "You're signed in to ShotGrid as %s, but your ShotGrid person has no RMIT ID, so "
+            "the pipe can't name your work.\nAsk your teacher to put it in (pipingHot > People, "
+            "RMIT ID), then sign out and in again in pipingHot." % session.get("name"))
+    return session
+
+
+def check_signed_in():
+    """signed_in(), and ShotGrid still takes it (one request): for a tool
+    to check as it opens."""
+    session = signed_in()
+    import sg_signin
+    try:
+        return sg_signin.check(session)
+    except sg_signin.SignInError as e:
+        raise PublishError(str(e))
+
+
+def _signed_in_id():
+    try:
+        import sg_signin
+        return clean_login((sg_signin.load() or {}).get("rmit_id", ""))
+    except ImportError:
+        return ""
+
+
 def who():
-    """The login publishes are made under, e.g. 's1234567'."""
+    """The login publishes are made under, e.g. 's1234567': the RMIT ID of
+    whoever is signed in to ShotGrid (pipingHot), unless publish_as says
+    otherwise (staff testing)."""
     import getpass
     config = load_config()
-    login = clean_login(config.get(PUBLISH_AS, "")) or clean_login(config.get(SHOTGRID_AS, ""))
+    login = (clean_login(config.get(PUBLISH_AS, "")) or _signed_in_id()
+             or clean_login(config.get(SHOTGRID_AS, "")))
     if not login:
         try:
             login = clean_login(getpass.getuser())
@@ -2198,6 +2249,9 @@ def _shotgrid():
         import shotgridConnect
     except ImportError:
         raise PublishError("shotgridConnect isn't installed (it comes with shotSub).")
+    # Signed in as yourself through pipingHot (user 2026-12-07), or the
+    # pipe refuses: no tool works unless ShotGrid knows who you are.
+    signed_in()
     if not shotgridConnect.has_known_identity():
         # Who you are is the pipe's login matched on ShotGrid (sg_rmit_id),
         # not typed into shotSub (user, 2026-12-01).

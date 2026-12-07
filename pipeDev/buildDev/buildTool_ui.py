@@ -516,6 +516,14 @@ class BuildShotTab(QtWidgets.QWidget):
         self._render_table()
         try:
             pub.check_roots(pub.resolve_root(h_root), pub.resolve_root(scratch_root))
+            # No tool works unless you're signed in to ShotGrid (user
+            # 2026-12-07: Build worked for someone ShotGrid didn't know).
+            # ShotGrid is asked once per window; after that the saved sign-in.
+            if getattr(self, "_signed_in_checked", False):
+                pub.signed_in()
+            else:
+                pub.check_signed_in()
+                self._signed_in_checked = True
         except pub.PublishError as e:
             self.target_lbl.setText("")
             self.status.show_message(str(e), ok=False)
