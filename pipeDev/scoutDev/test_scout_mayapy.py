@@ -282,10 +282,14 @@ win.refresh()
 out["kept"] = sorted(r["render_id"] for r in win.selected_rows())
 out["delete_on"] = win.buttons["Delete..."].isEnabled()
 win.delete_selected(ask=False)
-out["clear_on"] = win.buttons["Clear Deleted"].isEnabled()
-win.clear_deleted(ask=False)
+out["clear_on"] = win.buttons["Clear"].isEnabled()
+win.clear_finished(ask=False)
 out["left"] = [r["render_id"] for r in win.rows]
-out["clear_after"] = win.buttons["Clear Deleted"].isEnabled()
+out["shown_after"] = [r["status"] for r in win.shown]
+out["clear_after"] = win.buttons["Clear"].isEnabled()
+win.filter.setCurrentIndex([k for k, _ in scout_ui.FILTERS].index("cleared"))
+out["cleared_view"] = [r["render_id"] for r in win.shown]
+out["saved"] = api.read_settings().get("cleared")
 print("RESULT " + json.dumps(out))
 """)
 env = dict(os.environ, MAYA_SKIP_USERSETUP_PY="1")
@@ -305,9 +309,16 @@ check("window: Delete removes both picked renders, folders and all",
       not os.path.isdir(x["folder"]) and not os.path.isdir(y["folder"])
       and not set([x["render_id"], y["render_id"]]) & set(shown.get("left", ["?"]))
       and a["render_id"] in shown.get("left", []))
-check("window: Clear Deleted takes renders already gone off the list",
+check("window: Clear takes renders already gone from scratch out of the ledger",
       shown.get("clear_on") and z["render_id"] not in shown.get("left", [z["render_id"]])
-      and shown.get("clear_after") is False)
+      and z["render_id"] not in shown.get("cleared_view", [z["render_id"]]))
+check("window: Clear takes finished jobs off the list (running ones stay) but deletes nothing",
+      all(s in rs.ACTIVE + ("checking",) for s in shown.get("shown_after", ["?"]))
+      and shown.get("clear_after") is False
+      and a["render_id"] in shown.get("left", []) and os.path.isdir(a["folder"]))
+check("window: Show > Cleared lists them again, and the choice is kept for next time",
+      a["render_id"] in shown.get("cleared_view", [])
+      and any(a["render_id"] in ids for ids in (shown.get("saved") or {}).values()))
 
 # --- publish runs in its own mayapy, and refuses what it should ----------------
 empty = tempfile.mkdtemp(prefix="scout_nothing_")

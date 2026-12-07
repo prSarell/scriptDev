@@ -26,7 +26,7 @@ rs = api.rs
 TITLE = "Scout"
 TICK_MS = 3000
 FILTERS = (("active", "Running and waiting"), ("today", "Today"), ("week", "Last 7 days"),
-           ("all", "Everything"))
+           ("all", "Everything"), ("cleared", "Cleared"))
 COLUMNS = ("Status", "Shot", "Version", "Artist", "Department", "How", "Frames", "Started",
            "Machine", "Render ID")
 HOW_LABELS = {rs.BATCH: "background", rs.SEQUENCE: "in Maya", rs.FLOW: "cloud"}
@@ -137,8 +137,9 @@ class ScoutWindow(QtWidgets.QMainWindow):
                 ("Delete...", self.delete_selected,
                  "Delete the picked renders from scratch and take them off the list "
                  "(Delete key). Anything published stays on the H drive and ShotGrid."),
-                ("Clear Deleted", self.clear_deleted,
-                 "Take renders already deleted from scratch off the list.")):
+                ("Clear", self.clear_finished,
+                 "Take every finished job off the list (running, waiting and paused ones "
+                 "stay). Nothing is deleted: Show > Cleared lists them again.")):
             b = QtWidgets.QPushButton(label)
             b.setToolTip(tip)
             b.clicked.connect(call)
@@ -242,8 +243,16 @@ class ScoutWindow(QtWidgets.QMainWindow):
             elif row["folder"] in busy:
                 row["status"], row["actions"] = "checking", []
 
+    def _cleared_ids(self):
+        """Render IDs taken off this project's list with Clear (this machine's
+        window only: files, ledger and other people's Scout are untouched)."""
+        return self.settings.setdefault("cleared", {}).setdefault(
+            os.path.normcase(os.path.normpath(self.project.currentData() or "")), [])
+
     def _visible(self, row):
         key = self.filter.currentData()
+        if (key == "cleared") != (row.get("render_id") in self._cleared_ids()):
+            return False
         if key == "active" and row["status"] not in rs.ACTIVE:
             return False
         if key == "today" and _age_days(row) > 1:
@@ -306,8 +315,7 @@ class ScoutWindow(QtWidgets.QMainWindow):
         for label in ("Open Folder", "Copy Render ID", "Show Log"):
             self.buttons[label].setEnabled(bool(row))
         self.buttons["Delete..."].setEnabled(bool(self.selected_rows()))
-        self.buttons["Clear Deleted"].setEnabled(
-            any(not r["exists"] for r in getattr(self, "rows", [])))
+        self.buttons["Clear"].setEnabled(bool(self._clearable()))
         if not row:
             self.details.setPlainText("")
             return
@@ -454,19 +462,40 @@ class ScoutWindow(QtWidgets.QMainWindow):
         if problems:
             QtWidgets.QMessageBox.warning(self, TITLE, "\n\n".join(problems))
 
-    def clear_deleted(self, ask=True):
-        """Take renders already gone from scratch off the list."""
-        gone = [r for r in self.rows if not r["exists"]]
-        if not gone:
+    def _clearable(self):
+        """Jobs Clear would take off the list: every one not running, waiting
+        or paused (user, 2026-12-08: "a clear button to clear away old jobs
+        from the UI"), and not cleared already."""
+        if not self.project.currentData():
+            return []
+        cleared = self._cleared_ids()
+        return [r for r in getattr(self, "rows", [])
+                if r.get("render_id") not in cleared
+                and (not r["exists"] or r["status"] not in rs.ACTIVE + ("checking",))]
+
+    def clear_finished(self, ask=True):
+        """Take finished jobs off the list. Ones already deleted from scratch
+        leave the ledger; the rest are only hidden in this window (their
+        frames stay, for RV or Publish from Show > Cleared)."""
+        done = self._clearable()
+        if not done:
             return
         if ask and QtWidgets.QMessageBox.question(
-                self, TITLE, "Take %d render(s) already deleted from scratch off the list?"
-                % len(gone)) != QtWidgets.QMessageBox.Yes:
+                self, TITLE, "Take %d finished job(s) off the list?\n\nNothing is deleted: "
+                "Show > Cleared lists them again." % len(done)) != QtWidgets.QMessageBox.Yes:
             return
-        project = self.project.currentData()
-        for r in gone:
-            api.forget(project, r)
+        project, cleared = self.project.currentData(), self._cleared_ids()
+        for r in done:
+            if not r["exists"]:
+                api.forget(project, r)
+            elif r.get("render_id"):
+                cleared.append(r["render_id"])
+        on_scratch = set(r.get("render_id") for r in self.rows if r["exists"])
+        cleared[:] = [i for i in cleared if i in on_scratch]    # drop IDs of renders since deleted
+        self._save_settings()
+        self.table.clearSelection()
         self.refresh()
+        self.status.showMessage("Cleared %d job(s) off the list." % len(done), 5000)
 
     def show_log(self):
         row = self.selected_row()
