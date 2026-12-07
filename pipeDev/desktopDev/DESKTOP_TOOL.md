@@ -384,6 +384,8 @@ button was hidden in the dialog), so (user 2026-12-03):
   already on H that shares another's ShotGrid project gets its own new
   one (relinked; its design stays). After Create, Project Build opens with
   the new project picked and checked.
+- **Project Build is now just Project** (user 2026-12-07: "rename the
+  Project Build tab to just Project"). The notes below keep the old name.
 - **Film folders is now Project Build**: its Project dropdown picks the
   project every other tab edits (medium, due date, thumbnail, design,
   Check / Build). No New project... button any more.

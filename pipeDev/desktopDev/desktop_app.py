@@ -9,7 +9,7 @@ command line can share it.
 Tabs:
     Create            a new project (class, film or major project): its
                       folder on H and its own ShotGrid project.
-    Project Build     pick the project the other tabs edit; its medium, due
+    Project           pick the project the other tabs edit; its medium, due
                       date, thumbnail and design; build what ShotGrid has
                       that H doesn't (h_sync). Only ever adds.
     People            staff and students on the film's ShotGrid project,
@@ -145,7 +145,7 @@ GREEN_BUTTON = ("QPushButton { background: #2e9e4f; color: white; font-weight: b
 def create_film(h_root, film, project, relink, medium, thumbnail, log):
     """make_film, every software folder, then the thumbnail dropped on
     Create (if any). The project stays made if the thumbnail fails: drop
-    it again on Project Build."""
+    it again on the Project tab."""
     film = make_film(h_root, film, project, relink, medium, log)
     # Every software folder straight away (user 2026-12-03: a new project
     # should get "the folder structure with all the software folders").
@@ -157,7 +157,7 @@ def create_film(h_root, film, project, relink, medium, thumbnail, log):
         try:
             set_thumbnail(h_root, film, thumbnail, log)
         except Exception as e:      # noqa: BLE001 (said, never swallowed)
-            log("The thumbnail wasn't set (%s): drop it on Project Build." % e)
+            log("The thumbnail wasn't set (%s): drop it on the Project tab." % e)
     return film
 
 
@@ -202,7 +202,7 @@ class CreateTab(QtWidgets.QWidget):
     one only creates them. A project already on H that shares another's
     ShotGrid project is relinked to its new one."""
 
-    # (H, folder) once a project is made: Project Build picks it.
+    # (H, folder) once a project is made: Project tab picks it.
     created = QtCore.Signal(str, str)
 
     def __init__(self, run, settings):
@@ -262,7 +262,7 @@ class CreateTab(QtWidgets.QWidget):
         left = QtWidgets.QVBoxLayout()
         left.addWidget(QtWidgets.QLabel(
             "A new class, film or major project: its folder on H (<CODE>_<TYPE>), its own new "
-            "ShotGrid project and its thumbnail.\nThen pick it on Project Build for its due "
+            "ShotGrid project and its thumbnail.\nThen pick it on the Project tab for its due "
             "date, design and folders, and add its people on People."))
         left.addWidget(self.where)
         left.addLayout(line)
@@ -285,12 +285,12 @@ class CreateTab(QtWidgets.QWidget):
     # -- H and ShotGrid's project names --------------------------------------
 
     def set_film(self, h_root, film):
-        """Project Build's H (its project isn't used here)."""
+        """Project tab's H (its project isn't used here)."""
         self.h_root = h_root or ""
         ok = bool(self.h_root) and os.path.isdir(self.h_root)
         self.linked = h_sync.films_by_project(self.h_root) if ok else {}
         self.where.setText("On H: %s" % self.h_root if ok else
-                           "Set where H is on Project Build first." if not self.h_root else
+                           "Set where H is on the Project tab first." if not self.h_root else
                            "Can't find H at %s. Is it connected?" % self.h_root)
         self._update()
 
@@ -332,7 +332,7 @@ class CreateTab(QtWidgets.QWidget):
                 notes.append("It's already on H but shares ShotGrid project %s with %s: Create "
                              "gives it its own (its design stays)." % (now, ", ".join(shared)))
             else:
-                notes.append("It's already set up: pick it on Project Build to edit it.")
+                notes.append("It's already set up: pick it on the Project tab to edit it.")
                 ok = False
         elif os.path.isdir(path):
             notes.append("It's already on H: only its pipeline.json is added.")
@@ -371,7 +371,7 @@ class CreateTab(QtWidgets.QWidget):
 
     def _created(self, film):
         self._set_busy(False)
-        self.out.appendPlainText("Done: %s is picked on Project Build.\n" % film)
+        self.out.appendPlainText("Done: %s is picked on the Project tab.\n" % film)
         self.code.clear()
         self.project_name.clear()
         self.thumbnail = None
@@ -438,7 +438,7 @@ def make_film(h_root, film, project, relink, medium, log):
 
 
 # ---------------------------------------------------------------------------
-# Project Build tab (was Film folders; user 2026-12-03): edits the picked project
+# Project tab (was Film folders, then Project Build; user 2026-12-03, 2026-12-07): edits the picked project
 # ---------------------------------------------------------------------------
 
 class FilmTab(QtWidgets.QWidget):
@@ -710,11 +710,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.busy = 0
         tabs = QtWidgets.QTabWidget()
         # Create makes projects; the other tabs edit the one picked on
-        # Project Build (user 2026-12-03).
+        # Project tab (user 2026-12-03).
         create_tab = CreateTab(self.run, self.settings)
         tabs.addTab(create_tab, "Create")
         film_tab = FilmTab(self.run, self.settings)
-        tabs.addTab(film_tab, "Project Build")
+        tabs.addTab(film_tab, "Project")
         film_tab.film_picked.connect(create_tab.set_film)
 
         def created(h_root, film):

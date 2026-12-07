@@ -283,7 +283,7 @@ def _built(h_root, film):
         return False
 
 
-# The project's thumbnail (dropped on Project Build; user 2026-12-02): every
+# The project's thumbnail (dropped on the Project tab; user 2026-12-02): every
 # one kept on H, numbered (add only), and the newest sent to ShotGrid.
 PIPINGHOT_DIR = "_pipingHot"
 THUMBNAIL_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp")

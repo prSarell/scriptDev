@@ -1,5 +1,5 @@
 """
-A project's design and putting it on ShotGrid: pipingHot's Project Build
+A project's design and putting it on ShotGrid: pipingHot's Project tab
 tab, without the window (plain Python 3, no Qt, no Maya).
 
 Decided 2026-12-02 (DESKTOP_TOOL.md "Sequences, assignments, milestones and
@@ -38,7 +38,7 @@ FILM, ASSIGNMENT = "film", "assignment"
 TYPE_VALUES = {FILM: "Film", ASSIGNMENT: "Assignment"}   # Sequence.sg_sequence_type
 OMITTED, ACTIVE = "omt", "wtg"                            # Shot.sg_status_list
 DUE = "Due"                                               # an assignment's milestone Task
-# The project's own due date (Project Build, on the Project line; user
+# The project's own due date (Project tab, on the Project line; user
 # 2026-12-02). Project.end_date can't be set through the API, so it's a
 # project milestone Task like the staff-named ones.
 PROJECT_DUE = "Project due"
@@ -325,7 +325,7 @@ def plan(design, state, project_id, only_students=False):
         name, kind = seq["name"], seq["type"]
         existing = seq_by_name.get(name.lower())
         if not existing and only_students:
-            p["notes"].append("%s isn't on ShotGrid yet: Apply the design on Project Build."
+            p["notes"].append("%s isn't on ShotGrid yet: Apply the design on the Project tab."
                               % name)
             continue
         if not existing:

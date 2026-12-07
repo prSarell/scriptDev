@@ -1,5 +1,5 @@
 """
-pipingHot's Project design panel (in the Project Build tab), PySide6: the
+pipingHot's Project design panel (in the Project tab), PySide6: the
 film's sequences (Film / Assignment), milestones, departments and own
 Tasks; templates on H; Apply to ShotGrid. The work is in sg_design (no Qt).
 """
@@ -86,8 +86,8 @@ class DateField(QtWidgets.QWidget):
 
 class DesignPanel(QtWidgets.QGroupBox):
     """The film's design. run(fn, *args, done=, failed=, log=) runs work off
-    the window's thread; log(text) writes to the Project Build log;
-    applied() is called after Apply (Project Build then checks its folders)."""
+    the window's thread; log(text) writes to the Project tab log;
+    applied() is called after Apply (Project tab then checks its folders)."""
 
     def __init__(self, run, log, applied=None):
         super().__init__("Project design: sequences, assignments, milestones, Tasks")
@@ -152,7 +152,7 @@ class DesignPanel(QtWidgets.QGroupBox):
         self.apply_btn.clicked.connect(self.apply)
         self.state = QtWidgets.QLabel()
         self.state.setWordWrap(True)
-        # The project's due date. Project Build shows it on the Project
+        # The project's due date. Project tab shows it on the Project
         # line; saved as soon as it's a date, on ShotGrid at Apply.
         self.due = DateField()
         self.due.setToolTip("The project's due date: saved straight away, and on ShotGrid as "

@@ -5,7 +5,7 @@ no Maya), so the student app can share it.
 
 Only adds: existing shots, assets and Tasks are never renamed, edited or
 removed (like asset_tasks.py). Assigning a Task adds or removes people on
-it and nothing else. Folders on H come afterwards from the Project Build
+it and nothing else. Folders on H come afterwards from the Project tab
 tab (h_sync), as for anything made on ShotGrid.
 """
 

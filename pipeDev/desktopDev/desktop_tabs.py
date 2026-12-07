@@ -1,7 +1,7 @@
 """
 pipingHot's People, Shots & assets and Edit tabs (PySide6). The work itself
 is in sg_people, sg_shots and sg_edit (no Qt), so the student app can
-share it. Every tab works on the project picked on Project Build; ShotGrid and
+share it. Every tab works on the project picked on the Project tab; ShotGrid and
 disk work run off the window's thread (MainWindow.run). Anything that
 writes asks first and says exactly what it will do.
 """
@@ -56,7 +56,7 @@ def _short(names, limit=12):
 
 
 class FilmBoundTab(QtWidgets.QWidget):
-    """A tab working on the film picked on Project Build: knows its H, film
+    """A tab working on the film picked on the Project tab: knows its H, film
     and ShotGrid project, has a status line and a log."""
 
     def __init__(self, run, settings):
@@ -81,7 +81,7 @@ class FilmBoundTab(QtWidgets.QWidget):
             except (OSError, ValueError, KeyError):
                 pass
         if not film:
-            self.header.setText("Pick a project on the Project Build tab first.")
+            self.header.setText("Pick a project on the Project tab first.")
         elif borrowed:
             self.header.setText(borrowed)
         elif not self.project_id:
@@ -395,7 +395,7 @@ class PeopleTab(FilmBoundTab):
     def add_person(self):
         if not self.project_id:
             _warn(self, self.header.text() if self.film else
-                  "Pick a project on the Project Build tab first.")
+                  "Pick a project on the Project tab first.")
             return
         text, ok = QtWidgets.QInputDialog.getText(
             self, _app(), "Add to this project: RMIT ID, ShotGrid login, email or name")
@@ -526,7 +526,7 @@ class PeopleTab(FilmBoundTab):
         a CSV for ShotGrid's People Import, saved where staff choose."""
         if not self.project_id:
             _warn(self, self.header.text() if self.film else
-                  "Pick a project on the Project Build tab first.")
+                  "Pick a project on the Project tab first.")
             return
         self.settings.setValue("class_list_dir", os.path.dirname(path))
         try:
@@ -663,7 +663,7 @@ def load_contents(project_id, h_root, film, log):
 
 
 def film_design(h_root, film):
-    """The film's saved design (Project Build), or None if it has none:
+    """The film's saved design (Project tab), or None if it has none:
     then shots get every NWF shot's Tasks and assets asset_tasks.py's."""
     try:
         with open(os.path.join(h_root, film, h_sync.FILM_CONFIG), "r") as f:
@@ -928,7 +928,7 @@ class ShotsTab(FilmBoundTab):
         new, have, error = self._shot_plan()
         if self.sequence.currentText().strip().lower() in self._assignments():
             new, error = [], ("%s is an assignment: its shots are one per student, made from the "
-                              "People tab and Project Build > Apply." % self.sequence.currentText())
+                              "People tab and Project > Apply." % self.sequence.currentText())
         self.shot_tasks.setText("Each gets: %s%s." % (
             ", ".join(sg_shots.task_names(self._names())),
             "" if self._design() else " (no saved design: every NWF shot's Tasks)"))
@@ -990,7 +990,7 @@ class ShotsTab(FilmBoundTab):
                   say="Making Tasks...")
 
     def _made(self, _):
-        self.out.appendPlainText("Done. Project Build > Check builds their folders on H.")
+        self.out.appendPlainText("Done. Project > Check builds their folders on H.")
         self.asset_names.clear()
         self.load()
 
@@ -1376,7 +1376,7 @@ class EditTab(FilmBoundTab):
         if edl and self.ready():
             self.read()                         # dropped: read it straight away
         elif edl:
-            self.status.setText("EDL set: pick a project on Project Build to read it.")
+            self.status.setText("EDL set: pick a project on the Project tab to read it.")
 
     def film_changed(self):
         self._fill_sequences([])
