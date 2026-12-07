@@ -8,6 +8,25 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
+## 2026-12-08 (Set Range, Scout Clear)
+
+- [ ] **Hand test Set Range** (user 2026-12-08: "a set frame range button
+      that sets the shots frame range to the range defined in shotgrid";
+      "range and time line"). `buildDev/shotRange.py`, a button on the
+      mpLayout, mpLighting and mpAnim shelves: the shot's ShotGrid range
+      (edit length from 1001, as caches and renderSub use) goes on the
+      playback + animation range and Render Settings' start/end. Refuses
+      outside a pipe shot, with no range on ShotGrid, or not signed in.
+      mpAnim: dev shelf (shelfDev/mpAnim) only, NOT in mpToolSet or
+      studio4Anim; without the pipe it says it needs mpPipe. Hand test:
+      reinstall the pipe + mpInstaller, open a shot scene, press it on each
+      shelf.
+- [ ] **Hand test Scout's Clear button**: takes every finished job off the
+      list (running, waiting, paused stay); nothing deleted; Show > Cleared
+      brings them back. Replaces Clear Deleted (deleted ones leave the
+      ledger as before; the rest are hidden per machine, in Scout's
+      settings).
+
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
 - [ ] **START HERE 2026-12-02: the dress still explodes at 1001.** Anim

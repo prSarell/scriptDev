@@ -10,7 +10,8 @@ SHELF_NAME = "mpLighting"
 RELOAD_ORDER = ("publishTool_api", "publishTool_camera", "pipeEnv",
                 "renderSub_api", "renderSub_flow", "scout_api", "renderSub_ui",
                 "renderPresets_api", "renderPresets_ui", "backdropCard",
-                "fbxExport", "gafferSend")
+                "fbxExport", "gafferSend",
+                "publishTool_anim", "shotRange")
 
 
 def _command(module, call):
@@ -21,6 +22,12 @@ def _command(module, call):
 
 
 BUTTONS = [
+    {
+        "label": "Set Range",
+        "tooltip": "Set Range: set the timeline and Render Settings' start/end frame to this shot's frame range on ShotGrid (its length in the edit, from 1001). Works in a shot scene from the pipe, signed in to ShotGrid in pipingHot.",
+        "icon": "iconSetRange.png",
+        "command": _command("shotRange", "run"),
+    },
     {
         "label": "renderSub",
         "tooltip": "renderSub: render the shot in the background (whole shot, a range, every "

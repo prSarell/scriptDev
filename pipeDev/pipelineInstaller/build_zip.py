@@ -58,6 +58,7 @@ SCRIPTS = [
     ("pipeDev/buildDev", "pipeEnv.py"),
     ("pipeDev/buildDev", "buildTool_api.py"),
     ("pipeDev/buildDev", "buildTool_ui.py"),
+    ("pipeDev/buildDev", "shotRange.py"),     # Set Range: mpLayout, mpLighting + mpAnim shelves
     ("pipeDev/projectDev", "projectTool_api.py"),
     ("pipeDev/projectDev", "projectTool_ui.py"),
     ("pipeDev/layoutDev", "layoutTool_env.py"),
