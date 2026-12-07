@@ -202,6 +202,7 @@ class PeopleTab(FilmBoundTab):
     def __init__(self, run, settings):
         super().__init__(run, settings)
         self.users, self.original, self.groups, self.group_boxes = [], {}, [], {}
+        self.harvested = {}
         self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
         self.load_btn.clicked.connect(self.load)
         self.fill_btn = QtWidgets.QPushButton("Fill in RMIT IDs")
@@ -296,6 +297,10 @@ class PeopleTab(FilmBoundTab):
         users = self.users = data["users"]
         self.groups = data["groups"]
         self.original, self.group_boxes = {}, {}
+        # Students with an empty RMIT ID field: their number from their
+        # login / email, shown straight away and saved with the next Save
+        # (user 2026-12-07: Jax's wasn't listed). {user id: s1234567}
+        self.harvested = {}
         self.table.blockSignals(True)
         self.table.setRowCount(0)          # drops the old rows' group boxes
         self.table.setRowCount(len(users))
@@ -303,13 +308,16 @@ class PeopleTab(FilmBoundTab):
             on = sg_people.on_project(user, self.project_id)
             rmit = sg_people.normal_id(user.get("sg_rmit_id")) or (user.get("sg_rmit_id") or "")
             self.original[user["id"]] = (on, rmit)
+            if not rmit and sg_people.student_id_of(user):
+                self.harvested[user["id"]] = sg_people.student_id_of(user)
             check = _item("", data=user["id"])
             check.setFlags(QtCore.Qt.ItemIsUserCheckable | QtCore.Qt.ItemIsEnabled)
             check.setCheckState(QtCore.Qt.Checked if on else QtCore.Qt.Unchecked)
             self.table.setItem(row, 0, check)
             self.table.setItem(row, 1, _item(user.get("name")))
             self.table.setItem(row, 2, _item(user.get("login")))
-            self.table.setItem(row, 3, _item(rmit, editable=True))
+            self.table.setItem(row, 3, _item(rmit or self.harvested.get(user["id"], ""),
+                                             editable=True))
             self.table.setItem(row, 4, _item(sg_people.group_name(user)))
             if sg_people.is_student(user) and self.groups:
                 self._group_box(row, user)
@@ -401,6 +409,8 @@ class PeopleTab(FilmBoundTab):
                 notes.append("not an RMIT ID (s1234567 / e123456)")
             elif uid in clash:
                 notes.append("RMIT ID clashes with someone else's")
+            elif uid in filled and uid in typed and typed[uid] == self.harvested.get(uid):
+                notes.append("RMIT ID from their email: Save keeps it")
             elif uid in filled and uid in typed:
                 notes.append("RMIT ID will be saved")
             elif uid in missing:
@@ -503,18 +513,29 @@ class PeopleTab(FilmBoundTab):
                         % (groups[user["id"]]["name"], sg_people.group_name(user) or "no group"))
                         if user["id"] in groups else "")):
             return
+        # Their student number from their email goes on too (if the field's empty).
+        fill = ([(user, self.harvested[user["id"]], "from their email")]
+                if user["id"] in self.harvested else [])
         self.out.appendPlainText("\nAdding %s..." % user["name"])
-        self.work(save_people, self.project_id, [user["id"]], [], [], groups, self.h_root,
+        self.work(save_people, self.project_id, [user["id"]], [], fill, groups, self.h_root,
                   self.film,
                   done=lambda _: (self.out.appendPlainText("Added %s." % user["name"]),
                                   self.load()),
                   say="Adding %s on ShotGrid..." % user["name"])
 
+    def _edited(self, uid, value):
+        """True if the row was changed by hand: a student's number read from
+        their email (self.harvested) doesn't count, it's saved whenever."""
+        on, rmit = self.original[uid]
+        if uid in self.harvested and value == (on, self.harvested[uid]):
+            return False
+        return value != self.original[uid]
+
     def _unsaved(self, ignore=()):
         """True if ticks / RMIT IDs were changed and not saved (Add and
         Remove reload the list, which would lose them)."""
         return bool(self._chosen_groups()) or any(
-            uid not in ignore and value != self.original[uid]
+            uid not in ignore and self._edited(uid, value)
             for uid, value in self._state().items())
 
     def _selected_on_project(self):
@@ -532,8 +553,8 @@ class PeopleTab(FilmBoundTab):
             return
         state = self._state()
         if self._chosen_groups() or any(
-                value != self.original[uid] and not (uid in uids and value[1] ==
-                                                     self.original[uid][1])
+                self._edited(uid, value) and not (uid in uids and value[1] in (
+                    self.original[uid][1], self.harvested.get(uid)))
                 for uid, value in state.items()):
             _warn(self, "Save changes (or Load from ShotGrid to drop them) first: Remove "
                   "reloads the list.")
