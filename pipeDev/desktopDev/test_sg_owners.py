@@ -98,7 +98,7 @@ for label, fn, args in (
         ("make shots", desktop_tabs.make_shots, (pid, "SEQ010", ["SH010"], None, print)),
         ("make assets", desktop_tabs.make_assets, (pid, "Character", ["bob"], None, print)),
         ("make Tasks", desktop_tabs.make_missing_tasks, (pid, [], [], print)),
-        ("save people", desktop_tabs.save_people, (pid, [jo["id"]], [], [], None, None, print)),
+        ("save people", desktop_tabs.save_people, (pid, [jo["id"]], [], [], {}, None, None, print)),
         ("publish an edit", desktop_tabs.publish_edit,
          (pid, None, None, "s1", None, [], 24, None, "t", False, print)),
         ("class list", desktop_tabs.check_owner, (pid, "read a class list onto it", print))):

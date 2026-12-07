@@ -176,7 +176,28 @@ The project lead: "It's going to need a UI for a few things."
   on dsc: NWF shows "Patrick Sarell (creator) (you're an owner)".
 - **Limit:** pipingHot still writes with the shared key, so this holds in
   pipingHot only. On ShotGrid's web pages, the site's permission groups
-  decide. Moving pipingHot's tabs onto the sign-in is still to do.
+  decide. User 2026-12-07: "the rule only needs to hold in pipingHot."
+
+## Students are Artists (DECIDED + BUILT 2026-12-07)
+
+- **Rule:** "Students are always added as artists by default" and "The
+  project owner can reset the students permissions via pipingHot at any
+  time" (user 2026-12-07).
+- A student added to a project on the People tab (Add person, ticks, a
+  class list) is set to the **Artist** permission group, unless an owner
+  picked another group for them first. The Save / Add confirm lists every
+  group change. The People Import CSV already gave new students Artist.
+- **Group column:** a dropdown on every student's row (owners only can
+  Save it, like the rest of People). It offers the site's people groups,
+  Artist first; **Admin is never offered** (an admin can change every
+  project in pipingHot). A student already Admin shows it but can't be
+  given it. Staff's groups are left to the site.
+- A ShotGrid permission group is **site-wide**: changing it on one project
+  changes it on every project the student is on.
+- `sg_people.permission_groups / plan_groups / set_groups`; tests in
+  `test_desktop_tabs.py`. Driven offscreen on dsc (NWF): Jax Molaeb's box
+  shows Artist; changing it notes "will be Artist - Cut Publisher..." and
+  Save asks first (answered No, nothing written).
 
 ## Built so far (2026-12-02, `pipe/desktop-tool-ui`)
 
@@ -207,8 +228,8 @@ The project lead: "It's going to need a UI for a few things."
   picked in Film folders, loads when first opened, and asks before any
   write.
   - **People:** everyone active on the site, ticked if on the film. Tick /
-    untick to add / take off (Project.users add/remove, permission groups
-    untouched); **Add person...** finds one person on the site by RMIT ID,
+    untick to add / take off (Project.users add/remove; students added
+    become Artists, 2026-12-07); **Add person...** finds one person on the site by RMIT ID,
     login, email or part of a name and adds them (picks if several match;
     no match = add them on the ShotGrid site first, never created here);
     **Remove** takes the selected people off (user 2026-12-02); both act

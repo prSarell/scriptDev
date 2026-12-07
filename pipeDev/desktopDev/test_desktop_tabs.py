@@ -79,6 +79,38 @@ check("project people: add Andy, remove Ann, Patrick stays",
       == sorted([patrick["id"], andy["id"]]))
 check("never creates people", not [w for w in sg.writes if w[0] == "create"])
 
+# Students are added as Artists; owners set students' groups (user 2026-12-07)
+for code in ("Admin", "Manager", "Artist"):
+    sg.add("PermissionRuleSet", display_name=code, entity_type="HumanUser")
+sg.add("PermissionRuleSet", display_name="Shot viewer", entity_type="Shot")
+groups = sg_people.permission_groups(sg)
+g = dict((x["name"], x) for x in groups)
+check("groups offered: people's only, Artist first, never Admin",
+      [x["name"] for x in groups] == ["Artist", "Manager"])
+ann["permission_rule_set"] = {"type": "PermissionRuleSet", "id": g["Manager"]["id"],
+                              "name": "Manager"}
+bob["permission_rule_set"] = {"type": "PermissionRuleSet", "id": g["Artist"]["id"],
+                              "name": "Artist"}
+andy["permission_rule_set"] = {"type": "PermissionRuleSet", "id": g["Manager"]["id"],
+                               "name": "Manager"}
+people = sg_people.site_people(sg)
+plan = sg_people.plan_groups(people, [ann["id"], bob["id"], andy["id"]], {}, groups)
+check("added: a student becomes an Artist; one already an Artist and staff are left",
+      plan == {ann["id"]: g["Artist"]})
+plan = sg_people.plan_groups(people, [ann["id"]], {ann["id"]: g["Manager"]}, groups)
+check("added with a group picked: the pick wins (already theirs: nothing to set)", plan == {})
+plan = sg_people.plan_groups(people, [], {bob["id"]: g["Manager"], andy["id"]: g["Artist"]},
+                             groups)
+check("owner sets a student's group any time; staff's never", plan == {bob["id"]: g["Manager"]})
+admin = {"type": "PermissionRuleSet", "id": 999, "name": "Admin"}
+check("never makes a student an Admin",
+      sg_people.plan_groups(people, [], {bob["id"]: admin}, groups) == {})
+sg.writes = []
+sg_people.set_groups(sg, {ann["id"]: g["Artist"]})
+check("groups saved on the person",
+      sg.find_one("HumanUser", [["id", "is", ann["id"]]])["permission_rule_set"]["id"]
+      == g["Artist"]["id"] and len(sg.writes) == 1)
+
 tmp = tempfile.mkdtemp(prefix="pipingHot_")
 csv_path = os.path.join(tmp, "class.csv")
 with open(csv_path, "w", encoding="utf-8") as f:

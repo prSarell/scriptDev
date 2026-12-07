@@ -143,8 +143,10 @@ class FilmBoundTab(QtWidgets.QWidget):
 # ---------------------------------------------------------------------------
 
 def load_people(project_id, log):
+    """{"users": everyone on the site, "groups": the permission groups
+    students can be given}."""
     sg = h_sync.connect()
-    return sg_people.site_people(sg)
+    return {"users": sg_people.site_people(sg), "groups": sg_people.permission_groups(sg)}
 
 
 def check_owner(project_id, what, log):
@@ -153,9 +155,16 @@ def check_owner(project_id, what, log):
     return sg_owners.require_owner(h_sync.connect(), project_id, what)
 
 
-def save_people(project_id, add, remove, fill, h_root, film, log):
+def save_people(project_id, add, remove, fill, groups, h_root, film, log):
+    """groups: {user id: group (with "who", their name)} from
+    sg_people.plan_groups: students added become Artists; owners set
+    students' groups on the People tab (user 2026-12-07)."""
     sg = h_sync.connect()
     sg_owners.require_owner(sg, project_id, "change the project's people")
+    if groups:
+        sg_people.set_groups(sg, groups)
+        for g in groups.values():
+            log("%s is now %s on ShotGrid." % (g.get("who") or "?", g["name"]))
     if fill:
         sg_people.apply_rmit_ids(sg, fill)
         for user, new, how in fill:
@@ -192,7 +201,7 @@ class PeopleTab(FilmBoundTab):
 
     def __init__(self, run, settings):
         super().__init__(run, settings)
-        self.users, self.original = [], {}
+        self.users, self.original, self.groups, self.group_boxes = [], {}, [], {}
         self.load_btn = QtWidgets.QPushButton("Load from ShotGrid")
         self.load_btn.clicked.connect(self.load)
         self.fill_btn = QtWidgets.QPushButton("Fill in RMIT IDs")
@@ -283,10 +292,12 @@ class PeopleTab(FilmBoundTab):
             self.work(load_people, self.project_id, done=self._loaded,
                       say="Loading people from ShotGrid...")
 
-    def _loaded(self, users):
-        self.users = users
-        self.original = {}
+    def _loaded(self, data):
+        users = self.users = data["users"]
+        self.groups = data["groups"]
+        self.original, self.group_boxes = {}, {}
         self.table.blockSignals(True)
+        self.table.setRowCount(0)          # drops the old rows' group boxes
         self.table.setRowCount(len(users))
         for row, user in enumerate(users):
             on = sg_people.on_project(user, self.project_id)
@@ -299,7 +310,9 @@ class PeopleTab(FilmBoundTab):
             self.table.setItem(row, 1, _item(user.get("name")))
             self.table.setItem(row, 2, _item(user.get("login")))
             self.table.setItem(row, 3, _item(rmit, editable=True))
-            self.table.setItem(row, 4, _item((user.get("permission_rule_set") or {}).get("name")))
+            self.table.setItem(row, 4, _item(sg_people.group_name(user)))
+            if sg_people.is_student(user) and self.groups:
+                self._group_box(row, user)
             self.table.setItem(row, 5, _item(""))
         self.table.blockSignals(False)
         self.table.resizeColumnsToContents()
@@ -309,6 +322,39 @@ class PeopleTab(FilmBoundTab):
         self.status.setText("%d people on this project. Add person adds anyone else on the "
                             "ShotGrid site." % on)
         self.update_buttons()
+
+    def _group_box(self, row, user):
+        """Students' group, set by the project's owners (user 2026-12-07);
+        staff's is left to the site."""
+        box = QtWidgets.QComboBox()
+        have = sg_people.group_name(user)
+        for g in self.groups:
+            box.addItem(g["name"], g)
+        if have and box.findText(have) < 0:     # e.g. Admin: shown, never offered
+            box.insertItem(0, have, None)
+        box.setCurrentIndex(max(0, box.findText(have)) if have else 0)
+        box.setToolTip("This student's permission group on ShotGrid (site-wide). Students "
+                       "added to a project become Artists; owners can change it here, then "
+                       "Save changes.")
+        box.currentIndexChanged.connect(lambda _: self._notes())
+        self.table.setCellWidget(row, 4, box)
+        self.group_boxes[user["id"]] = box
+
+    def _chosen_groups(self):
+        """{user id: group} for the students whose group box was changed."""
+        by_id = dict((u["id"], u) for u in self.users)
+        out = {}
+        for uid, box in self.group_boxes.items():
+            g = box.currentData()
+            if g and g["name"] != sg_people.group_name(by_id[uid]):
+                out[uid] = g
+        return out
+
+    def _groups_to_set(self, add):
+        """What Save sets: chosen groups, and Artist for students added."""
+        name = dict((u["id"], u["name"]) for u in self.users)
+        plan = sg_people.plan_groups(self.users, add, self._chosen_groups(), self.groups)
+        return dict((uid, dict(g, who=name[uid])) for uid, g in plan.items())
 
     def _row_of(self, user_id):
         for row in range(self.table.rowCount()):
@@ -338,6 +384,8 @@ class PeopleTab(FilmBoundTab):
         clash = set(u["id"] for us in plan["clashes"].values() for u in us)
         bad = set(u["id"] for u, _ in plan["bad"])
         missing = set(u["id"] for u in plan["missing"])
+        groups = self._groups_to_set([uid for uid, (on, _) in state.items()
+                                      if on and not self.original[uid][0]])
         bold = QtGui.QFont()
         bold.setBold(True)
         self.table.blockSignals(True)
@@ -347,6 +395,8 @@ class PeopleTab(FilmBoundTab):
             notes = []
             if on != self.original[uid][0]:
                 notes.append("will be added to the film" if on else "will be taken off the film")
+            if uid in groups:
+                notes.append("will be %s" % groups[uid]["name"])
             if uid in bad:
                 notes.append("not an RMIT ID (s1234567 / e123456)")
             elif uid in clash:
@@ -446,11 +496,16 @@ class PeopleTab(FilmBoundTab):
             _warn(self, "Save changes (or Load from ShotGrid to drop them) first: adding "
                   "%s reloads the list." % user["name"])
             return
+        groups = self._groups_to_set([user["id"]])
         if not _ask(self, "Add %s to this project on ShotGrid now?\n\nIf they're a student, "
-                    "they get a shot in every assignment." % user["name"]):
+                    "they get a shot in every assignment.%s" % (user["name"], (
+                        "\n\nAs a student they'll be set to %s (from %s)."
+                        % (groups[user["id"]]["name"], sg_people.group_name(user) or "no group"))
+                        if user["id"] in groups else "")):
             return
         self.out.appendPlainText("\nAdding %s..." % user["name"])
-        self.work(save_people, self.project_id, [user["id"]], [], [], self.h_root, self.film,
+        self.work(save_people, self.project_id, [user["id"]], [], [], groups, self.h_root,
+                  self.film,
                   done=lambda _: (self.out.appendPlainText("Added %s." % user["name"]),
                                   self.load()),
                   say="Adding %s on ShotGrid..." % user["name"])
@@ -458,8 +513,9 @@ class PeopleTab(FilmBoundTab):
     def _unsaved(self, ignore=()):
         """True if ticks / RMIT IDs were changed and not saved (Add and
         Remove reload the list, which would lose them)."""
-        return any(uid not in ignore and value != self.original[uid]
-                   for uid, value in self._state().items())
+        return bool(self._chosen_groups()) or any(
+            uid not in ignore and value != self.original[uid]
+            for uid, value in self._state().items())
 
     def _selected_on_project(self):
         """The selected people who are on the project now (whatever their
@@ -475,9 +531,10 @@ class PeopleTab(FilmBoundTab):
             _warn(self, "Select the people to take off this project first (click their names).")
             return
         state = self._state()
-        if any(value != self.original[uid] and not (uid in uids and value[1] ==
+        if self._chosen_groups() or any(
+                value != self.original[uid] and not (uid in uids and value[1] ==
                                                      self.original[uid][1])
-               for uid, value in state.items()):
+                for uid, value in state.items()):
             _warn(self, "Save changes (or Load from ShotGrid to drop them) first: Remove "
                   "reloads the list.")
             return
@@ -487,7 +544,7 @@ class PeopleTab(FilmBoundTab):
                     % _short(name[u] for u in uids)):
             return
         self.out.appendPlainText("\nTaking %s off..." % _short(name[u] for u in uids))
-        self.work(save_people, self.project_id, [], uids, [], self.h_root, self.film,
+        self.work(save_people, self.project_id, [], uids, [], {}, self.h_root, self.film,
                   done=lambda _: (self.out.appendPlainText("Done."), self.load()),
                   say="Taking %d off the project on ShotGrid..." % len(uids))
 
@@ -641,17 +698,22 @@ class PeopleTab(FilmBoundTab):
             lines.append("Take off the film: %s" % _short(name[i] for i in remove))
         if fill:
             lines.append("RMIT IDs: %s" % _short("%s %s" % (u["name"], new) for u, new, _ in fill))
+        groups = self._groups_to_set(add)
+        if groups:
+            lines.append("Permission groups (site-wide): %s" % _short(
+                "%s %s" % (g["who"], g["name"]) for _, g in sorted(groups.items())))
         if not lines:
             self.status.setText("Nothing to save.")
             return
         if not _ask(self, "Change ShotGrid?\n\n" + "\n\n".join(lines) +
-                    "\n\nTheir permission groups stay as they are. Assignment shots follow: "
+                    "\n\nStudents added become Artists unless you picked another group; "
+                    "staff's groups stay as they are. Assignment shots follow: "
                     "students added get one in every assignment; students taken off have "
                     "theirs omitted (never deleted)."):
             return
         self.out.appendPlainText("\nSaving...")
-        self.work(save_people, self.project_id, add, remove, fill, self.h_root, self.film,
-                  done=lambda _: (self.out.appendPlainText("Saved."), self.load()),
+        self.work(save_people, self.project_id, add, remove, fill, groups, self.h_root,
+                  self.film, done=lambda _: (self.out.appendPlainText("Saved."), self.load()),
                   say="Saving to ShotGrid...")
 
     def _save_me(self):

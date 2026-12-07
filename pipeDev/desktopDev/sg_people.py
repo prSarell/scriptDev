@@ -16,8 +16,14 @@ The rules (DESKTOP_TOOL.md "People", DECIDED 2026-12-01/02):
   site). User 2026-12-03: "it just needs to be able to create a csv
   document from an exel document that shotgrid will read and export it to
   a place a staff member can upload manually."
-- Adding someone to a project never changes their permission group (it's
-  site-wide).
+- Students are always added as Artists (user 2026-12-07: "Students are
+  always added as artists by default"): a student added to a project is
+  set to the Artist permission group, and the project's owners can set
+  any student's group on the People tab at any time ("The project owner
+  can reset the students permissions via pipingHot at any time"). A group
+  is site-wide on ShotGrid, so it follows the student to every project.
+  Admin is never offered (an admin can change every project in
+  pipingHot); staff's groups are left to the site.
 - Tell this computer who its user is when its OS user name isn't their RMIT
   ID: the pipe's settings file (pipeline_config.json in Maya's prefs),
   "shotgrid_as", which names their publishes too.
@@ -54,6 +60,55 @@ def student_id_of(user):
         if m:
             return m.group(1).lower()
     return None
+
+
+def is_student(user):
+    return not is_staff(user)
+
+
+ARTIST = "Artist"
+NOT_OFFERED = ("Admin",)        # an admin can change every project in pipingHot
+
+
+def permission_groups(sg):
+    """The people permission groups pipingHot offers for students:
+    [{"type", "id", "name"}], Artist first, Admin left out."""
+    found = sg.find("PermissionRuleSet", [["entity_type", "is", "HumanUser"]], ["display_name"])
+    groups = [{"type": "PermissionRuleSet", "id": g["id"], "name": g.get("display_name") or ""}
+              for g in found if (g.get("display_name") or "") not in NOT_OFFERED]
+    return sorted(groups, key=lambda g: (g["name"] != ARTIST, g["name"].lower()))
+
+
+def group_name(user):
+    return (user.get("permission_rule_set") or {}).get("name") or ""
+
+
+def plan_groups(users, add_ids, chosen, groups):
+    """Permission groups to set: {user id: group}. chosen: {user id:
+    group} picked on the People tab (students only). Students being added
+    who nobody picked a group for become Artists."""
+    artist = next((g for g in groups if g["name"] == ARTIST), None)
+    by_id = dict((u["id"], u) for u in users)
+    out = {}
+    for uid, group in (chosen or {}).items():
+        user = by_id.get(uid)
+        if user and is_student(user) and group["name"] not in NOT_OFFERED                 and group["name"] != group_name(user):
+            out[uid] = group
+    for uid in add_ids:
+        user = by_id.get(uid)
+        if artist and user and is_student(user) and uid not in (chosen or {})                 and group_name(user) != ARTIST:
+            out[uid] = artist
+    return out
+
+
+def set_groups(sg, groups):
+    """Set people's permission groups: {user id: group}."""
+    if groups:
+        sg.batch([{"request_type": "update", "entity_type": "HumanUser", "entity_id": uid,
+                   "data": {"permission_rule_set": {"type": "PermissionRuleSet",
+                                                    "id": g["id"]}}}
+                  for uid, g in sorted(groups.items())])
+    return len(groups)
 
 
 def student_email(rmit_id):
