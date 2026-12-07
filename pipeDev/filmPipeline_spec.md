@@ -129,11 +129,14 @@ production-type code:
 | `SHF` | film (short film) |
 | `CLA` | class |
 | `MP` | major project (added 2026-12-02 as `MAJ`; `MP` from 2026-12-07, as on the Maya shelves) |
+| `WIL` | WIL: RMIT's student programme with real-world clients (added 2026-12-07) |
+| `PHD` | a PhD research project (added 2026-12-07) |
+| `RSH` | any research project (added 2026-12-07) |
 | `GSF` | group short film (no longer offered; old names still read) |
 
-pipingHot's New project asks for one of the first three (user 2026-12-02:
-"define if the project is a class a film or major project"). More codes
-will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
+pipingHot's New project asks for one of the first six (user 2026-12-02:
+"define if the project is a class a film or major project"; WIL, PHD, RSH
+added 2026-12-07). More codes will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
 short film.
 
 **Naming style:** folder names are camelCase (`davinciResolve`,

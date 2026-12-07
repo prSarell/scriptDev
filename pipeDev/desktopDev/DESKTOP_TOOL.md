@@ -388,7 +388,9 @@ User's list (2026-12-02, evening), all built on `pipe/desktop-tool-ui`:
 - **"Film" is "Project"** on Film folders ("so it can be a class or a
   film"): the label, **New project...**, the dialog and its messages.
 - **What a project is, first:** New project starts with "It's a:"
-  **Class / Film / Major project** (folder codes `CLA` / `SHF` / `MP`;
+  **Class / Film / Major project / WIL / PhD research / Research** (folder
+  codes `CLA` / `SHF` / `MP` / `WIL` / `PHD` / `RSH`, the last three added
+  2026-12-07: WIL is RMIT's student programme with real-world clients;
   `GSF` is still read in old names but no longer offered). The type is in
   the folder name (no label on Film folders: the medium dropdown took its place, user 2026-12-02). A new ShotGrid project gets it as
   its Type (Class / Film / Major Project added to the site's list once; if

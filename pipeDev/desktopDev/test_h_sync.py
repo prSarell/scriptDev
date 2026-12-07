@@ -244,6 +244,12 @@ check("project types: Class, Film, Major project from the folder name (old GSF s
       == ["Class", "Film", "Major project", "Group short film", ""]
       and h_sync.film_folder_name("big", "MP") == "BIG_MP"
       and _raises(lambda: h_sync.film_folder_name("old", "GSF")))
+check("project types: WIL, PhD research and Research too (2026-12-07)",
+      [h_sync.project_type(f) for f in ("ACME_WIL", "SPINE_PHD", "MOCAP_RSH")]
+      == ["WIL (client project)", "PhD research", "Research"]
+      and h_sync.film_folder_name("acme", "WIL") == "ACME_WIL"
+      and h_sync.film_folder_name("spine", "PHD") == "SPINE_PHD"
+      and h_sync.film_folder_name("mocap", "RSH") == "MOCAP_RSH")
 fsg.writes = []
 check("... refusing a name ShotGrid already has, or none",
       _raises(lambda: h_sync.create_project(fsg, "Not Worth Fixing"))

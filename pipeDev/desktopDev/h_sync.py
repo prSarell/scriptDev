@@ -72,9 +72,15 @@ TEMPLATE_FOLDERS = (
 # Project folder names: <CODE>_<TYPE> (spec §3f). A project is a class, a
 # film or a major project (user 2026-12-02), picked first in New project.
 # {code: (label, ShotGrid Project.sg_type)}; GSF (group short film) is
-# still read in old names but no longer offered.
+# still read in old names but no longer offered. MP as on the Maya shelves
+# (was MAJ); WIL, PHD and RSH added 2026-12-07 (user: "WIL (rmit's student
+# progrman interfacing with real world clients) PHD (for a PHD research
+# project) RSH (any research project)").
 PROJECT_TYPES = {"CLA": ("Class", "Class"), "SHF": ("Film", "Film"),
-                 "MP": ("Major project", "Major Project")}  # MP as on the Maya shelves (user 2026-12-07)
+                 "MP": ("Major project", "Major Project"),
+                 "WIL": ("WIL (client project)", "WIL"),
+                 "PHD": ("PhD research", "PhD Research"),
+                 "RSH": ("Research", "Research")}
 FILM_TYPES = dict((code, label.lower()) for code, (label, _) in PROJECT_TYPES.items())
 OLD_TYPES = {"GSF": "group short film"}
 
