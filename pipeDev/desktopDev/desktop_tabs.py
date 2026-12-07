@@ -1239,6 +1239,10 @@ class EditTab(FilmBoundTab):
                                                      "Yours"))
         self.movies_table.verticalHeader().setVisible(False)
         self.movies_table.horizontalHeader().setStretchLastSection(True)
+        # Select shots to pull only those (user 2026-12-07); none = all that need it.
+        self.movies_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.movies_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+        self.movies_table.itemSelectionChanged.connect(self.update_buttons)
         for box in (self.editor, self.which):
             box.currentIndexChanged.connect(lambda *_: self._movies_changed())
         self.scratch.editingFinished.connect(self._movies_changed)
@@ -1259,7 +1263,9 @@ class EditTab(FilmBoundTab):
         lay = QtWidgets.QVBoxLayout(page)
         lay.addWidget(QtWidgets.QLabel(
             "Brings each shot's movie from ShotGrid to the edit's folder on scratch. A shot's "
-            "file name never changes: a newer movie replaces the old one."))
+            "file name never changes: a newer movie replaces the old one.\nCheck ShotGrid, "
+            "then Pull: select shots in the list to pull only those, or none to pull every one "
+            "that's missing or out of date."))
         lay.addLayout(grid)
         lay.addLayout(actions)
         lay.addWidget(self.movies_dest)
@@ -1289,7 +1295,19 @@ class EditTab(FilmBoundTab):
         self.movies_dest.setText("Goes to: %s" % folder if folder else "")
         self.update_buttons()
 
+    def _selected_movies(self):
+        """The checked rows selected in the table, in table order."""
+        rows = sorted(set(i.row() for i in self.movies_table.selectedIndexes()))
+        return [self.movies[r] for r in rows if self.movies and r < len(self.movies)]
+
     def _movies_todo(self):
+        """What Pull downloads: the selected shots that have a movie (even an
+        up-to-date one: picking it is asking for it again), else every shot
+        that's missing or out of date."""
+        picked = self._selected_movies()
+        if picked:
+            return [dict(r, state=sg_movies.OLD) if r["state"] == sg_movies.CURRENT else r
+                    for r in picked if r["version"]]
         return [r for r in self.movies or [] if r["state"] in (sg_movies.MISSING, sg_movies.OLD)]
 
     def check_movies(self):
@@ -1429,6 +1447,9 @@ class EditTab(FilmBoundTab):
                                     bool(self._login()) and self._sequence() is not None)
         self.check_btn.setEnabled(on and bool(self._movie_folder()))
         self.pull_btn.setEnabled(on and bool(self._movies_todo()))
+        # Counts only the selected shots that have a movie to pull.
+        self.pull_btn.setText("Pull %d selected" % len(self._movies_todo())
+                              if self._selected_movies() else "Pull movies")
 
     def read(self):
         path = self.edl.text().strip()
