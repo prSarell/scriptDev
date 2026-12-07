@@ -1084,8 +1084,11 @@ def read_edl(project_id, path, fps, log):
     shots = sg_edit.project_shots(sg, project_id)
     matched, unmatched = sg_edit.match_shots(parsed["events"], list(shots))
     return {"title": parsed["title"], "events": parsed["events"], "matched": matched,
-            "unmatched": unmatched, "shots": shots,
-            "sequences": sg_edit.project_sequences(sg, project_id)}
+            "unmatched": unmatched, "shots": shots}
+
+
+def film_sequences(project_id, log):
+    return sg_edit.project_sequences(h_sync.connect(), project_id)
 
 
 def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
@@ -1376,8 +1379,16 @@ class EditTab(FilmBoundTab):
             self.status.setText("EDL set: pick a project on Project Build to read it.")
 
     def film_changed(self):
+        self._fill_sequences([])
         self._paths_changed()
         self._movies_changed()
+        self.load_when_shown()
+
+    def load(self):
+        """The film's sequences for the dropdown, as soon as the tab has a
+        film (not only after Read EDL)."""
+        self.work(film_sequences, self.project_id, done=self._fill_sequences,
+                  say="Getting the film's sequences from ShotGrid...")
 
     def _choose(self, field, filters):
         start = os.path.dirname(field.text()) or self.settings.value("edit_dir", "")
@@ -1393,7 +1404,6 @@ class EditTab(FilmBoundTab):
     def _paths_changed(self):
         self.plan = None
         self.table.setRowCount(0)
-        self._fill_sequences([])
         self.settings.setValue("edit_fps", self.fps.value())
         if self._login():
             self.settings.setValue("edit_login", self._login())
@@ -1445,7 +1455,6 @@ class EditTab(FilmBoundTab):
 
     def _read(self, plan):
         self.plan = plan
-        self._fill_sequences(plan["sequences"])
         shot_of = dict((id(e), code) for e, code in plan["matched"])
         rows = sorted(plan["events"], key=lambda e: e["rec_in"])
         start = min((e["rec_in"] for e in rows), default=0)
@@ -1465,7 +1474,7 @@ class EditTab(FilmBoundTab):
         self.table.resizeColumnsToContents()
         matched = plan["matched"]
         repeats = sg_edit.repeated_shots(sg_edit.plan_cuts(matched, plan["shots"], 24, {}))
-        text = ("%s: %d shot(s), from %s. Pick the sequence the Cut goes on. " % (
+        text = ("%s: %d shot(s), from %s. The Cut goes on the Sequence picked above. " % (
             plan["title"] or os.path.basename(self.edl.text()), len(matched),
             ", ".join(sg_edit.shot_sequences(matched, plan["shots"]))) if matched else
             "No clip in this EDL is one of the film's shots: nothing to publish. ")
@@ -1502,6 +1511,7 @@ class EditTab(FilmBoundTab):
 
     def _published(self, names):
         self.out.appendPlainText("Published %s." % names["base"])
+        self.sequence.setCurrentIndex(0)        # the next edit's sequence is picked afresh
         self.status.setText("Published %s. Publish and renderSub now read these shots' "
                             "ranges from it." % names["base"])
         self.plan = None
