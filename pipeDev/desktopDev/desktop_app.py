@@ -745,7 +745,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._show_signed_in(sg_signin.load())
         if sg_signin.load():
             self.run(lambda log: sg_signin.check(), done=self._show_signed_in,
-                     failed=lambda message: self._show_signed_in(None, message))
+                     failed=self._sign_in_lapsed)
+        else:
+            # Ask as it opens (user 2026-12-07: "make pipingHot ask me to
+            # sign in on start"), once the window is up.
+            QtCore.QTimer.singleShot(300, self._ask_to_sign_in)
         geometry = self.settings.value("geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -774,6 +778,33 @@ class MainWindow(QtWidgets.QMainWindow):
             self.signed_lbl.setText("Not signed in to ShotGrid" + (
                 ": %s" % problem.splitlines()[0] if problem else ""))
             self.sign_btn.setText("Sign in to ShotGrid")
+
+    def _sign_in_lapsed(self, message):
+        """The saved sign-in no longer works (expired, signed out on the
+        site): say so and ask again. Can't reach ShotGrid: just say so."""
+        self._show_signed_in(None, message)
+        if "expired" in message.lower():
+            self._ask_to_sign_in(message.splitlines()[0])
+
+    def _ask_to_sign_in(self, why=None):
+        if sg_signin.load() and not why:
+            return
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle(APP_NAME)
+        box.setIcon(QtWidgets.QMessageBox.Information)
+        box.setText((why + "\n\n" if why else "") +
+                    "Sign in to ShotGrid (%s) as yourself.\n\nYour browser opens on the "
+                    "ShotGrid site: sign in there and click Approve. The pipe's tools in Maya "
+                    "use this sign-in, and don't work without it." %
+                    sg_signin.site_name(sg_signin.SITE))
+        sign = box.addButton("Sign in", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("Not now", QtWidgets.QMessageBox.RejectRole)
+        box.setDefaultButton(sign)
+        box.exec()
+        if box.clickedButton() is sign:
+            if why:
+                sg_signin.sign_out()        # the old one is dead: start fresh
+            self._sign_clicked()
 
     def _sign_clicked(self):
         session = sg_signin.load()

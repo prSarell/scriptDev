@@ -125,7 +125,10 @@ The project lead: "It's going to need a UI for a few things."
   `~/.mpPipe/shotgrid_session.json` with the site (`sg_signin.SITE`, the
   one place to change it), name, ShotGrid login and RMIT ID
   (`sg_rmit_id`). pipingHot's status bar: "Signed in: <name> (<RMIT ID>)
-  on <site>" + Sign out, or Sign in to ShotGrid.
+  on <site>" + Sign out, or Sign in to ShotGrid. **It asks as it opens**
+  when nobody is signed in, or the saved sign-in has expired (user
+  2026-12-07: "make pipingHot ask me to sign in on start"): Sign in / Not
+  now.
   - **Maya:** `shotgridConnect.get_connection` uses the session (as that
     person, on that site, whatever `shotSub_config.json` says) when
     there is one; without the pipe it works as before (the student
