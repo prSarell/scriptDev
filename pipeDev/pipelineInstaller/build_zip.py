@@ -62,6 +62,7 @@ SCRIPTS = [
     ("pipeDev/projectDev", "projectTool_api.py"),
     ("pipeDev/projectDev", "projectTool_ui.py"),
     ("pipeDev/layoutDev", "layoutTool_env.py"),
+    ("pipeDev/layoutDev", "layoutTool_snap.py"),   # Snap to Surface (2026-12-08)
     ("pipeDev/modelDev", "modelTool_convert.py"),
     ("pipeDev/modelDev", "modelTool_usd.py"),
     ("pipeDev/modelDev", "modelTool_usd_ui.py"),

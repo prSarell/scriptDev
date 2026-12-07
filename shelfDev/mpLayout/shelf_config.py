@@ -9,7 +9,7 @@ SHELF_NAME = "mpLayout"
 # without restarting Maya (see shelfDev/mpPipe/shelf_config.py).
 RELOAD_ORDER = ("publishTool_api", "publishTool_textures", "publishTool_env",
                 "layoutTool_env",
-                "publishTool_camera", "publishTool_anim", "shotRange")
+                "publishTool_camera", "publishTool_anim", "shotRange", "layoutTool_snap")
 
 
 def _command(module, call):
@@ -25,6 +25,15 @@ BUTTONS = [
         "tooltip": "Set Range: set the timeline and Render Settings' start/end frame to this shot's frame range on ShotGrid (its length in the edit, from 1001). Works in a shot scene from the pipe, signed in to ShotGrid in pipingHot.",
         "icon": "iconSetRange.png",
         "command": _command("shotRange", "run"),
+    },
+    {
+        "label": "Snap",
+        "tooltip": "Snap to Surface: select the objects, then the surface last. Drops each "
+                   "object onto it (or to its closest point), with the Translate and Rotate "
+                   "axes you tick, in world or object space. Rotate tilts the object's up "
+                   "axis to the surface. E.g. grass clumps onto the ground.",
+        "icon": "iconSnapSurface.png",
+        "command": _command("layoutTool_snap", "run"),
     },
     {
         "label": "Env Sets",

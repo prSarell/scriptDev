@@ -21,6 +21,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       studio4Anim; without the pipe it says it needs mpPipe. Hand test:
       reinstall the pipe + mpInstaller, open a shot scene, press it on each
       shelf.
+- [ ] **Hand test Snap to Surface** (mpLayout "Snap", user 2026-12-08:
+      objects then the surface last; ticked translate / rotate axes; world
+      or object space; first use grass clumps onto the ground).
+      `layoutDev/layoutTool_snap.py`: Drop down (ray through the pivot,
+      both ways) or Closest point; Rotate tilts the object's up axis
+      (+Y default) to the normal around the ticked axes; one undo; locked
+      channels and misses reported. Ground must be a polygon mesh (not a
+      USD stage). Hand test: grass clumps on the env ground, Translate Y +
+      Rotate X Z, world. Possible next: random spin / scale, offset.
 - [ ] **Hand test Scout's Clear button**: takes every finished job off the
       list (running, waiting, paused stay); nothing deleted; Show > Cleared
       brings them back. Replaces Clear Deleted (deleted ones leave the
