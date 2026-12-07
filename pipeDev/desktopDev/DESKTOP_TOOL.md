@@ -555,7 +555,24 @@ button was hidden in the dialog), so (user 2026-12-03):
   movies for every student on the project; Publish EDL for **editors**
   the owners pick per project (an Editors list beside Owners on the
   Project tab), rather than ShotGrid's site-wide Artist - Cut Publisher
-  group.
+  group. Also open: Edit for WIL / PHD / RSH projects?
+- **One pipingHot; the sign-in decides the version** (DECIDED 2026-12-07,
+  user: "use the login process to define which version of pipingHot.
+  Login as staff get the staff version log in as a student and get the
+  student version"; "I think it's fine for now"). One app to install,
+  update and release:
+  - **Not signed in:** the sign-in prompt only, no tabs.
+  - **Student** (RMIT ID `s…`, from the sign-in; from their email when
+    the field is empty): the projects they're on, their own shots and
+    assets, Edit on `_MP` projects.
+  - **Staff** (`e…`): everything, as now; the owner rules decide what
+    they can change on each project.
+  - Sign out / Sign in as someone else rebuilds the tabs.
+  - Students never see Create, so they never make (or own) projects.
+- **PARKED: PhD / research students** (user 2026-12-07: "We can fix the
+  PHD issue later"). For now an `s` number always gets the student view.
+  Proposed for later: an `s` number listed as a project's owner gets that
+  project's staff tools.
 
 ## Still open
 
