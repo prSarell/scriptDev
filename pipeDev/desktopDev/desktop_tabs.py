@@ -1080,11 +1080,12 @@ def asset_tasks_for(asset_type):
 def read_edl(project_id, path, fps, log):
     with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
         parsed = sg_edit.parse_edl(f.read(), fps)
-    shots = sg_edit.project_shots(h_sync.connect(), project_id)
+    sg = h_sync.connect()
+    shots = sg_edit.project_shots(sg, project_id)
     matched, unmatched = sg_edit.match_shots(parsed["events"], list(shots))
-    cuts = sg_edit.plan_cuts(matched, shots, fps)
     return {"title": parsed["title"], "events": parsed["events"], "matched": matched,
-            "unmatched": unmatched, "cuts": cuts}
+            "unmatched": unmatched, "shots": shots,
+            "sequences": sg_edit.project_sequences(sg, project_id)}
 
 
 def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
@@ -1132,6 +1133,11 @@ class EditTab(FilmBoundTab):
         self.update_shots = QtWidgets.QCheckBox("Also set each shot's cut in/out/duration on "
                                                 "ShotGrid")
         self.update_shots.setChecked(True)
+        # The Sequence the edit's Cut goes on: picked every time, never
+        # guessed (user 2026-12-07). Filled when the EDL is read.
+        self.sequence = QtWidgets.QComboBox()
+        self.sequence.setMinimumWidth(220)
+        self.sequence.currentIndexChanged.connect(lambda *_: self.update_buttons())
         edl_btn = QtWidgets.QPushButton("Choose...")
         edl_btn.clicked.connect(lambda: self._choose(self.edl, "EDL (*.edl);;All files (*)"))
         proj_btn = QtWidgets.QPushButton("Choose...")
@@ -1165,6 +1171,8 @@ class EditTab(FilmBoundTab):
         grid.addWidget(proj_btn, 2, 2)
         grid.addWidget(QtWidgets.QLabel("Frame rate:"), 3, 0)
         grid.addWidget(self.fps, 3, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("Sequence:"), 4, 0)
+        grid.addWidget(self.sequence, 4, 1, QtCore.Qt.AlignLeft)
         actions = QtWidgets.QHBoxLayout()
         actions.addWidget(self.read_btn)
         actions.addWidget(self.update_shots)
@@ -1174,8 +1182,9 @@ class EditTab(FilmBoundTab):
         page = QtWidgets.QVBoxLayout(publish_page)
         page.addWidget(QtWidgets.QLabel(
             "Publishes an edit: the EDL (and the edit project) go to H, versioned, and the "
-            "picture cut goes to ShotGrid as a Cut per sequence,\nwhere Publish and renderSub "
-            "read each shot's edit range. Clips that aren't shots (music, titles) are left out."))
+            "picture cut goes to ShotGrid as one Cut on the sequence you pick,\nwhere Publish "
+            "and renderSub read each shot's edit range. Clips that aren't shots (music, titles) "
+            "are left out."))
         page.addLayout(grid)
         page.addLayout(actions)
         page.addWidget(self.dest)
@@ -1384,6 +1393,7 @@ class EditTab(FilmBoundTab):
     def _paths_changed(self):
         self.plan = None
         self.table.setRowCount(0)
+        self._fill_sequences([])
         self.settings.setValue("edit_fps", self.fps.value())
         if self._login():
             self.settings.setValue("edit_login", self._login())
@@ -1405,8 +1415,8 @@ class EditTab(FilmBoundTab):
         on = self.ready()
         edl = self.edl.text().strip()
         self.read_btn.setEnabled(on and os.path.isfile(edl))
-        self.publish_btn.setEnabled(on and bool(self.plan and self.plan["cuts"]) and
-                                    bool(self._login()))
+        self.publish_btn.setEnabled(on and bool(self.plan and self.plan["matched"]) and
+                                    bool(self._login()) and self._sequence() is not None)
         self.check_btn.setEnabled(on and bool(self._movie_folder()))
         self.pull_btn.setEnabled(on and bool(self._movies_todo()))
 
@@ -1418,8 +1428,24 @@ class EditTab(FilmBoundTab):
         self.work(read_edl, self.project_id, path, self.fps.value(), done=self._read,
                   say="Reading the EDL and matching its clips to the film's shots...")
 
+    PICK = "Pick the sequence this edit is for..."
+
+    def _fill_sequences(self, sequences):
+        self.sequence.blockSignals(True)
+        self.sequence.clear()
+        self.sequence.addItem(self.PICK if sequences else "", None)
+        for q in sequences:
+            self.sequence.addItem(q.get("code") or "?", q)
+        self.sequence.setEnabled(bool(sequences))
+        self.sequence.blockSignals(False)
+
+    def _sequence(self):
+        """The Sequence picked ({type, id, code}), or None."""
+        return self.sequence.currentData()
+
     def _read(self, plan):
         self.plan = plan
+        self._fill_sequences(plan["sequences"])
         shot_of = dict((id(e), code) for e, code in plan["matched"])
         rows = sorted(plan["events"], key=lambda e: e["rec_in"])
         start = min((e["rec_in"] for e in rows), default=0)
@@ -1437,12 +1463,11 @@ class EditTab(FilmBoundTab):
                     item.setForeground(grey)
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
-        cuts = plan["cuts"]
-        shots = sum(len(c["items"]) for c in cuts)
-        repeats = sg_edit.repeated_shots(cuts)
-        text = ("%s: %d shot(s) in %d sequence(s) (%s). " % (
-            plan["title"] or os.path.basename(self.edl.text()), shots, len(cuts),
-            ", ".join(c["sequence"].get("name") or "?" for c in cuts)) if cuts else
+        matched = plan["matched"]
+        repeats = sg_edit.repeated_shots(sg_edit.plan_cuts(matched, plan["shots"], 24, {}))
+        text = ("%s: %d shot(s), from %s. Pick the sequence the Cut goes on. " % (
+            plan["title"] or os.path.basename(self.edl.text()), len(matched),
+            ", ".join(sg_edit.shot_sequences(matched, plan["shots"]))) if matched else
             "No clip in this EDL is one of the film's shots: nothing to publish. ")
         if plan["unmatched"]:
             text += "%d clip(s) aren't shots and are left out. " % len(plan["unmatched"])
@@ -1460,11 +1485,13 @@ class EditTab(FilmBoundTab):
             _warn(self, "Can't find the project file:\n%s" % project_file)
             return
         names = sg_edit.publish_names(self.h_root, self.film, login, edl, project_file)
-        cuts = self.plan["cuts"]
-        if not _ask(self, "Publish this edit as v%03d?\n\nTo H:\n  %s\n\nTo ShotGrid: %d Cut(s), "
-                    "%d shot(s)%s." % (names["version"], "\n  ".join(
+        sequence = self._sequence()
+        cuts = sg_edit.plan_cuts(self.plan["matched"], self.plan["shots"], self.fps.value(),
+                                 sequence)
+        if not _ask(self, "Publish this edit as v%03d?\n\nTo H:\n  %s\n\nTo ShotGrid: one Cut on "
+                    "%s, %d shot(s)%s." % (names["version"], "\n  ".join(
                         [names["edl"]] + ([names["project"]] if names["project"] else [])),
-                        len(cuts), sum(len(c["items"]) for c in cuts),
+                        sequence.get("code"), sum(len(c["items"]) for c in cuts),
                         ", and the shots' cut in/out" if self.update_shots.isChecked() else "")):
             return
         self.out.appendPlainText("\nPublishing...")

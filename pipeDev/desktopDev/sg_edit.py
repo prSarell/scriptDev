@@ -8,8 +8,10 @@ desktop tool's job):
   1. copies both to H, versioned, into the editing software's cuts folder:
      <film>\\premiere\\cuts\\<login>\\<FILM>_<login>_edit_v###.edl (+ .prproj)
      (or davinciResolve\\, by the project file). Add only, never replaces;
-  2. records the picture cut on ShotGrid: one Cut per sequence (a Cut links
-     to one Sequence) with a CutItem per shot, which is where Publish and
+  2. records the picture cut on ShotGrid: one Cut, on the Sequence the
+     editor picks (user 2026-12-07: they must pick; a Cut links to one
+     Sequence, and an edit can hold shots from others), with a CutItem per
+     shot in edit order, which is where Publish and
      renderSub read each shot's edit range (the newest Cut holding it,
      publishTool_camera.shot_edit_range). The shots' own cut in/out/duration
      fields follow (what ShotGrid's own importer does).
@@ -91,28 +93,36 @@ def match_shots(events, shot_codes):
     return matched, unmatched
 
 
-def plan_cuts(matched, shots, fps):
-    """[{"sequence": {id, code/name}, "items": [...]}] one Cut per sequence,
-    in edit order. shots: {code: {id, code, sg_sequence}}."""
+def plan_cuts(matched, shots, fps, sequence):
+    """[{"sequence": sequence, "items": [...]}]: the whole edit as one Cut on
+    the Sequence picked ({type, id, code}), every shot in edit order, from
+    whichever sequence. shots: {code: {id, code, sg_sequence}}."""
     if not matched:
         return []
     start = min(e["rec_in"] for e, _ in matched)
-    by_seq, order = {}, 0
-    for event, code in sorted(matched, key=lambda m: m[0]["rec_in"]):
-        order += 1
+    items = []
+    for order, (event, code) in enumerate(sorted(matched, key=lambda m: m[0]["rec_in"]), 1):
         shot = shots[code]
-        seq = shot.get("sg_sequence") or {}
-        item = {"shot": shot, "code": shot["code"], "cut_order": order,
-                "cut_item_in": event["src_in"], "cut_item_out": event["src_out"] - 1,
-                "cut_item_duration": event["src_out"] - event["src_in"],
-                "edit_in": event["rec_in"] - start + 1, "edit_out": event["rec_out"] - start,
-                "timecode_cut_item_in_text": frames_tc(event["src_in"], fps),
-                "timecode_cut_item_out_text": frames_tc(event["src_out"], fps),
-                "timecode_edit_in_text": frames_tc(event["rec_in"], fps),
-                "timecode_edit_out_text": frames_tc(event["rec_out"], fps),
-                "clip": event.get("clip") or event.get("reel")}
-        by_seq.setdefault(seq.get("id"), {"sequence": seq, "items": []})["items"].append(item)
-    return sorted(by_seq.values(), key=lambda c: c["items"][0]["cut_order"])
+        items.append({"shot": shot, "code": shot["code"], "cut_order": order,
+                      "cut_item_in": event["src_in"], "cut_item_out": event["src_out"] - 1,
+                      "cut_item_duration": event["src_out"] - event["src_in"],
+                      "edit_in": event["rec_in"] - start + 1, "edit_out": event["rec_out"] - start,
+                      "timecode_cut_item_in_text": frames_tc(event["src_in"], fps),
+                      "timecode_cut_item_out_text": frames_tc(event["src_out"], fps),
+                      "timecode_edit_in_text": frames_tc(event["rec_in"], fps),
+                      "timecode_edit_out_text": frames_tc(event["rec_out"], fps),
+                      "clip": event.get("clip") or event.get("reel")})
+    return [{"sequence": sequence, "items": items}]
+
+
+def shot_sequences(matched, shots):
+    """The sequences the edit's shots belong to, in edit order, once each."""
+    names = []
+    for event, code in sorted(matched, key=lambda m: m[0]["rec_in"]):
+        name = (shots[code].get("sg_sequence") or {}).get("name") or "?"
+        if name not in names:
+            names.append(name)
+    return names
 
 
 def repeated_shots(cuts):
@@ -189,6 +199,13 @@ def copy_to_h(names, edl_path, project_file=None, log=print):
 # ShotGrid
 # ---------------------------------------------------------------------------
 
+def project_sequences(sg, project_id):
+    """The film's Sequences, by code."""
+    seqs = sg.find("Sequence", [["project", "is", {"type": "Project", "id": project_id}]],
+                   ["code"])
+    return sorted(seqs, key=lambda q: q.get("code") or "")
+
+
 def project_shots(sg, project_id):
     """{code: Shot} for the project."""
     shots = sg.find("Shot", [["project", "is", {"type": "Project", "id": project_id}]],
@@ -198,13 +215,13 @@ def project_shots(sg, project_id):
 
 def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_shots=True,
                 log=print):
-    """A Cut per sequence with its CutItems; the EDL attached to each Cut.
+    """Each Cut (one: the Sequence picked) with its CutItems; the EDL attached.
     Returns the Cuts made."""
     project = {"type": "Project", "id": project_id}
     made = []
     for cut in cuts:
         seq = cut["sequence"]
-        seq_code = seq.get("name") or seq.get("code") or "seq"
+        seq_code = seq.get("code") or seq.get("name") or "seq"
         items = cut["items"]
         code = names["base"] if len(cuts) == 1 else "%s_%s" % (names["base"], seq_code)
         data = {"project": project, "code": code, "fps": float(fps),

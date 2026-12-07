@@ -255,15 +255,21 @@ matched, unmatched = sg_edit.match_shots(parsed["events"], list(shots))
 check("clips matched to shots (not SEQ010_0300); title card left out",
       [c for _, c in matched] == ["SEQ010_020", "SEQ010_030", "SEQ020_010"]
       and [e["clip"] for e in unmatched] == ["Title card"])
-cuts = sg_edit.plan_cuts(matched, shots, 24)
+check("the edit's shots come from SEQ010 and SEQ020",
+      sg_edit.shot_sequences(matched, shots) == ["SEQ010", "SEQ020"])
+check("the film's sequences, by code, to pick from",
+      [q["code"] for q in sg_edit.project_sequences(sg, PID)] == ["SEQ010", "SEQ020"])
+picked = sg_edit.project_sequences(sg, PID)[0]
+cuts = sg_edit.plan_cuts(matched, shots, 24, picked)
 first = cuts[0]["items"][0]
-check("one Cut per sequence, in edit order",
-      [(c["sequence"]["name"], [i["code"] for i in c["items"]]) for c in cuts] ==
-      [("SEQ010", ["SEQ010_020", "SEQ010_030"]), ("SEQ020", ["SEQ020_010"])])
+check("one Cut on the sequence picked, every shot in edit order (SEQ020's too)",
+      [(c["sequence"]["code"], [i["code"] for i in c["items"]]) for c in cuts] ==
+      [("SEQ010", ["SEQ010_020", "SEQ010_030", "SEQ020_010"])]
+      and [i["cut_order"] for i in cuts[0]["items"]] == [1, 2, 3])
 check("frames: source in/out inclusive, edit from 1",
       (first["cut_item_in"], first["cut_item_out"], first["cut_item_duration"],
        first["edit_in"], first["edit_out"]) == (0, 83, 84, 1, 84)
-      and cuts[1]["items"][0]["edit_in"] == 157 and cuts[1]["items"][0]["cut_item_in"] == 5)
+      and cuts[0]["items"][2]["edit_in"] == 157 and cuts[0]["items"][2]["cut_item_in"] == 5)
 
 H = tempfile.mkdtemp(prefix="pipingHot_H_")
 edl_path = os.path.join(tmp, "my cut.edl")
@@ -279,21 +285,20 @@ check("files on H, versioned v001, read-only",
                                      "TST_SHF_e131988_edit_v001.prproj"]
       and not os.stat(names["edl"]).st_mode & stat.S_IWRITE)
 cut_rows = sg.find("Cut", [])
-check("two Cuts on their Sequences, fps a float, revision = version",
-      [c["code"] for c in cut_rows] == ["TST_SHF_e131988_edit_v001_SEQ010",
-                                        "TST_SHF_e131988_edit_v001_SEQ020"]
+check("one Cut on the picked Sequence, fps a float, revision = version",
+      [c["code"] for c in cut_rows] == ["TST_SHF_e131988_edit_v001"]
       and all(isinstance(c["fps"], float) and c["revision_number"] == 1 for c in cut_rows)
       and cut_rows[0]["entity"]["id"] == seq["id"])
 items = sg.find("CutItem", [])
-check("a CutItem per shot, linked to its Cut and Shot",
+check("a CutItem per shot, linked to the Cut and its Shot",
       [(i["code"], i["cut"]["id"]) for i in items] ==
       [("SEQ010_020", cut_rows[0]["id"]), ("SEQ010_030", cut_rows[0]["id"]),
-       ("SEQ020_010", cut_rows[1]["id"])])
+       ("SEQ020_010", cut_rows[0]["id"])])
 s20 = sg.find_one("Shot", [["code", "is", "SEQ010_020"]])
 check("shot cut fields follow the edit", (s20.get("sg_cut_in"), s20.get("sg_cut_out"),
                                           s20.get("sg_cut_duration"), s20.get("sg_cut_order"))
       == (0, 83, 84, 1))
-check("EDL attached to each Cut", len([w for w in sg.writes if w[0] == "upload"]) == 2)
+check("EDL attached to the Cut", len([w for w in sg.writes if w[0] == "upload"]) == 1)
 again = sg_edit.publish_names(H, "TST_SHF", "e131988", edl_path)
 check("next publish is v002; EDL only goes to premiere", again["version"] == 2
       and again["editor"] == "premiere" and again["project"] is None)

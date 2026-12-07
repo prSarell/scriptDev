@@ -166,9 +166,14 @@ The project lead: "It's going to need a UI for a few things."
     (music, titles, black) left out. Publish copies to
     `<film>\premiere\cuts\<login>\<FILM>_<login>_edit_v###.edl` (+ project;
     `davinciResolve\` for a `.drp`), read-only, never replacing; then one
-    ShotGrid Cut per sequence (code = the file name, + `_<SEQ>` when the
-    edit spans several; revision = version; EDL attached) with a CutItem
-    per shot, and (ticked by default) the shots' `sg_cut_in/out/duration/
+    ShotGrid Cut on the **Sequence picked in the tab** (code = the file
+    name; revision = version; EDL attached) with a CutItem per shot in edit
+    order, whatever sequence the shot is from. **The sequence must be
+    picked (DECIDED 2026-12-07):** the dropdown starts blank and Publish
+    stays off until one is chosen; it's never guessed. (Before, the edit
+    was split into a Cut per shot's own sequence: NWF's v001 became a
+    SEQ010 Cut with a hole and a separate 2-shot EAP_010 Cut, "the wrong
+    sequence".) And (ticked by default) the shots' `sg_cut_in/out/duration/
     order`. Source frames as the EDL gives them (shot movies start at 0,
     like NWF's cut fields); edit in/out from 1. The login is this
     computer's RMIT ID (editable).
