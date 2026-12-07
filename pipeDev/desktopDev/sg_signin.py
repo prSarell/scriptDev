@@ -119,10 +119,20 @@ def wait_for_approval(site, request_id, keep_waiting=lambda: True, wait=WAIT_SEC
 
 
 def _shotgun():
+    """shotgun_api3: Maya already has it; pipingHot finds it next to this
+    file or in Maya's scripts folder (as h_sync does), whatever ran first."""
+    import sys
+    home = os.path.expanduser("~")
+    for folder in (os.path.dirname(os.path.abspath(__file__)),
+                   os.path.join(home, "Documents", "maya", "scripts"),
+                   os.path.join(home, "Library", "Preferences", "Autodesk", "maya", "scripts")):
+        if os.path.isdir(os.path.join(folder, "shotgun_api3")) and folder not in sys.path:
+            sys.path.append(folder)
     try:
         import shotgun_api3
     except ImportError:
-        raise SignInError("shotgun_api3 isn't available here.")
+        raise SignInError("shotgun_api3 isn't available here (it comes with the pipe's "
+                          "Maya install).")
     return shotgun_api3
 
 
