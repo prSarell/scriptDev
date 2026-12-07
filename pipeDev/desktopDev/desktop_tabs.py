@@ -1239,10 +1239,8 @@ class EditTab(FilmBoundTab):
                                                      "Yours"))
         self.movies_table.verticalHeader().setVisible(False)
         self.movies_table.horizontalHeader().setStretchLastSection(True)
-        # Select shots to pull only those (user 2026-12-07); none = all that need it.
-        self.movies_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
-        self.movies_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
-        self.movies_table.itemSelectionChanged.connect(self.update_buttons)
+        # Tick shots to pull only those (user 2026-12-07); none = all that need it.
+        self.movies_table.itemChanged.connect(lambda *_: self.update_buttons())
         for box in (self.editor, self.which):
             box.currentIndexChanged.connect(lambda *_: self._movies_changed())
         self.scratch.editingFinished.connect(self._movies_changed)
@@ -1264,7 +1262,7 @@ class EditTab(FilmBoundTab):
         lay.addWidget(QtWidgets.QLabel(
             "Brings each shot's movie from ShotGrid to the edit's folder on scratch. A shot's "
             "file name never changes: a newer movie replaces the old one.\nCheck ShotGrid, "
-            "then Pull: select shots in the list to pull only those, or none to pull every one "
+            "then Pull: tick shots in the list to pull only those, or none to pull every one "
             "that's missing or out of date."))
         lay.addLayout(grid)
         lay.addLayout(actions)
@@ -1295,19 +1293,23 @@ class EditTab(FilmBoundTab):
         self.movies_dest.setText("Goes to: %s" % folder if folder else "")
         self.update_buttons()
 
-    def _selected_movies(self):
-        """The checked rows selected in the table, in table order."""
-        rows = sorted(set(i.row() for i in self.movies_table.selectedIndexes()))
-        return [self.movies[r] for r in rows if self.movies and r < len(self.movies)]
+    def _ticked_movies(self):
+        """The rows ticked in the table (only shots with a movie have a tick box)."""
+        ticked = []
+        for row, r in enumerate(self.movies or []):
+            item = self.movies_table.item(row, 0)
+            if item is not None and item.checkState() == QtCore.Qt.Checked:
+                ticked.append(r)
+        return ticked
 
     def _movies_todo(self):
-        """What Pull downloads: the selected shots that have a movie (even an
-        up-to-date one: picking it is asking for it again), else every shot
-        that's missing or out of date."""
-        picked = self._selected_movies()
-        if picked:
+        """What Pull downloads: the ticked shots (even an up-to-date one:
+        ticking it is asking for it again), else every shot that's missing
+        or out of date."""
+        ticked = self._ticked_movies()
+        if ticked:
             return [dict(r, state=sg_movies.OLD) if r["state"] == sg_movies.CURRENT else r
-                    for r in picked if r["version"]]
+                    for r in ticked]
         return [r for r in self.movies or [] if r["state"] in (sg_movies.MISSING, sg_movies.OLD)]
 
     def check_movies(self):
@@ -1326,11 +1328,17 @@ class EditTab(FilmBoundTab):
 
     def _movies_checked(self, rows):
         self.movies = rows
+        self.movies_table.blockSignals(True)
         self.movies_table.setRowCount(len(rows))
         for row, r in enumerate(rows):
             for col, value in enumerate((r["shot"], (r["version"] or {}).get("code"),
                                          r["department"], r["state"])):
-                self.movies_table.setItem(row, col, _item(value))
+                item = _item(value)
+                if col == 0 and r["version"]:           # a tick box: pull only the ticked
+                    item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+                    item.setCheckState(QtCore.Qt.Unchecked)
+                self.movies_table.setItem(row, col, item)
+        self.movies_table.blockSignals(False)
         self.movies_table.resizeColumnsToContents()
         none = len([r for r in rows if not r["version"]])
         self.status.setText("%d movie(s) to pull, %d up to date, %d shot(s) with no movie." % (
@@ -1447,9 +1455,8 @@ class EditTab(FilmBoundTab):
                                     bool(self._login()) and self._sequence() is not None)
         self.check_btn.setEnabled(on and bool(self._movie_folder()))
         self.pull_btn.setEnabled(on and bool(self._movies_todo()))
-        # Counts only the selected shots that have a movie to pull.
-        self.pull_btn.setText("Pull %d selected" % len(self._movies_todo())
-                              if self._selected_movies() else "Pull movies")
+        ticked = len(self._ticked_movies())
+        self.pull_btn.setText("Pull %d ticked" % ticked if ticked else "Pull movies")
 
     def read(self):
         path = self.edl.text().strip()

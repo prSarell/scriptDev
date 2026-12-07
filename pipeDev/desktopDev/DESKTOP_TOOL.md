@@ -437,10 +437,10 @@ button was hidden in the dialog), so (user 2026-12-03):
   one department. Camera movies and other Tasks only if there's nothing
   else. `.pulled.json` records what each one is. Not yet hand tested:
   the edit picking up a replaced file in Premiere and in Resolve.
-  **Pick shots (user 2026-12-07):** select rows after Check ShotGrid and
-  Pull takes only those ("Pull 3 selected"), an up-to-date one included
-  (picking it asks for it again); nothing selected pulls every missing or
-  out-of-date one, as before.
+  **Pick shots (user 2026-12-07):** after Check ShotGrid each shot with a
+  movie has a tick box; Pull takes only the ticked ("Pull 3 ticked"), an
+  up-to-date one included (ticking it asks for it again); nothing ticked
+  pulls every missing or out-of-date one, as before.
 - **Later:** link each Cut's items to their movies on ShotGrid, so RV can
   play the cut (2026-12-03: none are linked).
 
