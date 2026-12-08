@@ -43,6 +43,11 @@ import publishTool_api as pub
 import publishTool_camera as cam_api
 import pipeEnv
 
+# H may be a drive, a server or Google Drive (gdrive:<id>): everything that
+# reads or writes H goes through hfs (2026-12-08: a cloud publish stopped
+# with WinError 267, from os.makedirs on a gdrive: path).
+hfs = pub.hfs
+
 PublishError = pub.PublishError
 
 DEPARTMENT = "lighting"      # images\lighting\<login>\ (spec "Render output"),
@@ -129,11 +134,11 @@ def image_prefix(ctx, folder):
 def version_numbers(folder, login):
     pattern = re.compile(r"^%s_%s_v(\d{3})$" % (re.escape(login), CODE))
     try:
-        names = os.listdir(folder)
+        names = hfs.listdir(folder)
     except OSError:
         return []
     return sorted(int(m.group(1)) for m in map(pattern.match, names)
-                  if m and os.path.isdir(os.path.join(folder, m.group(0))))
+                  if m and hfs.isdir(os.path.join(folder, m.group(0))))
 
 
 def next_version(ctx):
@@ -308,14 +313,31 @@ def find_published(render_id, h_root):
     {"render_id", "shot", "version", "folder", "published", ...} from its
     render.json, or None. Only reads H."""
     render_id = render_id.strip()
-    pattern = os.path.join(glob.escape(h_root), "*", "maya", "sequences", "*", "*", "images",
-                           DEPARTMENT, "*", "*", INFO_NAME)
     hits = []
-    for path in glob.glob(pattern):
-        info = read_info(os.path.dirname(path))
+    for folder in _published_info_folders(h_root):
+        try:
+            info = hfs.read_json(os.path.join(folder, INFO_NAME))
+        except (IOError, OSError, ValueError):
+            continue
         if (info.get("render_id") or "").startswith(render_id):
-            hits.append(dict(info, folder=os.path.dirname(path), on_h=True))
+            hits.append(dict(info, folder=folder, on_h=True))
     return hits[0] if len(hits) == 1 else None
+
+
+def _published_info_folders(h_root):
+    """Every published render folder on H holding a render.json:
+    <film>\\maya\\sequences\\<SEQ>\\<SHOT>\\images\\<dept>\\<login>\\<version>."""
+    if not hfs.is_cloud(h_root):
+        pattern = os.path.join(glob.escape(h_root), "*", "maya", "sequences", "*", "*", "images",
+                               DEPARTMENT, "*", "*", INFO_NAME)
+        return [os.path.dirname(p) for p in glob.glob(pattern)]
+    found = []
+    for folder, _, files in hfs.tree(h_root, (INFO_NAME,)):
+        parts = folder[len(h_root):].strip("\\/").split("\\") if INFO_NAME in files else []
+        if (len(parts) == 9 and parts[1:3] == ["maya", "sequences"]
+                and parts[5:7] == ["images", DEPARTMENT]):
+            found.append(folder)
+    return found
 
 
 def exr_attribute(path, name=ID_ATTR):
@@ -1562,29 +1584,40 @@ def _published_files(info):
     return sorted(files)
 
 
+def _whole_on_h(src, dst):
+    """Already published whole. render.json on H is the record of the
+    first publish (scratch's copy gains "published" after it), so it stays.
+    On Google Drive anything there arrived whole (hfs.send checks every
+    file and takes back a broken publish); on a drive, a file the wrong
+    size is a copy that broke off."""
+    try:
+        if not hfs.isfile(dst):
+            return False
+        return (os.path.basename(dst) == INFO_NAME or hfs.is_cloud(dst)
+                or hfs.getsize(dst) == os.path.getsize(src))
+    except OSError:
+        return False
+
+
 def copy_to_h(info, dest):
-    """Copy the version's files (and AOV subfolders) to dest, check every
-    one arrived whole, then make them read-only. A folder left by an
-    earlier copy that broke off is finished, not duplicated."""
-    os.makedirs(dest, exist_ok=True)
-    names = _published_files(info)
-    for name in names:
+    """Copy the version's files (and AOV subfolders) to dest on H, any kind
+    of H (hfs.send: each added, checked whole - Google Drive by checksum -
+    and locked). A folder left by an earlier copy that broke off is
+    finished, not duplicated."""
+    pairs = []
+    for name in _published_files(info):
         src, dst = os.path.join(info["folder"], name), os.path.join(dest, name)
-        if os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src):
+        if _whole_on_h(src, dst):
             continue
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        if os.path.isfile(dst):
-            os.chmod(dst, 0o666)
-        shutil.copy2(src, dst)
-    short = [n for n in names
-             if not os.path.isfile(os.path.join(dest, n))
-             or os.path.getsize(os.path.join(dest, n)) != os.path.getsize(os.path.join(info["folder"], n))]
-    if short:
-        raise PublishError("These files didn't copy to the H drive whole: %s\nPublish again "
-                           "to finish the copy." % ", ".join(short[:5]))
-    for root, _, files in os.walk(dest):
-        for name in files:
-            pub._lock(os.path.join(root, name))
+        if not hfs.is_cloud(dst) and os.path.isfile(dst):
+            # A broken-off copy on a drive (an older renderSub): replace it.
+            hfs.unlock_local(dst)
+            os.remove(dst)
+        pairs.append((src, dst))
+    try:
+        hfs.send(pairs)
+    except OSError as e:
+        raise PublishError("%s\nPublish again to finish the copy." % e)
 
 
 def find_shot_and_task(ctx):
@@ -1682,8 +1715,8 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
     try:
         version = sgc.upload_playblast(
             "Shot", shot["id"], result["dest"], files=[],
-            movie_path=os.path.join(result["dest"], os.path.basename(movie_path(info))),
-            thumbnail_path=os.path.join(result["dest"], os.path.basename(thumbnail_path(info))),
+            # The scratch copies: the same files, and H may be Google Drive.
+            movie_path=movie_path(info), thumbnail_path=thumbnail_path(info),
             notes=note, fps=info["fps"], task_id=task["id"] if task else None)
     except Exception as e:
         result["sg_error"] = str(e)

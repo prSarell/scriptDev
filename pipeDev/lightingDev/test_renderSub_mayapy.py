@@ -339,7 +339,7 @@ if has_rvio:
     args, kwargs = sg.calls[-1]
     check("ShotGrid Version on the Shot, pointing at the frames on H, on the Lighting task",
           args[:3] == ("Shot", 7, dest) and kwargs["task_id"] == 3
-          and kwargs["movie_path"].startswith(dest))
+          and kwargs["movie_path"] == rs.movie_path(info))     # scratch's copy: H may be cloud
     check("the artist's notes come first in the ShotGrid note",
           kwargs["notes"].startswith("first light\n\n---\nRender tester_render_v001 (render ID %s) from "
                                      "Animation: 3 frame(s)" % info["render_id"]))
