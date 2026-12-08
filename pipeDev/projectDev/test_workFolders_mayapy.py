@@ -1,6 +1,6 @@
 # Asset working folders (user, 2026-10-28): scenes\model, scenes\rig and
-# scenes\lookDev, each with a folder per person; staff named by their
-# e-number (shotgrid_as) instead of the machine's Windows login. Set
+# scenes\lookDev, each with a folder per person, named by the RMIT ID of
+# whoever is signed in to ShotGrid (never the Windows login). Set
 # Project makes the person's folders, Save Here uses the department's,
 # Build never mistakes a working file for a publish. ShotGrid not needed.
 # Run: mayapy test_workFolders_mayapy.py
@@ -27,30 +27,48 @@ except ImportError:
 _cfg = os.path.join(base, "pipeline_config.json")
 pub._config_path = lambda: _cfg
 
-# -- who: publish_as, else the ShotGrid sign-in (2026-12-07), else
-# shotgrid_as, else the Windows login --------------------------------------
+# -- who: publish_as, else the ShotGrid sign-in's RMIT ID, else a refusal
+# (2026-12-09: never the Windows login or a per-computer setting) ----------
 import json
 os.environ["MPPIPE_SIGNIN_FILE"] = os.path.join(base, "nobody_signed_in.json")
-pub.save_config({})
-check("who: the Windows login by default", pub.who() == pub.clean_login(getpass.getuser()))
-pub.save_config({"shotgrid_as": "E131988"})
-check("who: shotgrid_as (staff e-number) beats the Windows login", pub.who() == "e131988")
-pub.save_config({"shotgrid_as": "e131988", "publish_as": "s1234567"})
-check("who: publish_as beats shotgrid_as", pub.who() == "s1234567")
 pub.save_config({"shotgrid_as": "e131988"})
-check("Project Tool finds staff in ShotGrid by the same number", api.rmit_id() == "e131988")
+
+
+def refusal(fn):
+    try:
+        fn()
+    except pub.NotSignedIn as e:
+        return str(e)
+    return None
+
+
+check("who: nobody signed in = refused, saying to sign in (not the Windows login)",
+      "pipingHot" in (refusal(pub.who) or ""))
+check("who: the old shotgrid_as setting doesn't stand in for a sign-in", refusal(pub.who))
+check("Project Tool: nobody signed in = refused too", refusal(api.rmit_id))
+pub.save_config({"publish_as": "s1234567"})
+check("who: publish_as (staff testing) still names publishes", pub.who() == "s1234567")
+
+no_id = os.path.join(base, "signed_in_no_id.json")
+with open(no_id, "w") as f:
+    json.dump({"site": "https://test.invalid", "session_token": "t", "id": 2, "name": "Chris",
+               "login": "chris@rmit.edu.au", "rmit_id": "", "test_only": True}, f)
+os.environ["MPPIPE_SIGNIN_FILE"] = no_id
+pub.save_config({})
+check("who: signed in without an RMIT ID = refused, saying so",
+      "no RMIT ID" in (refusal(pub.who) or ""))
 
 signed = os.path.join(base, "signed_in.json")
 with open(signed, "w") as f:
     json.dump({"site": "https://test.invalid", "session_token": "t", "id": 1, "name": "Pat",
-               "login": "pat@rmit.edu.au", "rmit_id": "e131988", "test_only": True}, f)
+               "login": "pat@rmit.edu.au", "rmit_id": "E131988", "test_only": True}, f)
 os.environ["MPPIPE_SIGNIN_FILE"] = signed
 pub.save_config({"shotgrid_as": "e999999"})
-check("who: the ShotGrid sign-in's RMIT ID beats shotgrid_as",
+check("who: the ShotGrid sign-in's RMIT ID, cleaned",
       pub.who() == "e131988" and api.rmit_id() == "e131988")
-pub.save_config({"shotgrid_as": "e999999", "publish_as": "s1234567"})
+pub.save_config({"publish_as": "s1234567"})
 check("who: publish_as still beats the sign-in", pub.who() == "s1234567")
-pub.save_config({"shotgrid_as": "e131988"})
+pub.save_config({})
 
 # -- Set Project makes the person's folders ----------------------------------
 H, SC = os.path.join(base, "H"), os.path.join(base, "scratch")

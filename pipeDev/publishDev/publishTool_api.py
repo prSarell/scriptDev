@@ -91,6 +91,11 @@ class PublishError(Exception):
     """A problem the student can fix (unsaved scene, wrong folder...)."""
 
 
+class NotSignedIn(PublishError):
+    """Nobody signed in to ShotGrid in pipingHot (or it expired), or their
+    ShotGrid person has no RMIT ID: the fix is pipingHot (offer_sign_in)."""
+
+
 class PublishCancelled(PublishError):
     """The student watched the movie and chose not to publish."""
 
@@ -165,14 +170,13 @@ def get_root(key):
 # Who is publishing. Publishes are personal (spec §4 "Personal work
 # folders", DECIDED 2026-10-15; a folder per department since §4g,
 # 2026-11-23): they go in scenes\<dept>\<login>\ with the login in the file
-# name, so everyone has their own version series. The login
-# is the Windows login (RMIT logins match ShotGrid logins). "publish_as"
-# in the machine's settings overrides it, for staff testing on a machine
-# whose Windows login isn't their RMIT one; failing that "shotgrid_as" (the
-# Project Tool's RMIT ID setting), so staff set their e-number once and it
-# names their folders too (user, 2026-10-28: "scout" read as the character).
+# name, so everyone has their own version series. The login is the RMIT ID
+# of whoever is signed in to ShotGrid in pipingHot, and nothing else: no
+# Windows login or per-computer setting to fall back on, or work lands in a
+# folder named after the computer's user (user 2026-12-09, Chris testing
+# on his own machine). "publish_as" in the machine's settings still
+# overrides it, deliberately, for staff testing.
 PUBLISH_AS = "publish_as"
-SHOTGRID_AS = "shotgrid_as"
 # Every asset's scenes folder has these working folders, each holding one
 # folder per person (scenes\model\s1234567\): model, rig and lookdev
 # iteration and development (user, 2026-10-28). Named by department code.
@@ -202,9 +206,9 @@ def signed_in():
     try:
         session = sg_signin.require()
     except sg_signin.NotSignedIn as e:
-        raise PublishError(str(e))
+        raise NotSignedIn(str(e))
     if not session.get("rmit_id"):
-        raise PublishError(
+        raise NotSignedIn(
             "You're signed in to ShotGrid as %s, but your ShotGrid person has no RMIT ID, so "
             "the pipe can't name your work.\nAsk your teacher to put it in (pipingHot > People, "
             "RMIT ID), then sign out and in again in pipingHot." % session.get("name"))
@@ -218,6 +222,8 @@ def check_signed_in():
     import sg_signin
     try:
         return sg_signin.check(session)
+    except sg_signin.NotSignedIn as e:
+        raise NotSignedIn(str(e))
     except sg_signin.SignInError as e:
         raise PublishError(str(e))
 
@@ -233,19 +239,52 @@ def _signed_in_id():
 def who():
     """The login publishes are made under, e.g. 's1234567': the RMIT ID of
     whoever is signed in to ShotGrid (pipingHot), unless publish_as says
-    otherwise (staff testing)."""
-    import getpass
-    config = load_config()
-    login = (clean_login(config.get(PUBLISH_AS, "")) or _signed_in_id()
-             or clean_login(config.get(SHOTGRID_AS, "")))
-    if not login:
+    otherwise (staff testing). NotSignedIn when nobody is, or their ShotGrid
+    person has no RMIT ID: never a guess from the computer."""
+    login = clean_login(load_config().get(PUBLISH_AS, ""))
+    return login or clean_login(signed_in()["rmit_id"])
+
+
+def pipinghot_app():
+    """pipingHot's desktop_app.py as the pipe installs it
+    (Documents\\maya\\pipingHot), or None."""
+    path = os.path.join(os.path.normpath(cmds.internalVar(userAppDir=True)), "pipingHot",
+                        "desktop_app.py")
+    return path if os.path.isfile(path) else None
+
+
+def open_pipinghot():
+    """Start pipingHot (it asks you to sign in as it opens), on this Maya's
+    Python, as its desktop icon does. PublishError if it isn't installed."""
+    import subprocess
+    import sys
+    app = pipinghot_app()
+    if not app:
+        raise PublishError("pipingHot isn't installed on this computer: reinstall the pipe "
+                           "(mpPipe's install.py puts it on the desktop).")
+    location = os.environ.get("MAYA_LOCATION") or os.path.dirname(os.path.dirname(sys.executable))
+    mayapy = os.path.join(location, "bin", "mayapy.exe" if os.name == "nt" else "mayapy")
+    subprocess.Popen([mayapy, app], cwd=os.path.dirname(app),
+                     creationflags=0x08000000 if os.name == "nt" else 0)
+
+
+def offer_sign_in(parent, error):
+    """The refusal for not being signed in, with its fix: a button that
+    opens pipingHot (off-pipe is refused with a fix, never just a warning)."""
+    from PySide6 import QtWidgets
+    box = QtWidgets.QMessageBox(parent)
+    box.setWindowTitle("Sign in to ShotGrid")
+    box.setIcon(QtWidgets.QMessageBox.Warning)
+    box.setText(str(error))
+    fix = box.addButton("Open pipingHot", QtWidgets.QMessageBox.AcceptRole)
+    box.addButton(QtWidgets.QMessageBox.Close)
+    box.setDefaultButton(fix)
+    box.exec()
+    if box.clickedButton() is fix:
         try:
-            login = clean_login(getpass.getuser())
-        except Exception:
-            login = clean_login(os.environ.get("USERNAME", ""))
-    if not login:
-        raise PublishError("Couldn't tell who is logged in, so the publish can't be named.")
-    return login
+            open_pipinghot()
+        except (PublishError, OSError) as e:
+            QtWidgets.QMessageBox.warning(parent, "pipingHot", str(e))
 
 
 def set_root(key, path):

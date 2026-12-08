@@ -537,7 +537,7 @@ class PublishToolUI(QtWidgets.QDialog):
         try:
             login = api.who()
         except api.PublishError:
-            login = "?"
+            login = "nobody: sign in to ShotGrid in pipingHot"
         self.scene_lbl.setText("%s\nPublishing as: %s" % (scene or "(unsaved scene)", login))
         mismatch = api.project_mismatch()
         self.project_banner.show_mismatch(api.mismatch_text(mismatch, "Publish") if mismatch
@@ -554,7 +554,7 @@ class PublishToolUI(QtWidgets.QDialog):
         try:
             login = api.who()
         except api.PublishError:
-            login = "?"
+            login = "nobody: sign in to ShotGrid in pipingHot"
         # Publishes are personal: say whose folder and name they'll go under.
         self.scene_lbl.setText("%s\nPublishing as: %s" % (scene or "(unsaved scene)", login))
         mismatch = api.project_mismatch()
@@ -1256,6 +1256,8 @@ class PublishToolUI(QtWidgets.QDialog):
             api.check_signed_in()
         except api.PublishError as e:
             self.status.show_message("Not published. " + str(e), ok=False)
+            if isinstance(e, api.NotSignedIn):
+                api.offer_sign_in(self, e)      # refuse with the fix (2026-12-09)
             return
         mismatch = api.project_mismatch()
         if mismatch and not picker.confirm_mismatch(

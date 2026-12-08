@@ -16,6 +16,7 @@ import sg_edit
 import sg_movies
 import sg_people
 import sg_shots
+import sg_signin
 import sg_design
 import sg_owners
 import sheet_csv
@@ -232,25 +233,12 @@ class PeopleTab(FilmBoundTab):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._changed)
 
-        login, where = sg_people.computer_login()
-        self.me = QtWidgets.QLineEdit(login or "")
-        self.me.setPlaceholderText("e.g. e131988")
-        self.me.setMaximumWidth(120)
-        self.me_note = QtWidgets.QLabel("(%s)" % where if where else
-                                        "(not set: the pipe would use this computer's user name)")
-        me_save = QtWidgets.QPushButton("Save for this computer")
-        me_save.clicked.connect(self._save_me)
 
         bar = QtWidgets.QHBoxLayout()
         for w in (self.load_btn, self.add_btn, self.remove_btn, self.fill_btn, self.csv_btn):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.save_btn)
-        me = QtWidgets.QHBoxLayout()
-        me.addWidget(QtWidgets.QLabel("This computer's RMIT ID:"))
-        me.addWidget(self.me)
-        me.addWidget(me_save)
-        me.addWidget(self.me_note, 1)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(QtWidgets.QLabel(
             "Who's on this project's ShotGrid project, and their RMIT IDs (their pipe login).\n"
@@ -262,10 +250,9 @@ class PeopleTab(FilmBoundTab):
         lay.addLayout(bar)
         lay.addWidget(self.status)
         lay.addWidget(self.table, 3)
-        lay.addLayout(me)
         lay.addWidget(self.out, 1)
         self.setAcceptDrops(True)
-        for w in (self.me, self.out, self.table):    # pass dropped files to the tab
+        for w in (self.out, self.table):    # pass dropped files to the tab
             w.setAcceptDrops(False)
         self.update_buttons()
 
@@ -431,6 +418,40 @@ class PeopleTab(FilmBoundTab):
             self.table.setRowHidden(row, not (state[uid][0] or self.original[uid][0]))
 
     # -- actions -------------------------------------------------------------
+
+    def _ok_to_change_ids(self, fill):
+        """An RMIT ID names every publish its person makes: changing one they
+        have published under splits their work across two folders on H (the
+        old ones stay where they are). Say so and ask (user 2026-12-09)."""
+        changing = [(u, new) for u, new, _ in fill
+                    if sg_people.normal_id(u.get("sg_rmit_id"))
+                    and sg_people.normal_id(u.get("sg_rmit_id")) != new]
+        if not changing:
+            return True
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            sg = h_sync.connect()
+            published = [(u, new) for u, new in changing
+                         if sg_people.has_publishes(sg, u["sg_rmit_id"])]
+        except Exception as e:      # noqa: BLE001 (can't check: say so, ask anyway)
+            published, unknown = [], str(e)
+        else:
+            unknown = None
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if not published and not unknown:
+            return True
+        listed = changing if unknown else published
+        names = "\n  ".join("%s: %s -> %s" % (u["name"], u["sg_rmit_id"], new)
+                            for u, new in listed)
+        if unknown:
+            text = "Couldn't check whether these people have published (%s):\n  %s" % (
+                unknown, names)
+        else:
+            text = "These people have already published under their RMIT ID:\n  %s" % names
+        return _ask(self, text + "\n\nTheir publishes so far stay in folders named after the "
+                    "old ID; everything from now on goes under the new one, so their work is "
+                    "split in two. Only change it to fix a mistake.\n\nChange it anyway?")
 
     def fill(self):
         """Students' RMIT IDs from their logins into the table (saved on Save)."""
@@ -712,6 +733,8 @@ class PeopleTab(FilmBoundTab):
             return
         fill = [f for f in plan["fill"] if f[0]["id"] in typed]
         name = dict((u["id"], u["name"]) for u in self.users)
+        if not self._ok_to_change_ids(fill):
+            return
         lines = []
         if add:
             lines.append("Add to the film: %s" % _short(name[i] for i in add))
@@ -736,14 +759,6 @@ class PeopleTab(FilmBoundTab):
         self.work(save_people, self.project_id, add, remove, fill, groups, self.h_root,
                   self.film, done=lambda _: (self.out.appendPlainText("Saved."), self.load()),
                   say="Saving to ShotGrid...")
-
-    def _save_me(self):
-        try:
-            path = sg_people.set_computer_login(self.me.text())
-        except (ValueError, OSError) as e:
-            _warn(self, str(e))
-            return
-        self.me_note.setText("(saved in %s; Maya's pipe tools use it too)" % path)
 
 
 # ---------------------------------------------------------------------------
@@ -1223,7 +1238,7 @@ class EditTab(FilmBoundTab):
     def __init__(self, run, settings):
         super().__init__(run, settings)
         self.plan = None
-        login, _ = sg_people.computer_login()
+        login = (sg_signin.load() or {}).get("rmit_id")
         self.login = QtWidgets.QLineEdit(settings.value("edit_login", "") or login or "")
         self.login.setPlaceholderText("e.g. e131988")
         self.login.setMaximumWidth(120)

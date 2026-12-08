@@ -290,8 +290,8 @@ S = S2   # for the listing below
 import time
 pub = api.pub
 
-# Who: the Windows login, unless publish_as overrides it (cleaned for file names).
-check("who() is the Windows login by default", pub.who() == pub.clean_login(os.environ.get("USERNAME")))
+# Who: the stand-in sign-in's RMIT ID (run_tests.py), unless publish_as overrides it.
+check("who() is the signed-in RMIT ID", pub.who() == pub.clean_login(pub.signed_in()["rmit_id"]))
 pub.save_config(dict(pub.load_config(), publish_as="Ben.Smith"))
 check("publish_as overrides, cleaned", pub.who() == "bensmith")
 

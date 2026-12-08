@@ -34,9 +34,6 @@ from publishTool_api import PublishError
 hfs = pub.hfs        # H as files or Google Drive (storageDev, 2026-12-03)
 
 WORKSPACE = "workspace.mel"
-# Settings key: who to be in ShotGrid on a machine whose Windows login isn't
-# an RMIT login (home testing). Same idea as publish_as, for ShotGrid only.
-SHOTGRID_AS = pub.SHOTGRID_AS
 # Made on scratch by the tools or Maya, never on the H drive: not "extra".
 SCRATCH_ONLY = (("maya", "publish"),)
 
@@ -47,10 +44,9 @@ SCRATCH_ONLY = (("maya", "publish"),)
 
 def rmit_id():
     """The RMIT staff/student number to find the person by in ShotGrid
-    (HumanUser.sg_rmit_id): whoever is signed in (pipingHot), else the
-    shotgrid_as setting, else the login."""
-    return (pub._signed_in_id() or pub.clean_login(pub.load_config().get(SHOTGRID_AS, ""))
-            or pub.who())
+    (HumanUser.sg_rmit_id): whoever is signed in (pipingHot). NotSignedIn
+    otherwise: no guess from the computer (2026-12-09)."""
+    return pub.clean_login(pub.signed_in()["rmit_id"])
 
 
 def shotgrid_user(sg=None):

@@ -542,6 +542,10 @@ class BuildShotTab(QtWidgets.QWidget):
         except pub.PublishError as e:
             self.target_lbl.setText("")
             self.status.show_message(str(e), ok=False)
+            # Refuse with the fix (2026-12-09): once per window.
+            if isinstance(e, pub.NotSignedIn) and not getattr(self, "_offered_sign_in", False):
+                self._offered_sign_in = True
+                pub.offer_sign_in(self, e)
             return
         target = self._target_shot or self._target_asset
         if not target:

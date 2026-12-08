@@ -38,6 +38,12 @@ class FakeShotgun(object):
             elif op == "type_is":
                 if not (isinstance(have, dict) and have.get("type") == value):
                     return False
+            elif op == "is_not":
+                if have == value:
+                    return False
+            elif op == "contains":
+                if not (isinstance(have, str) and value.lower() in have.lower()):
+                    return False
         return True
 
     def find(self, entity_type, filters, fields=None, order=None):

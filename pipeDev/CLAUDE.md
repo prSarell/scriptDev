@@ -74,6 +74,12 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
   decides the site and who you are (your RMIT ID from ShotGrid). **No
   tool works unless you're signed in:** "If he's not properly logged in
   or connected to shotgrid none of the tools should work."
+- **The login only ever comes from that sign-in** (2026-12-09): never
+  the Windows login or a per-computer setting, so no folder is ever named
+  after a computer's user. pipingHot shows only its sign-in screen until
+  you're signed in with an RMIT ID. An RMIT ID shouldn't change once
+  someone has published under it (their work would split in two folders):
+  People asks first.
 - **A project belongs to whoever created it.** "Only the person who
   created the project can add shots sequences and assets" (2026-12-07);
   the creator can share it with another teacher, who gets "the same

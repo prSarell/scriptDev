@@ -8,6 +8,23 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
+## 2026-12-09 (login only from the sign-in)
+
+- [ ] **Hand test: who you are only ever comes from pipingHot's sign-in**
+      (user 2026-12-09, Chris on his own machine). Built:
+      `who()` = `publish_as`, else the sign-in's RMIT ID, else a refusal
+      (no `shotgrid_as`, no Windows login); Project Tool, Build and Publish
+      refuse with an **Open pipingHot** button. pipingHot opens on a
+      sign-in screen and its tabs stay hidden until you're signed in with
+      an RMIT ID; signed in without one, you type yours there once
+      (`claim_rmit_id`). People asks before changing an RMIT ID someone
+      has published under. Hand test: sign out in pipingHot, open the
+      Project Tool (refusal + button opens pipingHot), sign in again; on
+      People, change someone's ID who has publishes (cancel at the
+      question). Chris: check his pipingHot says "Signed in: ... (e...)".
+      **Your machine's `shotgrid_as` (e131988) in pipeline_config.json is
+      now ignored**: harmless, the sign-in carries e131988.
+
 ## 2026-12-08 (Set Range, Scout Clear)
 
 - [ ] **PR #2 (pipe/cloud-h -> main)**: lead to merge, then approve the

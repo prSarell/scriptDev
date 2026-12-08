@@ -24,13 +24,16 @@ The rules (DESKTOP_TOOL.md "People", DECIDED 2026-12-01/02):
   is site-wide on ShotGrid, so it follows the student to every project.
   Admin is never offered (an admin can change every project in
   pipingHot); staff's groups are left to the site.
-- Tell this computer who its user is when its OS user name isn't their RMIT
-  ID: the pipe's settings file (pipeline_config.json in Maya's prefs),
-  "shotgrid_as", which names their publishes too.
+- Who you are comes only from the ShotGrid sign-in (sg_signin) and your
+  RMIT ID on ShotGrid: no per-computer setting or OS user name (user
+  2026-12-09). Someone signed in without one types it in pipingHot's
+  sign-in screen (claim_rmit_id), once.
+- An RMIT ID names every publish its person makes, so changing one that
+  has publishes splits their work across two folders: People warns first
+  (has_publishes, user 2026-12-09).
 """
 
 import csv
-import getpass
 import json
 import os
 import re
@@ -380,36 +383,35 @@ def pipe_settings_path():
                         PIPE_SETTINGS)
 
 
-def computer_login():
-    """(this computer's RMIT ID or None, where it came from), the way the
-    pipe works it out: publish_as, else shotgrid_as, else the OS user."""
-    path = pipe_settings_path()
-    if path and os.path.isfile(path):
-        try:
-            with open(path, "r") as f:
-                config = json.load(f)
-        except (OSError, ValueError):
-            config = {}
-        for key in ("publish_as", "shotgrid_as"):
-            if normal_id(config.get(key)):
-                return normal_id(config[key]), "pipe settings (%s)" % key
-    user = normal_id(getpass.getuser())
-    return (user, "this computer's user name") if user else (None, "")
+def has_publishes(sg, rmit_id):
+    """True if anyone has published under this RMIT ID: every publish
+    makes a ShotGrid Version named <name>_<login>_<dept>_v###."""
+    rmit_id = normal_id(rmit_id)
+    return bool(rmit_id and sg.find_one("Version", [["code", "contains", "_%s_" % rmit_id]],
+                                        ["id"]))
 
 
-def set_computer_login(login):
-    """Save this computer's RMIT ID in the pipe's settings ("shotgrid_as").
-    Returns the file it went in."""
-    login = normal_id(login)
-    if not login:
+def claim_rmit_id(sg, user_id, rmit_id):
+    """Put a person's own RMIT ID on their ShotGrid person, from pipingHot's
+    sign-in screen. Only while theirs is empty (changing one is staff's job
+    on People) and nobody else has it. Returns the ID; ValueError says why
+    not."""
+    new = normal_id(rmit_id)
+    if not new:
         raise ValueError("An RMIT ID is s1234567 (student) or e123456 (staff).")
-    path = pipe_settings_path()
-    config = {}
-    if os.path.isfile(path):
-        with open(path, "r") as f:
-            config = json.load(f)
-    config["shotgrid_as"] = login
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(config, f, indent=2)
-    return path
+    me = sg.find_one("HumanUser", [["id", "is", user_id]], ["sg_rmit_id", "login", "email"])
+    if not me:
+        raise ValueError("ShotGrid can't find you.")
+    if normal_id(me.get("sg_rmit_id")):
+        raise ValueError("Your ShotGrid person already has RMIT ID %s. Ask a teacher to change "
+                         "it on pipingHot's People tab." % me["sg_rmit_id"])
+    student = student_id_of(me)
+    if student and student != new:
+        raise ValueError("Your ShotGrid login says your RMIT ID is %s." % student)
+    other = sg.find_one("HumanUser", [["sg_rmit_id", "is", new], ["id", "is_not", user_id]],
+                        ["name"])
+    if other:
+        raise ValueError("%s already has RMIT ID %s on ShotGrid. Check it, or ask a teacher."
+                         % (other["name"], new))
+    sg.update("HumanUser", user_id, {"sg_rmit_id": new})
+    return new

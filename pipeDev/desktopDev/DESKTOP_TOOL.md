@@ -127,16 +127,26 @@ The project lead: "It's going to need a UI for a few things."
   (`sg_rmit_id`). pipingHot's status bar: "Signed in: <name> (<RMIT ID>)
   on <site>" + Sign out, or Sign in to ShotGrid. **It asks as it opens**
   when nobody is signed in, or the saved sign-in has expired (user
-  2026-12-07: "make pipingHot ask me to sign in on start"): Sign in / Not
-  now.
+  2026-12-07: "make pipingHot ask me to sign in on start").
+  - **Sign-in screen (BUILT 2026-12-09, hand test pending):** the tabs sit
+    behind it until you're signed in **with an RMIT ID** (user 2026-12-09:
+    Chris testing on his own machine). Signed in but your ShotGrid person
+    has no RMIT ID: type it there, once (`sg_people.claim_rmit_id`: only
+    while yours is empty, not someone else's, and a student's must match
+    their login). After that only staff change it, on People.
+  - **No per-computer login any more (2026-12-09):** the People tab's
+    "This computer's RMIT ID" (`shotgrid_as`) is gone, and `who()` never
+    falls back to it or the Windows login: who you are is the sign-in's
+    RMIT ID, else the tools refuse with an **Open pipingHot** button
+    (Project Tool, Build, Publish). `publish_as` stays, for staff testing.
   - **Maya:** `shotgridConnect.get_connection` uses the session (as that
     person, on that site, whatever `shotSub_config.json` says) when
     there is one; without the pipe it works as before (the student
     toolset's shotSub, shared key). The pipe refuses without a sign-in:
     `_shotgrid()`, Publish (before anything reaches H), Project Tool and
     Build at open (Build asks ShotGrid once per window). `who()`: the
-    signed-in RMIT ID (after `publish_as`), before `shotgrid_as` and the
-    Windows login. No RMIT ID on the person = refused, with the fix.
+    signed-in RMIT ID (after `publish_as`), nothing else (2026-12-09). No
+    sign-in, or no RMIT ID on the person = refused, with the fix.
   - **pipingHot's own tabs still use the shared key** for now (People
     creates and edits people, which needs the script's rights). Next:
     move them to the sign-in where the site's permissions allow.
@@ -243,8 +253,9 @@ The project lead: "It's going to need a UI for a few things."
     from their logins; **Class list CSV** ticks the listed students on
     ShotGrid, lists who isn't on ShotGrid yet (never created here), offers
     to untick students not on the list. Save refuses clashing or malformed
-    IDs. **This computer's RMIT ID** saves `shotgrid_as` in the pipe's
-    settings (People rule 4).
+    IDs. **Changing an RMIT ID someone has published under** (a Version
+    named `_<id>_`) asks first: their old publishes stay under the old
+    ID, so their work splits in two (user 2026-12-09).
   - **Shots & assets:** new shots (sequence made if new, codes
     `<SEQ>_<NNN>` from first / how many / every) each with the six Tasks
     every NWF shot has (Layout, Blocking, Final, VFX, Lighting,
@@ -266,8 +277,8 @@ The project lead: "It's going to need a UI for a few things."
     SEQ010 Cut with a hole and a separate 2-shot EAP_010 Cut, "the wrong
     sequence".) And (ticked by default) the shots' `sg_cut_in/out/duration/
     order`. Source frames as the EDL gives them (shot movies start at 0,
-    like NWF's cut fields); edit in/out from 1. The login is this
-    computer's RMIT ID (editable).
+    like NWF's cut fields); edit in/out from 1. The login is the
+    signed-in RMIT ID (editable).
   - Smoke-tested read-only on NWF 2026-12-02. **Nothing has been written
     to ShotGrid by the tabs yet:** first real Save / Create / Publish is
     the hand test. NWF has 73 asset Tasks missing by `asset_tasks.py`'s

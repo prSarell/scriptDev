@@ -1284,6 +1284,9 @@ The tools are developed side by side:
       dev machine publishes as `e131988`. The existing `scout` publishes on
       the T7 stay as they are (user: "going forward we will just publish
       on the pipe for future assets"): not renamed or migrated.
+      **Superseded 2026-12-09:** `who()` is `publish_as`, else the
+      pipingHot sign-in's RMIT ID, else a refusal. `shotgrid_as` and the
+      Windows login no longer name anything (Chris's machine).
     - **Asset working folders (DECIDED + BUILT 2026-10-28):** every asset's
       `scenes\` has `model\`, `rig\` and `lookDev\` (named by department
       code), each with a folder per person: `scenes\rig\e131988\`. On the

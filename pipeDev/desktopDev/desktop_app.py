@@ -843,7 +843,14 @@ class MainWindow(QtWidgets.QMainWindow):
             film_tab.film_picked.connect(tab.set_film)
             tab.set_film(film_tab.h_root.text().strip(), film_tab.film.currentText())
             tabs.addTab(tab, name)
-        self.setCentralWidget(tabs)
+        # Nothing works until you're signed in with an RMIT ID (user
+        # 2026-12-09): the tabs sit behind the sign-in screen, so no folder
+        # or publish is ever named after anything but your RMIT ID.
+        self.gate = self._gate_screen()
+        self.pages = QtWidgets.QStackedWidget()
+        self.pages.addWidget(self.gate)
+        self.pages.addWidget(tabs)
+        self.setCentralWidget(self.pages)
         site = shotgrid_site()
         self.statusBar().showMessage(
             "ShotGrid: %s (shared key)" % site if site else
@@ -855,14 +862,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sign_btn.clicked.connect(self._sign_clicked)
         self.statusBar().addPermanentWidget(self.signed_lbl)
         self.statusBar().addPermanentWidget(self.sign_btn)
+        # Opens on the sign-in screen when nobody is signed in (user
+        # 2026-12-07: "make pipingHot ask me to sign in on start").
         self._show_signed_in(sg_signin.load())
         if sg_signin.load():
             self.run(lambda log: sg_signin.check(), done=self._show_signed_in,
                      failed=self._sign_in_lapsed)
-        else:
-            # Ask as it opens (user 2026-12-07: "make pipingHot ask me to
-            # sign in on start"), once the window is up.
-            QtCore.QTimer.singleShot(300, self._ask_to_sign_in)
         geometry = self.settings.value("geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -880,7 +885,89 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # -- signing in to ShotGrid --------------------------------------------------
 
+    def _gate_screen(self):
+        """What pipingHot shows until you're signed in with an RMIT ID."""
+        page = QtWidgets.QWidget()
+        self.gate_text = QtWidgets.QLabel()
+        self.gate_text.setWordWrap(True)
+        self.gate_text.setAlignment(QtCore.Qt.AlignCenter)
+        self.gate_sign = QtWidgets.QPushButton("Sign in to ShotGrid")
+        self.gate_sign.clicked.connect(self._sign_clicked)
+        # Signed in, but no RMIT ID on your ShotGrid person: type it, once.
+        self.gate_id = QtWidgets.QLineEdit()
+        self.gate_id.setPlaceholderText("e.g. e131988 or s1234567")
+        self.gate_id.setMaximumWidth(160)
+        self.gate_id.returnPressed.connect(self._claim_id)
+        self.gate_save = QtWidgets.QPushButton("Save my RMIT ID")
+        self.gate_save.clicked.connect(self._claim_id)
+        self.gate_out = QtWidgets.QPushButton("Sign out")
+        self.gate_out.clicked.connect(self._sign_clicked)
+        row = QtWidgets.QHBoxLayout()
+        row.addStretch()
+        for w in (self.gate_sign, self.gate_id, self.gate_save, self.gate_out):
+            row.addWidget(w)
+        row.addStretch()
+        logo = QtWidgets.QLabel()
+        logo.setPixmap(QtGui.QPixmap(ICON).scaled(96, 96, QtCore.Qt.KeepAspectRatio,
+                                                  QtCore.Qt.SmoothTransformation))
+        logo.setAlignment(QtCore.Qt.AlignCenter)
+        lay = QtWidgets.QVBoxLayout(page)
+        lay.addStretch()
+        lay.addWidget(logo)
+        lay.addWidget(self.gate_text)
+        lay.addLayout(row)
+        lay.addStretch()
+        return page
+
+    def _show_gate(self, session, problem=None):
+        """The tabs if you're signed in with an RMIT ID, else the sign-in
+        screen saying what's missing."""
+        ready = bool(session and session.get("rmit_id"))
+        self.pages.setCurrentIndex(1 if ready else 0)
+        if ready:
+            return
+        no_id = bool(session)
+        for w in (self.gate_id, self.gate_save, self.gate_out):
+            w.setVisible(no_id)
+        self.gate_sign.setVisible(not no_id)
+        self.gate_sign.setEnabled(True)
+        if no_id:
+            self.gate_text.setText(
+                "You're signed in as %s, but your ShotGrid person has no RMIT ID, so the pipe "
+                "can't name your work.\n\nType your RMIT ID (e123456 staff, s1234567 "
+                "students). It goes on ShotGrid once; after that only a teacher can change "
+                "it, on the People tab." % session["name"])
+        else:
+            self.gate_text.setText(
+                ("%s\n\n" % problem.splitlines()[0] if problem else "") +
+                "Sign in to ShotGrid (%s) as yourself.\n\nYour browser opens on the ShotGrid "
+                "site: sign in there and click Approve. pipingHot and the pipe's tools in Maya "
+                "don't work without it." % sg_signin.site_name(sg_signin.SITE))
+
+    def _claim_id(self):
+        """Put your own RMIT ID on your ShotGrid person (only while it's
+        empty: sg_people.claim_rmit_id), then carry on signed in."""
+        session = sg_signin.load()
+        if not session:
+            self._show_signed_in(None)
+            return
+        typed = self.gate_id.text()
+        self.gate_save.setEnabled(False)
+
+        def claimed(rmit_id):
+            self.gate_save.setEnabled(True)
+            session["rmit_id"] = rmit_id
+            sg_signin.save(session)
+            self._show_signed_in(session)
+
+        def failed(message):
+            self.gate_save.setEnabled(True)
+            QtWidgets.QMessageBox.warning(self, APP_NAME, message)
+        self.run(lambda log: sg_people.claim_rmit_id(h_sync.connect(), session["id"], typed),
+                 done=claimed, failed=failed)
+
     def _show_signed_in(self, session, problem=None):
+        self._show_gate(session, problem)
         self.sign_btn.setEnabled(True)
         # Someone else signed in (or out): what they may do changes.
         who = (session or {}).get("id")
@@ -937,16 +1024,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sign_btn.setEnabled(False)
         self.signed_lbl.setText("Sign in to %s in your browser, then click Approve..." %
                                 sg_signin.site_name(sg_signin.SITE))
+        self.gate_sign.setEnabled(False)
         self.run(lambda log: sg_signin.sign_in(log=log), done=self._signed_in,
                  failed=lambda message: self._show_signed_in(None, message))
 
     def _signed_in(self, session):
-        self._show_signed_in(session)
-        if not session.get("rmit_id"):
-            QtWidgets.QMessageBox.warning(
-                self, APP_NAME, "You're signed in as %s, but your ShotGrid person has no RMIT "
-                "ID, so the pipe can't name your work.\nPut it in on the People tab (RMIT ID "
-                "column), then sign out and in again." % session["name"])
+        self._show_signed_in(session)       # no RMIT ID: the sign-in screen asks for it
 
     # -- its own updates ------------------------------------------------------
 

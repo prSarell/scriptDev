@@ -166,6 +166,10 @@ class ProjectToolUI(QtWidgets.QDialog):
             self.who_lbl.setText("")
             self.project_combo.blockSignals(False)
             self._message(str(e), ok=False)
+            # Refuse with the fix (2026-12-09): once per window, not every refresh.
+            if isinstance(e, pub.NotSignedIn) and not getattr(self, "_offered_sign_in", False):
+                self._offered_sign_in = True
+                pub.offer_sign_in(self, e)
             return
         try:
             self._user = api.shotgrid_user()
