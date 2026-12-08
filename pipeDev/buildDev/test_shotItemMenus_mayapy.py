@@ -15,8 +15,8 @@ import maya.standalone; maya.standalone.initialize()
 import maya.cmds as cmds
 import buildTool_api as api
 import buildTool_ui as ui
-# Every cache format offered (Build's Caches ticks, 2026-12-01).
-cmds.optionVar(stringValue=(ui.BuildShotTab.FORMATS_VAR, "abc,usd,fbx"))
+# Build's Caches ticks start empty: nothing ticked = every format (2026-12-07).
+cmds.optionVar(remove=ui.BuildShotTab.FORMATS_VAR)
 import pipePicker as picker
 import publishTool_anim as anim
 import publishTool_camera as pcam
@@ -183,23 +183,28 @@ labels = lambda combo: [combo.itemText(i) for i in range(combo.count())]
 check("Type and Item sit last, after the shot, before Load list, - and +",
       [pk.layout().itemAt(i).widget() for i in range(4, 9)]
       == [pk.name_combo, pk.type_combo, pk.item_combo, tab.load_btn, pk.remove_btn])
-check("Shot side: Type shows Camera and Cache", not pk.type_combo.isHidden()
-      and labels(pk.type_combo) == ["Camera", "Cache"])
+check("Shot side: Type shows Cache (first, so it says Cache) and Camera",
+      not pk.type_combo.isHidden() and labels(pk.type_combo) == ["Cache", "Camera"]
+      and pk.type_combo.currentText() == "Cache")
+check("nothing ticked: every cache offered, scout_ABC, scout_USD, scout_FBX",
+      not any(b.isChecked() for b in tab.cache_fmt.values())
+      and labels(pk.item_combo) == ["scout_ABC", "scout_USD", "scout_FBX"])
+pk.type_combo.setCurrentIndex(1)
 check("Camera: the shot's camera", labels(pk.item_combo) == ["camera"])
-pk.type_combo.setCurrentIndex(1)
-check("Cache: scout_ABC, scout_USD, scout_FBX",
-      labels(pk.item_combo) == ["scout_ABC", "scout_USD", "scout_FBX"])
-# Build's Caches ticks (2026-12-01): only the formats ticked are offered.
-tab.cache_fmt["abc"].setChecked(False)
-tab.cache_fmt["fbx"].setChecked(False)
-pk.type_combo.setCurrentIndex(1)
-check("Caches ticks: ABC and FBX unticked -> only scout_USD offered, and remembered",
+# Build's Caches ticks narrow the Item list only (2026-12-07).
+tab.cache_fmt["usd"].setChecked(True)
+pk.type_combo.setCurrentIndex(0)
+check("Caches ticks: USD ticked -> only scout_USD offered, and remembered",
       labels(pk.item_combo) == ["scout_USD"]
       and cmds.optionVar(query=ui.BuildShotTab.FORMATS_VAR) == "usd"
       and ui.BuildShotTab._shown_formats() == ("usd",))
-tab.cache_fmt["abc"].setChecked(True)
-tab.cache_fmt["fbx"].setChecked(True)
-pk.type_combo.setCurrentIndex(1)
+check("... the ticks never change Type", labels(pk.type_combo) == ["Cache", "Camera"])
+tab.cache_fmt["usd"].setChecked(False)
+pk.type_combo.setCurrentIndex(0)
+check("unticked again: every cache offered, and remembered as none ticked",
+      labels(pk.item_combo) == ["scout_ABC", "scout_USD", "scout_FBX"]
+      and ui.BuildShotTab._shown_formats() == ())
+pk.type_combo.setCurrentIndex(0)
 pk.item_combo.setCurrentIndex(1)
 before = len(tab._rows)
 tab._add_asset()

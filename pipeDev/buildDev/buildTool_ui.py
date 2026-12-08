@@ -63,7 +63,9 @@ SOURCE_DEPARTMENTS = [(label, code, picker.ANY, True) for label, code in api.DEP
 # Add to list's Shot side brings another shot's (user, 2026-11-12).
 SHOT_ITEMS = ("camera", "cache")
 # Add to list's Type dropdown, in order (user, 2026-11-25).
-SHOT_ITEM_TYPES = (("camera", "Camera"), ("cache", "Cache"))
+# Cache first: when the shot has a cache, Type says Cache (user 2026-12-07:
+# "if there is a cache published this menu should say cache").
+SHOT_ITEM_TYPES = (("cache", "Cache"), ("camera", "Camera"))
 # The list's columns. USD (spec §4h, 2026-11-23): tick to load a model or
 # environment as a USD stage instead of a Maya reference.
 COL_NAME, COL_TYPE, COL_DEPT, COL_VERSION, COL_USD, COL_KEYS, COL_IN, COL_STATUS = range(8)
@@ -198,6 +200,8 @@ class BuildShotTab(QtWidgets.QWidget):
         show.addWidget(self.filter_combo)
         # Which cache formats are offered (user, 2026-12-01: "a check box to
         # display types of cache USD alembic FBX"). Remembered per machine.
+        # Nothing ticked = every format (user 2026-12-07: "the cache list
+        # should show everything unless ABC USD or FBX are checked").
         show.addSpacing(12)
         show.addWidget(QtWidgets.QLabel("Caches:"))
         self.cache_fmt = {}
@@ -205,9 +209,9 @@ class BuildShotTab(QtWidgets.QWidget):
         for key, label in (("abc", "ABC"), ("usd", "USD"), ("fbx", "FBX")):
             box = QtWidgets.QCheckBox(label)
             box.setChecked(key in shown)
-            box.setToolTip("Offer every item's newest %s cache for the shot (Add to list "
-                           "and the shot's own caches). Caches already in the list stay."
-                           % label)
+            box.setToolTip("Only offer %s caches (Add to list's Item and the shot's own "
+                           "caches). With none of ABC / USD / FBX ticked, every cache is "
+                           "offered. Caches already in the list stay." % label)
             box.toggled.connect(self._on_cache_formats)
             show.addWidget(box)
             self.cache_fmt[key] = box
@@ -416,24 +420,31 @@ class BuildShotTab(QtWidgets.QWidget):
             self._shot_items[key] = api.shot_items(self._get_roots()[0], film, seq, shot, code)
         return self._shot_items[key]
 
-    FORMATS_VAR = "pipeBuildCacheFormats"
+    # A new name 2026-12-07: the old one (pipeBuildCacheFormats) started on
+    # USD only, so everyone starts again from nothing ticked = everything.
+    FORMATS_VAR = "pipeBuildCacheFilter"
 
     @classmethod
     def _shown_formats(cls):
-        """The cache formats Build offers: last ticked on this machine, USD
-        the first time."""
+        """The cache format boxes ticked on this machine (none the first
+        time: every format offered)."""
         if cmds.optionVar(exists=cls.FORMATS_VAR):
             saved = cmds.optionVar(query=cls.FORMATS_VAR) or ""
             return tuple(k for k in api.CACHE_FORMATS if k in saved.split(","))
-        return ("usd",)
+        return ()
 
-    def _cache_formats(self):
+    def _ticked_formats(self):
         if not getattr(self, "cache_fmt", None):        # still being built
             return self._shown_formats()
         return tuple(k for k, box in self.cache_fmt.items() if box.isChecked())
 
+    def _cache_formats(self):
+        """The formats offered: the ones ticked, or all of them when none is
+        (user 2026-12-07)."""
+        return self._ticked_formats() or api.CACHE_FORMATS
+
     def _on_cache_formats(self, *_):
-        cmds.optionVar(stringValue=(self.FORMATS_VAR, ",".join(self._cache_formats())))
+        cmds.optionVar(stringValue=(self.FORMATS_VAR, ",".join(self._ticked_formats())))
         if self._published:
             self._refresh_list()
         else:
@@ -448,10 +459,14 @@ class BuildShotTab(QtWidgets.QWidget):
         if not (h_root and pub.hfs.isdir(h_root)):
             return []
         items = self._shot_items_for(film, seq, shot, code)
-        # Caches: every item's newest, in the formats ticked
+        # Caches: every item's newest, in the formats offered
         # (api.latest_caches); older ones are in the version menu of the row.
-        latest = set(id(p) for p in api.latest_caches(
-            [p for p in items if p.get("kind") == "cache"], self._cache_formats()))
+        # The ticks only narrow the Item list, never Type (user 2026-12-07:
+        # "cache check boxes should not impact the publish type menu"): if
+        # they'd leave no cache, every cache is offered.
+        caches = [p for p in items if p.get("kind") == "cache"]
+        latest = set(id(p) for p in (api.latest_caches(caches, self._cache_formats())
+                                     or api.latest_caches(caches)))
         items = [p for p in items if p.get("kind") != "cache" or id(p) in latest]
         found = []
         for kind, label in SHOT_ITEM_TYPES:

@@ -4420,9 +4420,15 @@ stage order "too litterally". Replaces the open points above:
   display types of cache USD alembic FBX. Then I can see all the latest of
   whatever is there for the whole shot"): every item's newest cache across
   the whole shot, in the formats ticked in Build's **Show: Caches ABC / USD
-  / FBX** (remembered per machine, USD the first time;
-  `buildTool_api.latest_caches`). What the scene already has is always
-  listed.
+  / FBX** (remembered per machine; `buildTool_api.latest_caches`). What
+  the scene already has is always listed. CHANGED 2026-12-07 (SEQ010_010's
+  ABC-only cache was hidden by the USD-only default; user: "the cache list
+  should show everything unless ABC USD or FBX are checked"): **nothing
+  ticked = every format**, and nothing is ticked the first time. The ticks
+  only narrow Add to list's Item list, never its **Type** ("cache check
+  boxes should not impact the publish type menu"): Type lists **Cache
+  first**, so it says Cache whenever the shot has one, and if the ticks
+  would leave no cache, every cache is offered.
 - **Different departments build things differently** ("Animation needs
   referenced files, mostly other deparments dont"). Defaults: rigs
   referenced (Creature may need rig and cache); caches imported, any
