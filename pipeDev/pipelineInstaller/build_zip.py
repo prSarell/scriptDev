@@ -185,9 +185,12 @@ def build(with_gaffer=True, cloud=False):
     for rel in DESKTOP_FILES:
         entries.append((os.path.join(REPO, *(DESKTOP_DIR.split("/") + rel.split("/"))),
                         "%s/pipingHot/%s" % (TOP, rel)))
+    # One icons/ in the zip: an icon several shelves share (Set Range) goes once.
+    taken = set()
     for icons in [os.path.join(d, "icons") for d in SHELF_DIRS]:
         for name in sorted(os.listdir(icons)):
-            if name.lower().endswith(".png"):
+            if name.lower().endswith(".png") and name.lower() not in taken:
+                taken.add(name.lower())
                 entries.append((os.path.join(icons, name), "%s/icons/%s" % (TOP, name)))
 
     missing = [src for src, _ in entries if not os.path.isfile(src)]
