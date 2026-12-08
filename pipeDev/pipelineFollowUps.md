@@ -10,6 +10,29 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## 2026-12-08 (Set Range, Scout Clear)
 
+- [ ] **PR #2 (pipe/cloud-h -> main)**: lead to merge, then approve the
+      student-release run (mpToolSet + studio4Anim: ps_spine Conform
+      Controls, Edge Curve tool); pipingHot releases itself.
+      [?] Roll `simDev/tmParticleSimToolDev/tlmParticleChain.py`'s October
+      changes (Muscular Base 2, Select Keys) out to mpToolSet too?
+      shotSub.py / shotgridConnect.py stay old in the toolsets on purpose
+      (pipe-only now; mpPipe ships its own shotgridConnect). Install
+      mpToolSet BEFORE mpPipe or pipe sign-in breaks.
+- [ ] **Chris: renderSub publish on cloud H** fixed (e834c9c, WinError 267
+      from os.makedirs on gdrive:); cloud zip re-uploaded 2026-12-08
+      (74ba2a1). Ask Chris to reinstall and publish a render again.
+- [ ] **Student tester on Gaffer (coming soon)**. Prep: tester guide
+      (install order: mpToolSet zip, mpPipe zip, gaffer\install.py, Arnold
+      SDK download; sign in on pipingHot; what isn't built: Gaffer renders
+      in Scout, student view of pipingHot); check which Arnold SDK matches
+      Maya 2027's MtoA (note says 7.5.2.0, pre-2027); add `gaffer\` to
+      h_sync's structure; hand-run Send to Gaffer end to end ourselves
+      first (never hand tested); Gaffer on cloud H untested. OPEN: is she
+      on the Google Drive pipe or the T7? Install stays two zips (lead
+      2026-12-08: "lets keep that").
+- [?] Reference-publish decision (fieldB) still waiting: option 1 blanket
+      vs 2 off-pipe only (see "Decisions waiting on you").
+
 - [ ] **Hand test Set Range** (user 2026-12-08: "a set frame range button
       that sets the shots frame range to the range defined in shotgrid";
       "range and time line"). `buildDev/shotRange.py`, a button on the
