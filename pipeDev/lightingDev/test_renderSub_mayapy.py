@@ -164,6 +164,14 @@ running = rs.timing(fake, running=True)
 check("while rendering, the newest file is the frame in progress, not a finished one",
       running["done"] == 2 and rs.frames_done(fake, running=True) == 2)
 check("time left = frames to go x seconds per frame", rs.time_left(fake) == 30.0)
+# Restarted 10 hours later (2026-12-10: it showed 4 days for a 5-hour
+# render): the gap before frame 4 isn't a frame's time.
+for frame, written in ((4, 37050.0), (5, 37060.0)):
+    open(rs.frame_path(fake["folder"], "t", frame), "w").close()
+    os.utime(rs.frame_path(fake["folder"], "t", frame), (written, written))
+check("a restart's (or a pause's) gap doesn't count as frame time",
+      rs.timing(fake)["per_frame"] == 10.0)
+os.remove(rs.frame_path(fake["folder"], "t", 5)); os.remove(rs.frame_path(fake["folder"], "t", 4))
 os.remove(rs.frame_path(fake["folder"], "t", 3)); os.remove(rs.frame_path(fake["folder"], "t", 2))
 one = rs.timing(fake)
 check("one finished frame: its own time (last write - created), loading kept apart",

@@ -282,11 +282,18 @@ win.refresh()
 out["kept"] = sorted(r["render_id"] for r in win.selected_rows())
 out["delete_on"] = win.buttons["Delete..."].isEnabled()
 win.delete_selected(ask=False)
+out["clear_none_picked"] = win.buttons["Clear"].isEnabled()
+# Clear takes only the picked jobs: a (done) and z (gone from scratch).
+pick = QtCore.QItemSelection()
+for n, r in enumerate(win.shown):
+    if r["render_id"] in (sys.argv[1], sys.argv[4]):
+        pick.select(win.table.model().index(n, 0), win.table.model().index(n, 1))
+win.table.selectionModel().select(pick, QtCore.QItemSelectionModel.ClearAndSelect
+                                  | QtCore.QItemSelectionModel.Rows)
 out["clear_on"] = win.buttons["Clear"].isEnabled()
 win.clear_finished(ask=False)
+out["shown_ids"] = [r["render_id"] for r in win.shown]
 out["left"] = [r["render_id"] for r in win.rows]
-out["shown_after"] = [r["status"] for r in win.shown]
-out["clear_after"] = win.buttons["Clear"].isEnabled()
 win.filter.setCurrentIndex([k for k, _ in scout_ui.FILTERS].index("cleared"))
 out["cleared_view"] = [r["render_id"] for r in win.shown]
 out["saved"] = api.read_settings().get("cleared")
@@ -294,7 +301,8 @@ print("RESULT " + json.dumps(out))
 """)
 env = dict(os.environ, MAYA_SKIP_USERSETUP_PY="1")
 before_window = len(api.project_renders(film))
-shown = subprocess.run([sys.executable, window_py, a["render_id"], x["render_id"], y["render_id"]],
+shown = subprocess.run([sys.executable, window_py, a["render_id"], x["render_id"], y["render_id"],
+                        z["render_id"], busy["render_id"]],
                        capture_output=True, text=True, env=env, timeout=300).stdout
 import json
 shown = json.loads(([l[7:] for l in shown.splitlines() if l.startswith("RESULT ")] or ["{}"])[0])
@@ -312,9 +320,11 @@ check("window: Delete removes both picked renders, folders and all",
 check("window: Clear takes renders already gone from scratch out of the ledger",
       shown.get("clear_on") and z["render_id"] not in shown.get("left", [z["render_id"]])
       and z["render_id"] not in shown.get("cleared_view", [z["render_id"]]))
-check("window: Clear takes finished jobs off the list (running ones stay) but deletes nothing",
-      all(s in rs.ACTIVE + ("checking",) for s in shown.get("shown_after", ["?"]))
-      and shown.get("clear_after") is False
+check("window: Clear is off with nothing picked",
+      shown.get("clear_none_picked") is False)
+check("window: Clear takes only the picked finished jobs off the list, deleting nothing",
+      a["render_id"] not in shown.get("shown_ids", [a["render_id"]])
+      and busy["render_id"] in shown.get("shown_ids", [])
       and a["render_id"] in shown.get("left", []) and os.path.isdir(a["folder"]))
 check("window: Show > Cleared lists them again, and the choice is kept for next time",
       a["render_id"] in shown.get("cleared_view", [])

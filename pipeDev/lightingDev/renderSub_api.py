@@ -947,8 +947,11 @@ def _created(path):
 def timing(info, running=False):
     """{"done", "per_frame", "startup"} in seconds from the finished frames,
     or None before the first one finishes. A frame finishes at its file's
-    last write. per_frame = the gap between finished frames (it includes
-    Maya's per-frame work, not just Arnold's); with only one finished, that
+    last write. per_frame = the typical (median) gap between one finished
+    frame and the next (it includes Maya's per-frame work, not just
+    Arnold's), so the hours between a stopped render and its Restart, or a
+    pause, don't count (2026-12-10: a restart showed 4 days for a 5-hour
+    render, its first frames being from the night before); with only one finished, that
     frame's own time (last write minus creation). startup = loading Maya
     and the scene before the first frame started."""
     if running:
@@ -957,10 +960,12 @@ def timing(info, running=False):
         done = [beauty_path(info, f) for f in finished_frames(info)]
     if not done or not info.get("started_ts"):
         return None
-    ends = [os.path.getmtime(p) for p in done]
+    ends = sorted(os.path.getmtime(p) for p in done)
     created = _created(done[0])
     if len(ends) > 1:
-        per_frame = (ends[-1] - ends[0]) / (len(ends) - 1)
+        gaps = sorted(b - a for a, b in zip(ends, ends[1:]))
+        middle = len(gaps) // 2
+        per_frame = gaps[middle] if len(gaps) % 2 else (gaps[middle - 1] + gaps[middle]) / 2
     else:
         per_frame = ends[0] - (created or info["started_ts"])
     startup = created - info["started_ts"] if created else ends[0] - info["started_ts"] - per_frame

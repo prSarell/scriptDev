@@ -138,8 +138,8 @@ class ScoutWindow(QtWidgets.QMainWindow):
                  "Delete the picked renders from scratch and take them off the list "
                  "(Delete key). Anything published stays on the H drive and ShotGrid."),
                 ("Clear", self.clear_finished,
-                 "Take every finished job off the list (running, waiting and paused ones "
-                 "stay). Nothing is deleted: Show > Cleared lists them again.")):
+                 "Take the picked finished jobs off the list (running, waiting and paused "
+                 "ones stay). Nothing is deleted: Show > Cleared lists them again.")):
             b = QtWidgets.QPushButton(label)
             b.setToolTip(tip)
             b.clicked.connect(call)
@@ -463,25 +463,26 @@ class ScoutWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, TITLE, "\n\n".join(problems))
 
     def _clearable(self):
-        """Jobs Clear would take off the list: every one not running, waiting
-        or paused (user, 2026-12-08: "a clear button to clear away old jobs
-        from the UI"), and not cleared already."""
+        """Jobs Clear would take off the list: the picked ones (user,
+        2026-12-10: "it should only clear the jobs the artist selects") that
+        aren't running, waiting or paused (2026-12-08: "a clear button to
+        clear away old jobs from the UI"), and not cleared already."""
         if not self.project.currentData():
             return []
         cleared = self._cleared_ids()
-        return [r for r in getattr(self, "rows", [])
+        return [r for r in self.selected_rows()
                 if r.get("render_id") not in cleared
                 and (not r["exists"] or r["status"] not in rs.ACTIVE + ("checking",))]
 
     def clear_finished(self, ask=True):
-        """Take finished jobs off the list. Ones already deleted from scratch
+        """Take the picked finished jobs off the list. Ones already deleted from scratch
         leave the ledger; the rest are only hidden in this window (their
         frames stay, for RV or Publish from Show > Cleared)."""
         done = self._clearable()
         if not done:
             return
         if ask and QtWidgets.QMessageBox.question(
-                self, TITLE, "Take %d finished job(s) off the list?\n\nNothing is deleted: "
+                self, TITLE, "Take the %d picked finished job(s) off the list?\n\nNothing is deleted: "
                 "Show > Cleared lists them again." % len(done)) != QtWidgets.QMessageBox.Yes:
             return
         project, cleared = self.project.currentData(), self._cleared_ids()
