@@ -40,6 +40,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       **set RV's ShotGrid media to Streaming**. Run Relink movies on NWF,
       then test again. Frame offsets still to check by eye.
 
+- [ ] **Constraining a published model** (user 2026-12-09: the reference
+      "prevents me" constraining the stick / backpack to a rig). Tested
+      with mayapy: the top pipe group is locked by Publish
+      (finish_pipe_group, the 2026-10-20 rule), so a constraint on it
+      fails "Destination is locked"; the group inside (srickA_GRP,
+      backpack_GRP) and the meshes take one fine. User to test again
+      picking the inner group. OPEN decision: unlock the top group
+      (Publish + Build for old publishes), a constrain button, or leave it.
+
 ## 2026-12-08 (Set Range, Scout Clear)
 
 - [ ] **PR #2 (pipe/cloud-h -> main)**: lead to merge, then approve the
