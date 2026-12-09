@@ -103,8 +103,8 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       channels and misses reported. Ground must be a polygon mesh (not a
       USD stage). Hand test: grass clumps on the env ground, Translate Y +
       Rotate X Z, world. Possible next: random spin / scale, offset.
-- [ ] **Hand test Scout's Clear button**: takes every finished job off the
-      list (running, waiting, paused stay); nothing deleted; Show > Cleared
+- [ ] **Hand test Scout's Clear button**: takes the PICKED finished jobs off
+      the list (2026-12-10: was every finished one; running, waiting, paused stay); nothing deleted; Show > Cleared
       brings them back. Replaces Clear Deleted (deleted ones leave the
       ledger as before; the rest are hidden per machine, in Scout's
       settings).
