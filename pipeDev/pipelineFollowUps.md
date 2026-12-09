@@ -25,7 +25,7 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       **Your machine's `shotgrid_as` (e131988) in pipeline_config.json is
       now ignored**: harmless, the sign-in carries e131988.
 
-- [ ] **Hand test the Cut in RV** (user 2026-12-09: "it still isn't
+- [x] **Hand test the Cut in RV** (PLAYS 2026-12-09, Cut 38 streaming: "it's working") (user 2026-12-09: "it still isn't
       playing in the cut on RV"). Cause: no CutItem had a Version. Built:
       Publish edit links each shot's most finished movie; Edit tab
       **Relink movies** catches the newest edit up. NWF Cut 37 relinked:
@@ -38,7 +38,7 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       someone's scratch, gone for 010_010). Fixed: Publish no longer
       writes a local path; Relink movies clears it from the cut's movies;
       **set RV's ShotGrid media to Streaming**. Run Relink movies on NWF,
-      then test again.
+      then test again. Frame offsets still to check by eye.
 
 ## 2026-12-08 (Set Range, Scout Clear)
 

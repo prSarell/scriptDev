@@ -557,7 +557,7 @@ button was hidden in the dialog), so (user 2026-12-03):
   2026-12-09: 5 of 15 shots have movies. OPEN: the cut's in/out are the
   EDL's source frames (from 0) and our Versions carry no first frame:
   check in RV that the shots aren't trimmed at the wrong frames.
-  **Streaming (DECIDED 2026-12-09):** RV still didn't play SEQ010_120.
+  **Streaming (DECIDED + HAND TESTED 2026-12-09, Cut 38 plays):** RV still didn't play SEQ010_120.
   RV tries a Version's local paths (frames, then movie) before ShotGrid's
   uploaded movie, and our publishes wrote the publish folder (on H, or a
   scratch folder since deleted) into `sg_path_to_frames`. A local path
