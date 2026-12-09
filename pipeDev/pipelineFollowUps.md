@@ -25,6 +25,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       **Your machine's `shotgrid_as` (e131988) in pipeline_config.json is
       now ignored**: harmless, the sign-in carries e131988.
 
+- [ ] **Hand test the Cut in RV** (user 2026-12-09: "it still isn't
+      playing in the cut on RV"). Cause: no CutItem had a Version. Built:
+      Publish edit links each shot's most finished movie; Edit tab
+      **Relink movies** catches the newest edit up. NWF Cut 37 relinked:
+      5 of 15 shots (SEQ010_010, _110, _120, _130, _170); the other 10
+      have no movie on ShotGrid yet. Check in RV that each shot starts on
+      the right frame (cut in/out are the EDL's, from 0; our Versions
+      have no first frame). Press Relink movies after new shot publishes.
+
 ## 2026-12-08 (Set Range, Scout Clear)
 
 - [ ] **PR #2 (pipe/cloud-h -> main)**: lead to merge, then approve the

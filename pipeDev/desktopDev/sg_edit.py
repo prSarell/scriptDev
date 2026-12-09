@@ -14,7 +14,11 @@ desktop tool's job):
      shot in edit order, which is where Publish and
      renderSub read each shot's edit range (the newest Cut holding it,
      publishTool_camera.shot_edit_range). The shots' own cut in/out/duration
-     fields follow (what ShotGrid's own importer does).
+     fields follow (what ShotGrid's own importer does);
+  3. links each CutItem to its shot's most finished movie (sg_movies.pick,
+     the rule the movie pull uses), so RV plays the Cut (user 2026-12-09:
+     it didn't; nothing was linked). Relink (link_movies) brings an
+     existing Cut up to the newest movies without publishing again.
 Frames: source in/out as the EDL gives them (the shot movies start at 0,
 like the shots' existing cut fields); edit in/out count from 1 at the
 start of the edit. Clips that aren't shots (music, titles, slates) are
@@ -25,6 +29,8 @@ import os
 import re
 import shutil
 import stat
+
+import sg_movies
 
 EDITORS = {".prproj": "premiere", ".drp": "davinciResolve"}
 DEFAULT_EDITOR = "premiere"
@@ -245,6 +251,10 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
             batch.append({"request_type": "create", "entity_type": "CutItem", "data": fields})
         sg.batch(batch)
         try:
+            link_movies(sg, project_id, [new], log=log)
+        except Exception as e:      # noqa: BLE001 (Relink on the Edit tab tries again)
+            log("  (the shots' movies weren't linked for RV: %s; use Relink movies)" % e)
+        try:
             sg.upload("Cut", new["id"], names["edl"], field_name="attachments")
         except Exception as e:      # the Cut is what matters; the EDL is on H anyway
             log("  (the EDL wasn't attached to the Cut: %s)" % e)
@@ -262,6 +272,59 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
                   for sid, i in sorted(first.items())])
         log("Updated %d shot(s)' cut in/out." % len(first))
     return made
+
+
+def link_movies(sg, project_id, cuts, log=print):
+    """Link each CutItem of these Cuts to its shot's most finished movie
+    (sg_movies.pick), so RV plays the Cut. Items already on that Version
+    are left alone; a shot with no movie stays a gap. Returns {"linked":
+    [shot], "current": [shot], "no_movie": [shot]}."""
+    items = sg.find("CutItem", [["cut", "in", [{"type": "Cut", "id": c["id"]} for c in cuts]]],
+                    ["code", "shot", "version", "cut_order"],
+                    order=[{"field_name": "cut_order", "direction": "asc"}])
+    shot_ids = sorted(set(i["shot"]["id"] for i in items if i.get("shot")))
+    by_shot = {}
+    if shot_ids:
+        for v in sg.find("Version", [["project", "is", {"type": "Project", "id": project_id}],
+                                     ["entity", "in", [{"type": "Shot", "id": sid}
+                                                       for sid in shot_ids]]],
+                         ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at"]):
+            by_shot.setdefault(v["entity"]["id"], []).append(v)
+    result, updates = {"linked": [], "current": [], "no_movie": []}, []
+    for item in items:
+        shot = (item.get("shot") or {}).get("name") or item["code"]
+        version = sg_movies.pick(by_shot.get((item.get("shot") or {}).get("id"), []))
+        if not version:
+            result["no_movie"].append(shot)
+        elif (item.get("version") or {}).get("id") == version["id"]:
+            result["current"].append(shot)
+        else:
+            result["linked"].append("%s: %s" % (shot, version["code"]))
+            updates.append({"request_type": "update", "entity_type": "CutItem",
+                            "entity_id": item["id"],
+                            "data": {"version": {"type": "Version", "id": version["id"]}}})
+    if updates:
+        sg.batch(updates)
+    log("Movies for RV: %d linked, %d already current, %d shot(s) with no movie yet%s" % (
+        len(result["linked"]), len(result["current"]), len(result["no_movie"]),
+        (" (%s)" % ", ".join(result["no_movie"])) if result["no_movie"] else ""))
+    for line in result["linked"]:
+        log("  " + line)
+    return result
+
+
+def newest_edit(sg, project_id):
+    """The Cuts of the newest edit published to this project (one, or one
+    per sequence for an edit published before 2026-12-07), or []."""
+    cuts = sg.find("Cut", [["project", "is", {"type": "Project", "id": project_id}],
+                           ["code", "contains", "_%s_v" % EDIT_CODE]],
+                   ["code", "revision_number", "created_at"],
+                   order=[{"field_name": "created_at", "direction": "desc"}])
+    if not cuts:
+        return []
+    def edit_of(cut):       # NWF_SHF_e131988_edit_v001_SEQ010 -> NWF_SHF_e131988_edit_v001
+        return re.sub(r"(_v\d+).*$", r"\1", cut["code"])
+    return [c for c in cuts if edit_of(c) == edit_of(cuts[0])]
 
 
 def publish_edit(sg, project_id, h_root, film, login, edl_path, cuts, fps, project_file=None,

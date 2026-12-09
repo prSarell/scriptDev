@@ -546,8 +546,17 @@ button was hidden in the dialog), so (user 2026-12-03):
   up-to-date one included (ticking it asks for it again); nothing ticked
   pulls every missing or out-of-date one, as before. **Hand tested 2026-12-07** (NWF, ticked
   shots): "mov pull worked perfectly".
-- **Later:** link each Cut's items to their movies on ShotGrid, so RV can
-  play the cut (2026-12-03: none are linked).
+- **Movies for RV (BUILT 2026-12-09, hand test in RV pending):** RV
+  plays a Cut through each CutItem's Version, and none were linked (user
+  2026-12-09: "it still isn't playing in the cut on RV"). Publish edit now
+  links each item to its shot's most finished movie (`sg_movies.pick`,
+  the movie pull's rule: Lighting, FX, Animation, Layout, then other);
+  **Relink movies** (Edit tab, owners) does the same for the newest edit's
+  Cut(s) without publishing the EDL again, after new shot publishes. A
+  shot with no movie stays a gap. NWF's Cut 37 (v002) relinked
+  2026-12-09: 5 of 15 shots have movies. OPEN: the cut's in/out are the
+  EDL's source frames (from 0) and our Versions carry no first frame:
+  check in RV that the shots aren't trimmed at the wrong frames.
 
 ## Student version (DISCUSSING 2026-12-07, not built)
 

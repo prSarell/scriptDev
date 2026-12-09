@@ -343,6 +343,36 @@ except RuntimeError:
     refused = True
 check("never replaces a file on H", refused)
 
+# Movies for RV (user 2026-12-09: RV didn't play the Cut; no item had a
+# Version). Publish links what's there; Relink catches up later.
+check("published before any movies: nothing linked yet",
+      all(not i.get("version") for i in sg.find("CutItem", [])))
+ptasks = dict((n, sg.add("Task", content=n, name=n)) for n in ("Final", "Lighting", "Layout"))
+s30 = sg.find_one("Shot", [["code", "is", "SEQ010_030"]])
+
+
+def pmovie(shot, code, task):
+    return sg.add("Version", code=code, project={"type": "Project", "id": PID},
+                  entity={"type": "Shot", "id": shot["id"]},
+                  sg_task={"type": "Task", "id": ptasks[task]["id"]},
+                  sg_uploaded_movie={"name": code + ".mp4"})
+
+
+anim20 = pmovie(s20, "SEQ010_020_e131988_anim_v003", "Final")
+light20 = pmovie(s20, "SEQ010_020_e131988_light_v001", "Lighting")
+pmovie(s30, "SEQ010_030_e131988_cam_v001", "Layout")
+anim30 = pmovie(s30, "SEQ010_030_e131988_anim_v001", "Final")
+newest = sg_edit.newest_edit(sg, PID)
+check("newest edit: the v001 Cut", [c["code"] for c in newest] == ["TST_SHF_e131988_edit_v001"])
+got = sg_edit.link_movies(sg, PID, newest, log=lambda *_: None)
+linked = dict((i["code"], (i.get("version") or {}).get("id")) for i in sg.find("CutItem", []))
+check("each item on its shot's most finished movie (Lighting over anim, anim over cam)",
+      linked == {"SEQ010_020": light20["id"], "SEQ010_030": anim30["id"], "SEQ020_010": None})
+check("a shot with no movie is reported, not linked", got["no_movie"] == ["SEQ020_010"])
+again = sg_edit.link_movies(sg, PID, newest, log=lambda *_: None)
+check("relinking again changes nothing", again["linked"] == [] and
+      sorted(again["current"]) == ["SEQ010_020", "SEQ010_030"])
+
 # ---------------------------------------------------------------------------
 # Pull movies for the edit
 # ---------------------------------------------------------------------------

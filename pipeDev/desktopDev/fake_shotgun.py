@@ -41,13 +41,22 @@ class FakeShotgun(object):
             elif op == "is_not":
                 if have == value:
                     return False
+            elif op == "in":
+                ids = [v.get("id") if isinstance(v, dict) else v for v in value]
+                got = have.get("id") if isinstance(have, dict) else have
+                if got not in ids:
+                    return False
             elif op == "contains":
                 if not (isinstance(have, str) and value.lower() in have.lower()):
                     return False
         return True
 
     def find(self, entity_type, filters, fields=None, order=None):
-        return [self._named(r) for r in self.db.get(entity_type, []) if self._match(r, filters)]
+        rows = [self._named(r) for r in self.db.get(entity_type, []) if self._match(r, filters)]
+        for o in reversed(order or []):     # stable: last key first
+            rows.sort(key=lambda r: (r.get(o["field_name"]) is None, r.get(o["field_name"])),
+                      reverse=o.get("direction") == "desc")
+        return rows
 
     def _named(self, row):
         """A copy, its links carrying the linked entity's name (as ShotGrid's do)."""

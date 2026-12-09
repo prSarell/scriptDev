@@ -1216,6 +1216,19 @@ def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, 
                                 update_shots=update_shots, log=log)
 
 
+def relink_movies(project_id, log):
+    """The newest edit's Cuts, linked to each shot's most finished movie so
+    RV plays them (user 2026-12-09). Owners only, as publishing an edit."""
+    sg = h_sync.connect()
+    sg_owners.require_owner(sg, project_id, "relink the edit's movies")
+    cuts = sg_edit.newest_edit(sg, project_id)
+    if not cuts:
+        raise RuntimeError("No edit has been published to this project yet.")
+    log("Relinking %s" % ", ".join(c["code"] for c in cuts))
+    result = sg_edit.link_movies(sg, project_id, cuts, log=log)
+    return dict(result, cuts=[c["code"] for c in cuts])
+
+
 def check_movies(project_id, folder, which, log):
     return sg_movies.plan(h_sync.connect(), project_id, folder, which)
 
@@ -1268,6 +1281,11 @@ class EditTab(FilmBoundTab):
         self.read_btn.clicked.connect(self.read)
         self.publish_btn = QtWidgets.QPushButton("Publish edit")
         self.publish_btn.clicked.connect(self.publish)
+        self.relink_btn = QtWidgets.QPushButton("Relink movies")
+        self.relink_btn.setToolTip("Point the newest edit's Cut on ShotGrid at each shot's most "
+                                   "finished movie, so RV plays it. Use it after shots are "
+                                   "published; the EDL isn't published again.")
+        self.relink_btn.clicked.connect(self.relink)
         self.dest = QtWidgets.QLabel()
         self.dest.setWordWrap(True)
         self.dest.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
@@ -1298,6 +1316,7 @@ class EditTab(FilmBoundTab):
         actions.addWidget(self.read_btn)
         actions.addWidget(self.update_shots)
         actions.addStretch()
+        actions.addWidget(self.relink_btn)
         actions.addWidget(self.publish_btn)
         publish_page = QtWidgets.QWidget()
         page = QtWidgets.QVBoxLayout(publish_page)
@@ -1572,6 +1591,7 @@ class EditTab(FilmBoundTab):
         self.publish_btn.setEnabled(on and bool(self.plan and self.plan["matched"]) and
                                     bool(self._login()) and self._sequence() is not None)
         self.check_btn.setEnabled(on and bool(self._movie_folder()))
+        self.relink_btn.setEnabled(on)
         self.pull_btn.setEnabled(on and bool(self._movies_todo()))
         ticked = len(self._ticked_movies())
         self.pull_btn.setText("Pull %d ticked" % ticked if ticked else "Pull movies")
@@ -1654,6 +1674,19 @@ class EditTab(FilmBoundTab):
                   self.fps.value(), project_file, self.plan["title"],
                   self.update_shots.isChecked(), done=self._published,
                   say="Publishing the edit...")
+
+    def relink(self):
+        self.out.appendPlainText("\nRelinking movies...")
+        self.work(relink_movies, self.project_id, done=self._relinked,
+                  say="Linking the shots' movies to the edit...")
+
+    def _relinked(self, result):
+        gaps = len(result["no_movie"])
+        self.status.setText("%s: %d shot(s) newly linked, %d already current%s. RV plays it "
+                            "from ShotGrid now." % (
+                                ", ".join(result["cuts"]), len(result["linked"]),
+                                len(result["current"]),
+                                ", %d with no movie yet (gaps in RV)" % gaps if gaps else ""))
 
     def _published(self, names):
         self.out.appendPlainText("Published %s." % names["base"])
