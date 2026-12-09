@@ -557,6 +557,14 @@ button was hidden in the dialog), so (user 2026-12-03):
   2026-12-09: 5 of 15 shots have movies. OPEN: the cut's in/out are the
   EDL's source frames (from 0) and our Versions carry no first frame:
   check in RV that the shots aren't trimmed at the wrong frames.
+  **Streaming (DECIDED 2026-12-09):** RV still didn't play SEQ010_120.
+  RV tries a Version's local paths (frames, then movie) before ShotGrid's
+  uploaded movie, and our publishes wrote the publish folder (on H, or a
+  scratch folder since deleted) into `sg_path_to_frames`. A local path
+  only exists on one machine (Chris's Google Drive H on none), so Versions
+  carry **no local path**: Publish stops writing one, Relink movies clears
+  them from the movies a cut uses, and **RV is set to stream** (its
+  ShotGrid media setting: Streaming).
 
 ## Student version (DISCUSSING 2026-12-07, not built)
 

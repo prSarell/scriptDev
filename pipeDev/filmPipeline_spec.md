@@ -1434,8 +1434,9 @@ The tools are developed side by side:
           silently, because the RV that rvpush starts inherits the output
           pipes Python was reading.
         - **ShotGrid:** a Version on the Shot (found from the shot folder, as
-          the camera publish does) with the movie, the artist's notes, and
-          `sg_path_to_frames` = the folder on H; on the Shot's **Lighting**
+          the camera publish does) with the movie and the artist's notes
+          (no local path since 2026-12-09: RV tried the folder before the
+          uploaded movie; RV streams it); on the Shot's **Lighting**
           task when there is one. If only the upload fails, the H copy stays
           and publishing again retries the upload.
         - **Local versions:** keep the newest N (default 3, 0 = all); older

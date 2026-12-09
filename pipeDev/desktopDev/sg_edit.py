@@ -277,8 +277,11 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
 def link_movies(sg, project_id, cuts, log=print):
     """Link each CutItem of these Cuts to its shot's most finished movie
     (sg_movies.pick), so RV plays the Cut. Items already on that Version
-    are left alone; a shot with no movie stays a gap. Returns {"linked":
-    [shot], "current": [shot], "no_movie": [shot]}."""
+    are left alone; a shot with no movie stays a gap. A linked Version's
+    local paths (frames / movie, written by publishes before 2026-12-09)
+    are cleared: RV tries them before ShotGrid's movie, and they only
+    exist on one machine. Returns {"linked": [shot], "current": [shot],
+    "no_movie": [shot], "cleared": [version code]}."""
     items = sg.find("CutItem", [["cut", "in", [{"type": "Cut", "id": c["id"]} for c in cuts]]],
                     ["code", "shot", "version", "cut_order"],
                     order=[{"field_name": "cut_order", "direction": "asc"}])
@@ -288,15 +291,23 @@ def link_movies(sg, project_id, cuts, log=print):
         for v in sg.find("Version", [["project", "is", {"type": "Project", "id": project_id}],
                                      ["entity", "in", [{"type": "Shot", "id": sid}
                                                        for sid in shot_ids]]],
-                         ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at"]):
+                         ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at",
+                          "sg_path_to_frames", "sg_path_to_movie"]):
             by_shot.setdefault(v["entity"]["id"], []).append(v)
-    result, updates = {"linked": [], "current": [], "no_movie": []}, []
+    result, updates = {"linked": [], "current": [], "no_movie": [], "cleared": []}, []
     for item in items:
         shot = (item.get("shot") or {}).get("name") or item["code"]
         version = sg_movies.pick(by_shot.get((item.get("shot") or {}).get("id"), []))
         if not version:
             result["no_movie"].append(shot)
-        elif (item.get("version") or {}).get("id") == version["id"]:
+            continue
+        if ((version.get("sg_path_to_frames") or version.get("sg_path_to_movie"))
+                and version["code"] not in result["cleared"]):
+            result["cleared"].append(version["code"])
+            updates.append({"request_type": "update", "entity_type": "Version",
+                            "entity_id": version["id"],
+                            "data": {"sg_path_to_frames": None, "sg_path_to_movie": None}})
+        if (item.get("version") or {}).get("id") == version["id"]:
             result["current"].append(shot)
         else:
             result["linked"].append("%s: %s" % (shot, version["code"]))
@@ -310,6 +321,11 @@ def link_movies(sg, project_id, cuts, log=print):
         (" (%s)" % ", ".join(result["no_movie"])) if result["no_movie"] else ""))
     for line in result["linked"]:
         log("  " + line)
+    if result["cleared"]:
+        log("Cleared old local paths from %d movie(s), so RV streams them from ShotGrid."
+            % len(result["cleared"]))
+    if result["linked"] or result["current"]:
+        log("To play the cut in RV, set RV's ShotGrid media to Streaming.")
     return result
 
 

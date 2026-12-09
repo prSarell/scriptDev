@@ -33,6 +33,12 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       have no movie on ShotGrid yet. Check in RV that each shot starts on
       the right frame (cut in/out are the EDL's, from 0; our Versions
       have no first frame). Press Relink movies after new shot publishes.
+      **Still didn't play (010_120, same day):** RV tries a Version's
+      local paths before ShotGrid's movie, and ours held a folder (H or
+      someone's scratch, gone for 010_010). Fixed: Publish no longer
+      writes a local path; Relink movies clears it from the cut's movies;
+      **set RV's ShotGrid media to Streaming**. Run Relink movies on NWF,
+      then test again.
 
 ## 2026-12-08 (Set Range, Scout Clear)
 
