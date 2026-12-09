@@ -463,8 +463,8 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
     the thumbnail. movie_path/thumbnail_path are the mp4 + still shotSub
     already encoded at playblast time (it no longer keeps the JPEG frames);
     only a version with no movie but frames on disk is encoded here via
-    rvio (see _encode_to_mp4). Also stores
-    Version.sg_path_to_frames (the local version_folder), and creates a
+    rvio (see _encode_to_mp4). Stores no local path on the Version (RV
+    streams the upload, 2026-12-09). Creates a
     ShotGrid Note per publish (see _create_note above) if notes are given.
 
     machine_diagnostic (str or None): passed straight through from
@@ -512,12 +512,15 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
         print("shotSub: Version '{0}' already exists on {1} '{2}' (id {3}) — not re-creating".format(
             code, entity_type, entity["code"], existing["id"]))
         version = existing
-        sg.update("Version", version["id"], dict(
-            {"sg_path_to_frames": version_folder_norm}, **task_field))
+        # Older publishes wrote a local folder here; clear it (see below).
+        sg.update("Version", version["id"], dict({"sg_path_to_frames": None}, **task_field))
     else:
+        # No local path on the Version (2026-12-09): a scratch or H path
+        # only exists on one machine (Google Drive H on none), and RV tries
+        # it before ShotGrid's own movie, so a cut wouldn't play. RV plays
+        # the uploaded movie (its ShotGrid media setting: Streaming).
         version = sg.create("Version", dict({
             "project": project, "code": code, "entity": entity,
-            "sg_path_to_frames": version_folder_norm,
         }, **task_field))
         print("shotSub: created Version '{0}' on {1} '{2}' (id {3})".format(
             code, entity_type, entity["code"], version["id"]))
