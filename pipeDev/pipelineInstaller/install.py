@@ -343,10 +343,14 @@ def _ico_from_png(png, ico):
 def _scout_shortcut():
     """A Scout icon on the desktop (user, 2026-12-10): Scout's window
     without opening Maya first, run on this Maya's Python from the installed
-    scout_ui.py, as the mpLighting shelf button does. Returns (manifest
-    lines, a line for the summary)."""
+    scout_ui.py, as the mpLighting shelf button does. Its icon is RMIT Blue
+    with a red fleur-de-lis (iconScoutDesktop.png, user 2026-12-10); the
+    shelf button keeps iconScout.png. Returns (manifest lines, a line for
+    the summary)."""
     app = os.path.normpath(os.path.join(_scripts_dir(), "scout_ui.py"))
-    png = os.path.normpath(os.path.join(_icons_dir(), "iconScout.png"))
+    png = os.path.normpath(os.path.join(_icons_dir(), "iconScoutDesktop.png"))
+    if not os.path.isfile(png):
+        png = os.path.normpath(os.path.join(_icons_dir(), "iconScout.png"))
     if not os.path.isfile(app):
         return [], "no desktop icon (scout_ui.py wasn't installed)"
     manifest, link = [], None
