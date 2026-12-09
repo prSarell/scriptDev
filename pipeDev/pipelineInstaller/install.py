@@ -3,9 +3,10 @@ mpPipe Installer (staff testing)
 ================================
 Drag and drop this file onto the Maya viewport to install the film
 pipeline tools (Publish, Build, layout tools, renderSub) and the mpPipe, mpLayout, mpModel and mpLighting shelves.
-It also puts two icons on the desktop: pipingHot (the staff desktop tool,
-copied to Documents\\maya\\pipingHot, run on this Maya's Python) and, when
-Gaffer is installed (gaffer/install.py), Gaffer.
+It also puts icons on the desktop: pipingHot (the staff desktop tool,
+copied to Documents\\maya\\pipingHot, run on this Maya's Python), Scout
+(every render in a project, outside Maya) and, when Gaffer is installed
+(gaffer/install.py), Gaffer.
 
 Works from the unzipped mpPipe package (scripts/ and icons/ beside this
 file), or straight from the scriptDev repo (pipeDev/pipelineInstaller/),
@@ -323,6 +324,47 @@ def _install_pipinghot(files):
     return dest, link
 
 
+_SCOUT = "Scout"
+
+
+def _ico_from_png(png, ico):
+    """Wrap a PNG in a one-image .ico (Windows reads PNG entries since
+    Vista), so a desktop shortcut can show a shelf icon. Returns ico."""
+    import struct
+    with open(png, "rb") as f:
+        data = f.read()
+    width, height = struct.unpack(">II", data[16:24])          # the PNG's IHDR
+    entry = struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(data), 6 + 16)
+    with open(ico, "wb") as f:
+        f.write(struct.pack("<HHH", 0, 1, 1) + entry + data)
+    return ico
+
+
+def _scout_shortcut():
+    """A Scout icon on the desktop (user, 2026-12-10): Scout's window
+    without opening Maya first, run on this Maya's Python from the installed
+    scout_ui.py, as the mpLighting shelf button does. Returns (manifest
+    lines, a line for the summary)."""
+    app = os.path.normpath(os.path.join(_scripts_dir(), "scout_ui.py"))
+    png = os.path.normpath(os.path.join(_icons_dir(), "iconScout.png"))
+    if not os.path.isfile(app):
+        return [], "no desktop icon (scout_ui.py wasn't installed)"
+    manifest, link = [], None
+    try:
+        if os.name == "nt":
+            ico = _ico_from_png(png, png[:-4] + ".ico")
+            manifest.append("file:%s" % ico.replace("\\", "/"))
+            link = _windows_shortcut(_SCOUT, _mayapy(), '"%s"' % app, os.path.dirname(app), ico,
+                                     "Scout: every render in a project, outside Maya")
+        elif sys.platform == "darwin":
+            link = _mac_app(_SCOUT, '"%s" "%s"' % (_mayapy(), app), png)
+    except OSError as e:
+        return manifest, "couldn't be made: %s" % e
+    if link:
+        manifest.append("link:%s" % link.replace("\\", "/"))
+    return manifest, "desktop icon" if link else "no desktop icon"
+
+
 def _gaffer_shortcut():
     """Remake the Gaffer launcher and its desktop icon when Gaffer is
     installed (gaffer/install.py, a separate 1.6 GB install). Returns a
@@ -341,13 +383,17 @@ def _gaffer_shortcut():
 
 
 def install_desktop(desktop_files):
-    """The desktop part of the install, on its own: pipingHot + Gaffer.
-    Returns (manifest lines, summary lines)."""
+    """The desktop part of the install, on its own: pipingHot, Scout and
+    Gaffer. Run after the scripts and icons are copied (Scout's icon runs
+    the installed scout_ui.py). Returns (manifest lines, summary lines)."""
     folder, link = _install_pipinghot(desktop_files)
     manifest = ["dir:%s" % folder.replace("\\", "/")]
     if link:
         manifest.append("link:%s" % link.replace("\\", "/"))
+    scout_manifest, scout_note = _scout_shortcut()
+    manifest += scout_manifest
     summary = ["  pipingHot: %s -> %s" % ("desktop icon" if link else "no desktop icon", folder),
+               "  Scout:     %s" % scout_note,
                "  Gaffer:    desktop icon %s" % _gaffer_shortcut()]
     return manifest, summary
 
