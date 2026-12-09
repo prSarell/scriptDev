@@ -422,6 +422,90 @@ def list_shot_caches(h_root, film, seq, shot, department=None):
 
 CACHE_FORMATS = ("abc", "usd", "fbx")
 
+# A shot's Lighting publishes (publishTool_lighting, user 2026-12-09): the
+# Render Presets tool's preset (render settings, AOVs, lights), in the
+# shot's scenes\lighting\<login>\. "lighting can be shared from any shot to
+# any shot", and building one "should give the same result as using the
+# lighting presets tool locally": build_lights applies it with the tool's
+# own renderPresets_api.apply.
+LIGHTS_TYPE = "lights"
+LIGHTING_CODE = "lighting"
+LIGHTS_RE = re.compile(r"^(?P<shot>.+)_(?P<login>[a-z0-9]+)_lighting_v(?P<version>\d{3})\.json$",
+                       re.IGNORECASE)
+LIGHTS_RECORD = "pipe_lights"   # fileInfo: which lighting Build applied (key=version id)
+
+
+def list_shot_lights(h_root, film, seq, shot):
+    """The shot's published lighting on the H drive (everyone's), as a list
+    with at most one entry shaped like list_published()'s, plus 'kind':
+    'lights'."""
+    folder = os.path.join(shot_folder(h_root, film, seq, shot), "scenes", LIGHTING_CODE)
+    entry = {"kind": "lights", "asset_type": LIGHTS_TYPE, "asset": shot,
+             "code": LIGHTING_CODE, "versions": {}, "info": {}}
+    if hfs.isdir(folder):
+        for login in hfs.listdir(folder):
+            person = os.path.join(folder, login)
+            if not hfs.isdir(person):
+                continue
+            for name in hfs.listdir(person):
+                m = LIGHTS_RE.match(name)
+                if (m and m.group("shot").lower() == shot.lower()
+                        and m.group("login").lower() == login.lower()):
+                    _add_version(entry, login.lower(), int(m.group("version")),
+                                 os.path.join(person, name))
+    return [_finish(entry)] if entry["versions"] else []
+
+
+def lights_record():
+    """{lighting's manifest key: version id} Build applied in the open
+    scene (saved with the scene)."""
+    raw = cmds.fileInfo(LIGHTS_RECORD, query=True) or []
+    record = {}
+    for pair in (raw[0] if raw else "").split("|"):
+        if "=" in pair:
+            key, vid = pair.split("=", 1)
+            record[key] = vid
+    return record
+
+
+def _set_lights_record(key, vid):
+    record = lights_record()
+    record[key] = vid
+    cmds.fileInfo(LIGHTS_RECORD, "|".join("%s=%s" % kv for kv in sorted(record.items())))
+
+
+def build_lights(shot_dir, published, vid, ask_extra=None):
+    """Apply a lighting publish to the open scene, exactly as the Render
+    Presets tool applies a preset (renderPresets_api.apply, one undo):
+    pulled into the publish folder on scratch first, with its textures, so
+    its $PIPE_SCRATCH paths find them. Lights in the scene that aren't in
+    the publish: ask_extra([their names], label) says "remove", "keep" or
+    None (cancel: nothing applied, BuildError); without it they're kept.
+    Returns (done, warning, None)."""
+    import renderPresets_api as rp
+    path = pull(shot_dir, published, vid)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            preset = json.load(f)
+    except (IOError, OSError, ValueError) as e:
+        raise BuildError("Couldn't read the lighting publish %s: %s" % (path, e))
+    label = version_label(published, vid, mark_latest=False)
+    remove = False
+    try:
+        rp.ensure_arnold()
+        extras = [rp._short(rp._transform(s)) for s in rp.extra_lights(preset)]
+        if extras and ask_extra:
+            answer = ask_extra(extras, "%s's lighting %s" % (published["asset"], label))
+            if answer is None:
+                raise BuildError("Not applied: cancelled.")
+            remove = answer == "remove"
+        counts = rp.apply(preset, remove_extra=remove)
+    except rp.PresetError as e:
+        raise BuildError(str(e))
+    _set_lights_record(manifest_key(published["asset_type"], published["asset"],
+                                    published["code"]), vid)
+    return ["lighting %s applied: %s" % (label, rp.summary(counts))], None, None
+
 
 def latest_caches(caches, formats=CACHE_FORMATS):
     """The caches to offer: every item's newest cache across the whole shot,
@@ -989,6 +1073,9 @@ def scene_version(shot_dir, published):
     stamps), or None if it isn't in the scene. Build Shot leaves anything
     already in the scene alone unless the student picks another version
     (user, 2026-10-20: adding an asset must not rebuild the others)."""
+    if published.get("kind") == "lights":
+        return lights_record().get(manifest_key(published["asset_type"], published["asset"],
+                                                published["code"]))
     if published.get("kind") == "camera":
         node, vid = shot_camera((published.get("from_shot") or (None, published["asset"]))[1])
         return (vid or "") if node else None
@@ -1052,7 +1139,7 @@ def newer_maya_warning(path):
     return None
 
 
-def build_asset(shot_dir, published, vid, usd=False, replace=False):
+def build_asset(shot_dir, published, vid, usd=False, replace=False, ask_extra=None):
     """Build one asset (see _build_asset), then point any MetaHuman DNA
     nodes it brought at their files on this drive (pipeEnv.fix_dna_paths:
     DNA nodes can't read $PIPE_SCRATCH). A cache also gets its look
@@ -1060,7 +1147,10 @@ def build_asset(shot_dir, published, vid, usd=False, replace=False):
     export as a USD stage instead (spec §4h); replace: allow switching an
     asset between a Maya reference and a USD stage (the other is removed).
     A USD cache is always a USD stage, wearing the shaders it was published
-    with (user, 2026-11-25)."""
+    with (user, 2026-11-25). A shot's lighting is applied as the Render
+    Presets tool does (build_lights; ask_extra: see there)."""
+    if published.get("kind") == "lights":
+        return build_lights(shot_dir, published, vid, ask_extra)
     if cache_format(published) == "usd":
         return _build_usd_cache(shot_dir, published, vid)
     if usd:
@@ -1502,6 +1592,9 @@ def shot_items(h_root, film, seq, shot, department):
         for cache in list_shot_caches(h_root, film, seq, shot, department):
             found.append(dict(cache, asset="%s_%s" % (shot, cache["asset"]),
                               from_shot=(seq, shot)))
+    if department in (LIGHTING_CODE, None):
+        for lights in list_shot_lights(h_root, film, seq, shot):
+            found.append(dict(lights, from_shot=(seq, shot)))
     return found
 
 

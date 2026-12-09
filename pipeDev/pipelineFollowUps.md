@@ -10,6 +10,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## 2026-12-09 (login only from the sign-in)
 
+- [ ] **Hand test the Lighting publish** (built 2026-12-09, spec "Lighting
+      publish"). In a shot scene with lights (an HDRI skydome too):
+      Publish, Department Lighting, +, Publish. Check H has
+      `scenes\lighting\<login>\<shot>_<login>_lighting_v001.json` and the
+      HDRI in `sourceimages\<login>\`, and the ShotGrid Version is on the
+      Lighting task. Then in another shot: Build, Add to list, Lighting,
+      that shot, Type Lights, +, Build: same lights and render settings as
+      the Render Presets tool gives, the HDRI found, Keep/Remove asked.
+
 - [ ] **Hand test: who you are only ever comes from pipingHot's sign-in**
       (user 2026-12-09, Chris on his own machine). Built:
       `who()` = `publish_as`, else the sign-in's RMIT ID, else a refusal

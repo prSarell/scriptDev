@@ -61,11 +61,13 @@ pub = api.pub
 SOURCE_DEPARTMENTS = [(label, code, picker.ANY, True) for label, code in api.DEPARTMENTS]
 # Published for a shot itself, not an asset: its own come with it, and
 # Add to list's Shot side brings another shot's (user, 2026-11-12).
-SHOT_ITEMS = ("camera", "cache")
+SHOT_ITEMS = ("camera", "cache", "lights")
 # Add to list's Type dropdown, in order (user, 2026-11-25).
 # Cache first: when the shot has a cache, Type says Cache (user 2026-12-07:
-# "if there is a cache published this menu should say cache").
-SHOT_ITEM_TYPES = (("cache", "Cache"), ("camera", "Camera"))
+# "if there is a cache published this menu should say cache"). Lights: a
+# shot's Lighting publish (user 2026-12-09), offered only when Department is
+# Lighting, since only Lighting publishes it.
+SHOT_ITEM_TYPES = (("cache", "Cache"), ("camera", "Camera"), ("lights", "Lights"))
 # The list's columns. USD (spec §4h, 2026-11-23): tick to load a model or
 # environment as a USD stage instead of a Maya reference.
 COL_NAME, COL_TYPE, COL_DEPT, COL_VERSION, COL_USD, COL_KEYS, COL_IN, COL_STATUS = range(8)
@@ -411,6 +413,7 @@ class BuildShotTab(QtWidgets.QWidget):
         if self._target_shot and tuple(self._target_shot) == (film, seq, shot):
             return [p for p in self._published if p.get("kind") in SHOT_ITEMS
                     and (code is None
+                         or p.get("kind") == "lights" and code == api.LIGHTING_CODE
                          or p.get("kind") == "cache" and p.get("department", "anim") == code
                          or p.get("kind") == "camera" and any(
                              api._camera_published_from(f["map"]) == code
@@ -480,13 +483,15 @@ class BuildShotTab(QtWidgets.QWidget):
     def _item_label(p, count):
         if p.get("kind") == "cache":
             return p.get("label") or p["asset"]
+        if p.get("kind") == "lights":
+            return "lights"
         return "camera" if count == 1 else p["asset"]
 
     def _shot_entry(self, film, key, from_shot=None):
         """The published entry for a list key that's a shot's camera or
         cache, or None. from_shot: (seq, shot) if known."""
         h_root = self._get_roots()[0]
-        if not from_shot and key.startswith(api.CAMERA_TYPE + "/"):
+        if not from_shot and key.split("/")[0] in (api.CAMERA_TYPE, api.LIGHTS_TYPE):
             name = key.split("/")[1]
             seq = next((q for q, s in api.list_shots(h_root, film) if s == name), None)
             from_shot = (seq, name) if seq else None
@@ -573,6 +578,7 @@ class BuildShotTab(QtWidgets.QWidget):
             # "Cameras"), and its Final animation caches (one per item).
             self._published += api.list_shot_cameras(h_root, film, group, name)
             self._published += api.list_shot_caches(h_root, film, group, name)
+            self._published += api.list_shot_lights(h_root, film, group, name)
         self.picker.refill()
 
         shot_dir = self._shot_dir()
@@ -1095,6 +1101,11 @@ class BuildShotTab(QtWidgets.QWidget):
         if not self._same_film(film):
             return
         contents = self._dept_list(film, seq, shot, code)
+        if not contents and code == api.LIGHTING_CODE:
+            # A Lighting publish is the shot's lights, not a list (2026-12-09).
+            self.status.show_message("Lighting publishes lights, not a list: pick Type "
+                                     "Lights and press + to add %s's." % shot, ok=False)
+            return
         if not contents:
             self.status.show_message("%s hasn't published %s, so it has no list for it."
                                      % (label, shot), ok=False)
@@ -1213,7 +1224,8 @@ class BuildShotTab(QtWidgets.QWidget):
                     done, warning, old = api.build_asset(shot_dir, p,
                                                          p.get("chosen", p["latest"]),
                                                          usd=bool(p.get("usd_chosen")),
-                                                         replace=p in switching)
+                                                         replace=p in switching,
+                                                         ask_extra=self._ask_extra_lights)
                 except Exception as e:
                     warnings.append("%s: %s" % (label, e))
                     continue
@@ -1252,6 +1264,27 @@ class BuildShotTab(QtWidgets.QWidget):
         self.status.show_message(text, ok=not warnings)
         replaced += self._offer_other_shots(changed_rigs, shot_dir)
         self._offer_removal(replaced, shot_dir)
+
+    def _ask_extra_lights(self, extras, label):
+        """Lights in the scene that a lighting publish doesn't have: the
+        Render Presets tool's question (user 2026-12-09: Build gives "the
+        same result as using the lighting presets tool locally"). "remove",
+        "keep" or None (cancel)."""
+        shown = ", ".join(extras[:8]) + (" and %d more" % (len(extras) - 8)
+                                         if len(extras) > 8 else "")
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle("Build lighting")
+        box.setText("This shot has %d light(s) that aren't in %s:\n%s\n\nRemove them, so "
+                    "the shot's lights match the publish, or keep them as well?"
+                    % (len(extras), label, shown))
+        remove = box.addButton("Remove them", QtWidgets.QMessageBox.DestructiveRole)
+        keep = box.addButton("Keep them", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(keep)
+        box.exec()
+        clicked = box.clickedButton()
+        return "remove" if clicked is remove else "keep" if clicked is keep else None
 
     def _offer_other_shots(self, changed_rigs, shot_dir):
         """After a rig update or rollback: every shot follows by default

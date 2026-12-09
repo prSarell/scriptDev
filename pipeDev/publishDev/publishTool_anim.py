@@ -72,9 +72,10 @@ CACHE_FOLDER = {"abc": "alembic", "usd": "usd", "fbx": "fbx"}
 # What a shot publish is for: the stage dropdown (user, 2026-10-19). Layout
 # publishes the same as animation, approved on the Layout task, never with
 # caches. FX publishes what it simulated, like Animation (2026-12-01).
-# Lighting comes later. (label, code, live)
+# Lighting publishes the shot's lights and render settings
+# (publishTool_lighting, 2026-12-09). (label, code, live)
 PUBLISH_FOR = [("Layout", LAYOUT_CODE, True), ("Animation", ANIM_CODE, True),
-               ("Lighting", "lighting", False), ("FX", FX_CODE, True)]
+               ("Lighting", "lighting", True), ("FX", FX_CODE, True)]
 PUBLISH_FOR_LABELS = dict((c, l) for l, c, _ in PUBLISH_FOR)
 SHOT_CAMERA = "camera1"              # Build always makes the shot camera camera1
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")

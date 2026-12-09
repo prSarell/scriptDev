@@ -50,6 +50,11 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
    list** adds the picked department's list for the picked shot. Build
    writes no list to H; the shared list is gone. The dropdowns themselves
    are unchanged.
+   *Changed by the project lead, 2026-12-09* (spec "Lighting publish"):
+   the Shot side's **Type** has **Lights** (a shot's Lighting publish), for
+   Department Lighting only, since only Lighting publishes it. Any shot's
+   lighting builds into any shot. Lighting publishes no list: Load list
+   for Lighting says to use Type Lights.
 
 ## Design rules (the pipe's backbone)
 

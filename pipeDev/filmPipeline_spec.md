@@ -1564,6 +1564,39 @@ The tools are developed side by side:
         other shot publishes stay where they are. Also OPEN: light
         rigs for asset scenes (Modeling/LookDev) and whether Lighting
         publishes them too.
+      - **Lighting publish (DECIDED + BUILT 2026-12-09, hand test
+        pending).** The project lead's solution for sharing render
+        presets: "it requires a lighting publish for the preset to be
+        available for everyone. We can just use the build tool to add it
+        to the shot. the shelf tool can remain for the use of the
+        individual artists." Also: "lighting can be shared from any shot
+        to any shot"; "anyone can publish lights but only if they have
+        their department set as lighting"; "Building the published lights
+        with the build tool should give the same result as using the
+        lighting presets tool locally."
+        - **Publish** (`publishTool_lighting.py`): Department Lighting
+          (no longer greyed) on a shot scene adds one row, the shot's
+          lighting: the Render Presets tool's preset (every light, render
+          settings, AOVs; same capture, same format) to
+          `<shot>\scenes\lighting\<login>\<shot>_<login>_lighting_v###.json`,
+          made on scratch and sent to H, with a ShotGrid Version (movie
+          through camera1) on the shot's Lighting task. The lights'
+          textures (HDRI, gobo) are copied into the version's
+          `sourceimages\<login>\<file>\` and the preset points at them
+          through `$PIPE_SCRATCH`, as rig textures do; a missing one is
+          refused. Mesh lights can't travel (they need their mesh): a
+          warning names them. This is the light-rig publish above: lights
+          are published only under Lighting.
+        - **Build**: Add to list, Department Lighting, any shot, **Type
+          Lights**, +. Build pulls the publish and its textures to scratch
+          and applies it with the tool's own `renderPresets_api.apply` (one
+          undo), asking the tool's question about the shot's own lights
+          (Remove them / Keep them, Keep by default; Cancel applies
+          nothing). The scene remembers which version it has (fileInfo
+          `pipe_lights`). Tested: Build gives the same lights and render
+          settings as applying the preset with the tool.
+        - The mpLighting **Render Presets** tool stays personal, for
+          experimenting. Camera presets: not discussed, stay personal.
       - LEANING 2026-10-28 (user "not sure about this yet"): no separate
         texture publish. "Textures are part of look dev... look dev is
         really about develop textures with shaders." A LookDev publish

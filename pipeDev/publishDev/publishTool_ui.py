@@ -37,6 +37,7 @@ import publishTool_api as api
 import publishTool_camera as cam
 import publishTool_anim as anim
 import publishTool_env as env
+import publishTool_lighting as lighting
 import publishTool_outputs as outputs
 import pipeStudioLibrary as slib
 import pipePicker as picker
@@ -57,7 +58,8 @@ DEPT_LABELS[env.ENV_CODE] = env.ENV_LABEL       # an environment row is Modeling
 SHOT_PUBLISH = dict((code, live) for _, code, live in anim.PUBLISH_FOR)
 # The picker's Department dropdown: the pipe's department list, exactly,
 # whatever Asset or Shot says (LOCKED, user 2026-10-30, api.DEPARTMENTS).
-# Lighting can't publish a shot yet: listed, greyed out (FX can, 2026-12-01).
+# Lighting publishes the shot's lights and render settings (2026-12-09):
+# anyone can, with Department set to Lighting.
 PICKER_DEPARTMENTS = [(label, code, picker.ANY, SHOT_PUBLISH.get(code, True))
                       for label, code in api.DEPARTMENTS]
 # ShotSub frames for an environment published from a shot scene.
@@ -651,6 +653,8 @@ class PublishToolUI(QtWidgets.QDialog):
         if row["code"] == anim.ANIM_CODE:
             return anim.plan_anim(scene, *self._roots(), items=anim.classify(row["objects"]),
                                   publish_for=row["publish_for"])
+        if row["code"] == lighting.LIGHT_CODE:
+            return lighting.plan_lighting(scene, *self._roots())
         if row["code"] == env.ENV_CODE:
             env.check_environment()
             return env.plan_environment(scene, *self._roots(),
@@ -686,6 +690,8 @@ class PublishToolUI(QtWidgets.QDialog):
             objects = ", ".join(row["objects"]) if row["objects"] else "(whole scene)"
             if row["code"] == env.ENV_CODE:
                 objects = "(what's in %s)" % env.ENVIRONMENT_SET
+            elif row["code"] == lighting.LIGHT_CODE:
+                objects = "(every light, render settings and AOVs)"
             item = None
             if row["code"] == anim.ANIM_CODE:
                 try:
@@ -953,6 +959,21 @@ class PublishToolUI(QtWidgets.QDialog):
         self.status.show_message("\n".join([l for l in lines if l] + problems),
                                  ok=not problems)
 
+    def _add_lighting(self, shot):
+        """Shot scene, Department Lighting: one row publishing the scene's
+        lights, render settings and AOVs (publishTool_lighting, user
+        2026-12-09). Nothing to select: it's the whole scene's lighting."""
+        if any(r["code"] == lighting.LIGHT_CODE for r in self._rows):
+            self.status.show_message("The lighting is already in the list.", ok=False)
+            return
+        self._rows.append({"asset_type": "shot", "asset": shot, "code": lighting.LIGHT_CODE,
+                           "objects": [], "uuids": [], "type_label": lighting.TYPE_LABEL,
+                           "checked": True})
+        self._render_table()
+        self.status.show_message(
+            "Added %s's lighting: every light, the render settings and AOVs. Publish "
+            "shares it; Build adds it to any shot." % shot)
+
     def _add_environment(self, asset):
         """Shot scene: a row publishing environment_SET to the picked
         environment asset (spec §4c)."""
@@ -1082,6 +1103,8 @@ class PublishToolUI(QtWidgets.QDialog):
                     "%s for %s is published from that shot's own scene: open one of its "
                     "scenes first." % (label, name), ok=False)
                 return
+            if code == lighting.LIGHT_CODE:
+                return self._add_lighting(ctx["shot"])
             return self._add_selected_in_shot(ctx["shot"], code)
         if self.picker.film() != ctx["film"]:
             self.status.show_message("This scene is in %s, so it publishes to %s's assets."
@@ -1376,7 +1399,10 @@ class PublishToolUI(QtWidgets.QDialog):
                                        anim.PUBLISH_FOR_LABELS[row["publish_for"]])
                 review = self._review(label)
                 try:
-                    if row["code"] == cam.CAM_CODE:
+                    if row["code"] == lighting.LIGHT_CODE:
+                        plan = lighting.publish_lighting(scene, *self._roots(), notes=notes,
+                                                         review=review)
+                    elif row["code"] == cam.CAM_CODE:
                         plan = cam.publish_camera(scene, *self._roots(),
                                                   camera=row["objects"][0],
                                                   frame_count=frames, notes=notes,

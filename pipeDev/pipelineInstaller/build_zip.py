@@ -55,6 +55,7 @@ SCRIPTS = [
     ("pipeDev/publishDev", "publishTool_look.py"),
     ("pipeDev/publishDev", "pipeStudioLibrary.py"),
     ("pipeDev/publishDev", "publishTool_env.py"),
+    ("pipeDev/publishDev", "publishTool_lighting.py"),
     ("pipeDev/buildDev", "pipeEnv.py"),
     ("pipeDev/buildDev", "buildTool_api.py"),
     ("pipeDev/buildDev", "buildTool_ui.py"),
