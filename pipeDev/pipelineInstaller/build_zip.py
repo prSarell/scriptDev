@@ -57,6 +57,7 @@ SCRIPTS = [
     ("pipeDev/publishDev", "publishTool_env.py"),
     ("pipeDev/publishDev", "publishTool_lighting.py"),
     ("pipeDev/buildDev", "pipeEnv.py"),
+    ("pipeDev/pipelineInstaller", "shelfOrder.py"),   # shelves in work-flow order (2026-12-10)
     ("pipeDev/buildDev", "buildTool_api.py"),
     ("pipeDev/buildDev", "buildTool_ui.py"),
     ("pipeDev/buildDev", "shotRange.py"),     # Set Range: mpLayout, mpLighting + mpAnim shelves

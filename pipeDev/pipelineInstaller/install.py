@@ -44,6 +44,11 @@ _US_BLOCK = (
     "    import pipeEnv; pipeEnv.install()\n"
     "except Exception as _mpPipe_error:\n"
     "    print('mpPipe: PIPE_SCRATCH not set up: %s' % _mpPipe_error)\n"
+    "try:\n"
+    "    import maya.cmds as _mpPipe_cmds, shelfOrder\n"
+    "    _mpPipe_cmds.evalDeferred(shelfOrder.order, lowestPriority=True)\n"
+    "except Exception as _mpPipe_error:\n"
+    "    print('mpPipe: shelves not put in order: %s' % _mpPipe_error)\n"
     + _US_END + "\n")
 
 
@@ -91,6 +96,19 @@ def _build_shelf(config_path):
                          command=btn["command"], sourceType="python")
     cmds.saveAllShelves(top)
     return name, len(config["BUTTONS"])
+
+
+def _order_shelves():
+    """The shelves left to right in work-flow order (shelfOrder.py, just
+    copied into scripts/), saved so Maya opens with them that way."""
+    import importlib
+    try:
+        import shelfOrder
+        importlib.reload(shelfOrder)
+        shelfOrder.order()
+        cmds.saveAllShelves(mel.eval("$tmpVar=$gShelfTopLevel"))
+    except Exception as e:
+        print("mpPipe: shelves not put in order: %s" % e)
 
 
 def _patch_usersetup():
@@ -409,6 +427,7 @@ def _install(root):
     for icons_dir in icons_dirs:
         icons += _copy_all(icons_dir, _icons_dir(), ".png")
     shelves = [_build_shelf(config) for config in shelf_configs]
+    _order_shelves()
     shelf = ", ".join("%s (%d buttons)" % s for s in shelves)
     buttons = sum(n for _, n in shelves)
     usersetup, scratch_var = _patch_usersetup()

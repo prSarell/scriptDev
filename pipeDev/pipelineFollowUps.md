@@ -111,6 +111,16 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Shelves in work-flow order (user, 2026-12-10): built, hand test.**
+      mpPipe, mpModel, mpRig, mpLayout, mpAnim, mpFX, mpLighting, after
+      Maya's own (`shelfOrder.py`). Runs at the end of mpPipe's install and
+      at every Maya startup (mpPipe's userSetup block), because mpToolSet's
+      installer rebuilds mpAnim/mpRig/mpFX at the end again. Hand test:
+      reinstall mpPipe, check the tabs; restart Maya, still in order;
+      reinstall mpToolSet, restart, still in order. Students with
+      mpToolSet only (no pipe) keep its own order (mpAnim, mpRig, mpFX):
+      changing that needs a student release.
+
 - [ ] **Sky grey again in USD caches (found 2026-12-10, fixed, hand test).**
       SEQ010_010 anim v004's fieldB cache: the sky (surfaceShader + file)
       had only Arnold's material. In GUI Maya, Arnold's pass overwrites the
