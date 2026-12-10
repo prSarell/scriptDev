@@ -111,6 +111,23 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Pipe stats, step 1 (user, 2026-12-11): publishes record themselves.**
+      Every hfs.send with stats (Publish, renderSub's publish) adds one
+      JSON record to `<H>\_pipeStats\<yyyy-mm>\`: total and per-file
+      times, bytes, Drive requests by kind, storage kind, wifi/wired, the
+      login (from the sign-in only). Data for RMIT's storage decision. First
+      record (by hand): the 42 GB overnight render publish, 6 h 35 min,
+      about 6 s per file whatever its size; raw logs in the zip beside it.
+      Not yet: Build (downloads), tool load times, the viewer app. **No
+      server comparison until RMIT gives us a test server; the T7 isn't
+      one** (user, 2026-12-11). Hand test: publish anything, see the record.
+- [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
+      Parallel uploads + no re-listing per file (about 6 s per file now);
+      render.json last (it landed 90 min before the variance frames);
+      progress in Scout; resume instead of taking back 40 GB on a late
+      failure (changes "a half-sent publish never stays on H": ask);
+      fewer AOVs published (denoiser inputs are 31 of the 42 GB: ask).
+
 - [ ] **Shelves in work-flow order (user, 2026-12-10): built, hand test.**
       mpPipe, mpModel, mpRig, mpLayout, mpAnim, mpFX, mpLighting, after
       Maya's own (`shelfOrder.py`). Runs at the end of mpPipe's install and

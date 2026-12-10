@@ -1610,11 +1610,11 @@ def _whole_on_h(src, dst):
         return False
 
 
-def copy_to_h(info, dest):
+def copy_to_h(info, dest, stats=None):
     """Copy the version's files (and AOV subfolders) to dest on H, any kind
     of H (hfs.send: each added, checked whole - Google Drive by checksum -
     and locked). A folder left by an earlier copy that broke off is
-    finished, not duplicated."""
+    finished, not duplicated. stats: hfs.send's (a pipe stats record)."""
     pairs = []
     for name in _published_files(info):
         src, dst = os.path.join(info["folder"], name), os.path.join(dest, name)
@@ -1626,7 +1626,7 @@ def copy_to_h(info, dest):
             os.remove(dst)
         pairs.append((src, dst))
     try:
-        hfs.send(pairs)
+        hfs.send(pairs, stats=stats)
     except OSError as e:
         raise PublishError("%s\nPublish again to finish the copy." % e)
 
@@ -1708,7 +1708,9 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
             "The ShotGrid shot %s has no %s task, so this Version isn't on a task "
             "(staff: add a %s task to the shot)." % (ctx["shot"], TASK, TASK))
 
-    copy_to_h(info, result["dest"])
+    copy_to_h(info, result["dest"], {
+        "root": ctx["h_root"], "kind": "render publish", "login": ctx["login"],
+        "shot": ctx.get("shot"), "version": info["version"], "frames": len(frames)})
     info["published"] = {"at": _now(), "by": ctx["login"], "dest": result["dest"], "frames": frames}
     write_info(folder, info)
 

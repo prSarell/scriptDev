@@ -2207,12 +2207,13 @@ def _discard(folder):
         pass
 
 
-def send_to_h(stage, h_root, last=()):
+def send_to_h(stage, h_root, last=(), about=None):
     """Copy every file in stage to the same place under h_root and lock it.
     Adds only: if anything is already on H (someone published the same
     version at the same moment), nothing is copied. Files in last (H paths,
     e.g. the published scene) go last, so a version only shows up on H once
-    its other files are there. Returns the H paths written."""
+    its other files are there. Returns the H paths written. about: what
+    the publish is, for its pipe stats record (hfs.Record)."""
     pairs = []
     for dirpath, _, names in os.walk(stage):
         for name in names:
@@ -2224,7 +2225,7 @@ def send_to_h(stage, h_root, last=()):
     # Drive, Google's checksum) and locked; a half-sent publish is taken
     # back, never left on H.
     try:
-        return hfs.send(pairs)
+        return hfs.send(pairs, stats=dict(about or {}, root=h_root, kind="publish"))
     except hfs.HError as e:
         raise PublishError(str(e))
 
@@ -2254,7 +2255,9 @@ class Staged(object):
         _STAGES.remove((self.stage, self.h_root))
         try:
             if kind is None:
-                self.plan["sent"] = send_to_h(self.stage, self.h_root, self.last)
+                self.plan["sent"] = send_to_h(
+                    self.stage, self.h_root, self.last,
+                    {k: self.plan[k] for k in ("login", "code", "version") if k in self.plan})
         finally:
             reroot(self.plan, self.stage, self.h_root)
             _discard(self.stage)

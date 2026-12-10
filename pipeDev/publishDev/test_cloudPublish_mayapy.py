@@ -9,7 +9,7 @@ sent to Drive only when finished (scene last), versions counted on Drive,
 nothing left on Drive by a failed publish, and the shot list read from
 Drive for the picker.
 """
-import os, sys, shutil, tempfile
+import os, re, sys, shutil, tempfile
 
 import maya.standalone
 maya.standalone.initialize()
@@ -93,7 +93,8 @@ check("v001: the camera, its keys and map are on Drive in scenes\\layout\\scout\
 check("v001: the ABC for other software is on Drive too",
       os.path.join(folder, "cache", "alembic", "layout", "scout",
                    "SEQ010_120_scout_cam_v001.abc") in on_drive)
-uploads = [c[1] for c in store.calls if c[0] == "upload"]
+# (each publish then adds its pipe stats record to _pipeStats: not part of it)
+uploads = [c[1] for c in store.calls if c[0] == "upload" and not re.match(r"\d{8}_\d{6}_", c[1])]
 check("the camera scene goes up last (it only shows once the rest are there)",
       uploads[-1] == "SEQ010_120_scout_cam_v001.ma")
 check("everything is locked on Drive", all(i.get("locked") for i in store.items.values()
@@ -107,6 +108,10 @@ cam, scene = layout_scene()
 plan2 = publish(cam, scene)
 check("v002: the next version is counted from what's on Drive", plan2["version"] == 2)
 
+def _publishes(names):
+    return [n for n in names if not n.startswith("_pipeStats")]
+
+
 before = store.names()
 cam, scene = layout_scene()
 store.fail_upload.add("SEQ010_120_scout_cam_v003.ma")
@@ -116,7 +121,9 @@ try:
 except api.pub.PublishError as e:
     failed = str(e)
 check("an upload that fails: the publish fails and says so", failed and "nothing was published" in failed)
-check("... and nothing of v003 stays on Drive", store.names() == before)
+check("... and nothing of v003 stays on Drive", _publishes(store.names()) == _publishes(before))
+check("... and both publishes and the failure are in _pipeStats",
+      len([n for n in store.names() if n.startswith("_pipeStats")]) == 3)
 store.fail_upload.clear()
 cam, scene = layout_scene()
 check("so v003 is free for the next try", publish(cam, scene)["version"] == 3)

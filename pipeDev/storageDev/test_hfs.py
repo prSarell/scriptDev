@@ -137,6 +137,41 @@ except hfs.HError:
     check("plain files: never replaces, and sends nothing",
           not os.path.exists(os.path.join(hroot, "NWF_SHF", "b")))
 
+# -- pipe stats: one record per publish, on H, add-only --
+import json  # noqa: E402
+hfs.send([(cam, os.path.join(hroot, "NWF_SHF", "c", "cam_v001.ma")),
+          (keys, os.path.join(hroot, "NWF_SHF", "c", "k_v001.ma"))],
+         stats={"root": hroot, "kind": "publish", "login": "e131988", "version": 1})
+recs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(hroot, "_pipeStats")) for f in fs]
+rec = json.load(open(recs[0])) if len(recs) == 1 else {}
+check("stats: a publish adds one record to H\\_pipeStats\\<yyyy-mm>, named by login",
+      len(recs) == 1 and "e131988" in os.path.basename(recs[0])
+      and os.path.basename(os.path.dirname(recs[0])) == rec.get("started", "")[:7])
+check("stats: files, bytes, per-file times, where, storage, no file names",
+      rec.get("ok") and rec["file_count"] == 2 and rec["bytes"] == os.path.getsize(cam)
+      + os.path.getsize(keys) and len(rec["files"]) == 2 and rec["where"] == r"NWF_SHF\c"
+      and rec["storage"] == "drive" and "cam_v001" not in json.dumps(rec))
+try:
+    hfs.send([(cam, os.path.join(hroot, "NWF_SHF", "c", "cam_v001.ma"))],
+             stats={"root": hroot, "kind": "publish", "login": "e131988"})
+except hfs.HError:
+    pass
+recs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(hroot, "_pipeStats")) for f in fs]
+check("stats: a failed publish is recorded too, with its error",
+      len(recs) == 2 and any(not json.load(open(r))["ok"] and json.load(open(r))["error"]
+                             for r in recs))
+hfs.Record({"root": hroot}, [(cam, os.path.join(hroot, "x"))])
+hfs._count_request("GET", 0.5, 200)
+hfs._count_request("GET", 0.25, 503)
+check("stats: Drive requests counted by kind into the open record",
+      hfs._RECORDING[-1].requests == {"GET": [2, 0.75]} and hfs._RECORDING[-1].bad == 1)
+hfs._RECORDING[:] = []
+check("stats: storage kinds", [hfs.storage_kind(p) for p in (H, r"\\srv\H", r"G:\H")]
+      == ["gdrive", "server", "drive"])
+check("stats: a record that can't be written never fails the publish",
+      hfs.send([(cam, os.path.join(hroot, "NWF_SHF", "d", "cam_v001.ma"))],
+               stats={"root": os.path.join(cam, "not_a_folder"), "kind": "publish"}))
+
 hfs.use_cloud(None)
 for dirpath, _, files in os.walk(tmp):
     for n in files:

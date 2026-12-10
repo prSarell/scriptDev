@@ -281,6 +281,8 @@ def cloud():
     """The signed-in Google Drive H (signs in the first time)."""
     if "h" not in _CLOUD:
         import gdrive
+        if _count_request not in gdrive.LISTENERS:
+            gdrive.LISTENERS.append(_count_request)
         _CLOUD["h"] = CloudH(gdrive.Drive())
     return _CLOUD["h"]
 
@@ -467,12 +469,30 @@ def unlock_local(path):
     os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
 
 
-def send(pairs):
+def send(pairs, stats=None):
     """Add [(local file on scratch, H path)] to H in that order, each
     locked. Adds only: if any H path is already there, nothing is sent.
     If one fails, the ones this call already sent are taken back, so a
-    half-sent publish never stays on H. Returns the H paths written."""
+    half-sent publish never stays on H. Returns the H paths written.
+
+    stats: {"root": the H root, "kind": "publish", ...what it is} adds a
+    record of how long it took to <root>\\_pipeStats (see Record)."""
+    rec = Record(stats, pairs) if stats else None
+    try:
+        sent = _send(pairs, rec)
+    except Exception as e:
+        if rec:
+            rec.write(e)
+        raise
+    if rec:
+        rec.write(None)
+    return sent
+
+
+def _send(pairs, rec):
     there = [dst for _, dst in pairs if exists(dst)]
+    if rec:
+        rec.checked()
     if there:
         raise HError("Already on the H drive, so nothing was published (someone may "
                      "have published at the same moment; publish again):\n%s"
@@ -480,6 +500,7 @@ def send(pairs):
     sent, cloud_items, local_done = [], [], []
     try:
         for src, dst in pairs:
+            started = time.time()
             if is_cloud(dst):
                 cloud_items.append(cloud().add(src, dst))
             else:
@@ -490,6 +511,8 @@ def send(pairs):
                 local_done.append(dst)
                 lock_local(dst)
             sent.append(dst)
+            if rec:
+                rec.file(os.path.getsize(src), time.time() - started)
     except Exception as e:
         for dst in local_done:
             try:
@@ -502,3 +525,118 @@ def send(pairs):
         raise HError("Copying the publish to the H drive failed, so nothing was "
                      "published: %s" % e)
     return sent
+
+
+# ---------------------------------------------------------------------------
+# Pipe stats: how long H takes, as data for RMIT's storage decision
+# (project lead 2026-12-04: "actual data to send back to RMIT to help us
+# decide on the best way to set the pipe up"). One small record per
+# publish, added to <H root>\_pipeStats\<yyyy-mm>\ like any publish
+# (add-only), so every machine's records end up in one place.
+# ---------------------------------------------------------------------------
+
+STATS_FOLDER = "_pipeStats"
+_RECORDING = []         # the records being filled now (Drive requests go to each)
+
+
+def storage_kind(path):
+    """gdrive, server (a \\\\server\\share path) or drive."""
+    if is_cloud(path):
+        return "gdrive"
+    return "server" if str(path).startswith(("\\\\", "//")) else "drive"
+
+
+def _count_request(method, seconds, status):
+    """gdrive's listener: each request, timed, into the open records."""
+    for rec in list(_RECORDING):
+        n = rec.requests.setdefault(method, [0, 0.0])
+        n[0] += 1
+        n[1] += seconds
+        if not 200 <= int(status or 0) < 300:
+            rec.bad += 1
+
+
+def _network():
+    """wifi or wired (Windows; best effort, "" if unknown)."""
+    if os.name != "nt":
+        return ""
+    try:
+        import subprocess
+        out = subprocess.run(["netsh", "wlan", "show", "interfaces"], capture_output=True,
+                             text=True, timeout=5, creationflags=0x08000000).stdout
+        return "wifi" if re.search(r"^\s*State\s*:\s*connected", out, re.M | re.I) else "wired"
+    except Exception:       # noqa: BLE001
+        return ""
+
+
+class Record(object):
+    """How one send went: total and per-file times, bytes, Drive requests
+    by kind (where the time goes: data or per-file bookkeeping). Writing
+    it never fails a publish. No file names, and the login only from the
+    caller (the pipe's sign-in, never the computer's user)."""
+
+    def __init__(self, about, pairs):
+        about = dict(about)
+        self.root = about.pop("root")
+        self.kind = about.pop("kind", "publish")
+        self.started = time.time()
+        self.check_seconds = 0.0
+        self.files = []
+        self.requests = {}
+        self.bad = 0
+        where = ""
+        try:
+            dsts = [d for _, d in pairs]
+            common = os.path.commonpath(dsts) if len(dsts) > 1 else os.path.dirname(dsts[0])
+            where = os.path.relpath(common, self.root)
+        except (ValueError, IndexError):
+            pass
+        self.data = {"kind": self.kind, "about": about, "where": where,
+                     "storage": storage_kind(self.root),
+                     "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(self.started)),
+                     "machine": _safe(os.environ.get("COMPUTERNAME") or ""),
+                     "network": _network()}
+        _RECORDING.append(self)
+
+    def checked(self):
+        self.check_seconds = time.time() - self.started
+
+    def file(self, size, seconds):
+        self.files.append([size, round(seconds, 2)])
+
+    def write(self, error):
+        if self in _RECORDING:
+            _RECORDING.remove(self)
+        self.data.update({
+            "ok": error is None, "error": str(error)[:500] if error else "",
+            "seconds": round(time.time() - self.started, 1),
+            "check_seconds": round(self.check_seconds, 1),
+            "file_count": len(self.files), "bytes": sum(s for s, _ in self.files),
+            "files": self.files,          # [bytes, seconds] in the order sent
+            "requests": {m: [n, round(s, 1)] for m, (n, s) in sorted(self.requests.items())},
+            "bad_requests": self.bad})
+        try:
+            return add_record(self.root, self.data, self.started)
+        except Exception as e:      # noqa: BLE001 (stats never break a publish)
+            print("Pipe stats not recorded: %s" % e)
+
+
+def _safe(text):
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", str(text)).strip("-")
+
+
+def add_record(root, data, when=None):
+    """Add one stats record (a dict) to <root>\\_pipeStats\\<yyyy-mm>\\."""
+    import tempfile
+    import uuid
+    t = time.localtime(when or time.time())
+    name = "_".join(p for p in (time.strftime("%Y%m%d_%H%M%S", t), _safe(data.get("about", {}).get("login", "")),
+                                _safe(data.get("kind", "")), uuid.uuid4().hex[:6]) if p) + ".json"
+    temp = tempfile.mkdtemp(prefix="pipeStats_")
+    local = os.path.join(temp, name)
+    try:
+        with open(local, "w", encoding="utf-8") as f:
+            json.dump(data, f, separators=(",", ":"))
+        return send([(local, os.path.join(root, STATS_FOLDER, time.strftime("%Y-%m", t), name))])[0]
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)

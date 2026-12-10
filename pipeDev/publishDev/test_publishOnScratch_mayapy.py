@@ -39,8 +39,8 @@ def under(path, root):
 
 
 def h_files():
-    return sorted(os.path.relpath(os.path.join(d, f), H)
-                  for d, _, fs in os.walk(H) for f in fs)
+    return sorted(os.path.relpath(os.path.join(d, f), H) for d, _, fs in os.walk(H)
+                  for f in fs if "_pipeStats" not in d)   # each publish's stats record
 
 
 staging_parent = os.path.join(S, api.STAGING_FOLDER)
@@ -135,7 +135,8 @@ check("the scene file and its texture are on H",
 check("sent files are locked (read-only) on H",
       all(not os.access(p, os.W_OK) for p in plan["sent"]))
 check("the published scene was the last file copied to H",
-      os.path.normcase(copy_order[-1]) == os.path.normcase(h_dest))
+      os.path.normcase([p for p in copy_order if "_pipeStats" not in p][-1])
+      == os.path.normcase(h_dest))
 check("the staging folder is gone from scratch", not os.path.exists(staging_parent))
 cmds.file(new=True, force=True)
 cmds.file(h_dest, open=True, force=True)

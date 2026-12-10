@@ -47,9 +47,17 @@ class DriveError(RuntimeError):
 # small): where the pipe waits on Drive, and the gaps where it doesn't.
 LOG_PATH = os.path.join(os.environ.get("TEMP") or os.path.expanduser("~"), "pipe_gdrive.log")
 _log_lock = threading.Lock()
+# Called with (method, seconds, status) after every request: hfs counts
+# them into the pipe stats record of the publish they belong to.
+LISTENERS = []
 
 
 def log_request(method, url, seconds, status, size=0):
+    for listen in list(LISTENERS):
+        try:
+            listen(method, seconds, status)
+        except Exception:   # noqa: BLE001 (stats never break the pipe)
+            pass
     try:
         with _log_lock:
             if os.path.isfile(LOG_PATH) and os.path.getsize(LOG_PATH) > 5 * 1024 * 1024:
