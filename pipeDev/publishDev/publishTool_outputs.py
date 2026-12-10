@@ -391,6 +391,12 @@ def add_preview_materials(path, preview_path):
     from pxr import Usd, Sdf, UsdShade
     stage = Usd.Stage.Open(path.replace("\\", "/"))
     preview_stage = Usd.Stage.Open(preview_path.replace("\\", "/"))
+    # An unlit sky (surfaceShader) comes out of the preview pass wired
+    # straight to its texture, not a surface, and Arnold's pass overwrote
+    # the cache's copy, so neither fix took it (fieldB's sky grey in
+    # SEQ010_010 anim v004, 2026-12-10): the unlit surface goes in on the
+    # preview side first (in memory), then it's merged like any other.
+    unlit_materials(preview_stage)
     preview = preview_stage.GetRootLayer()
     layer = stage.GetRootLayer()
 

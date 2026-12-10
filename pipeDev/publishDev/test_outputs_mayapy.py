@@ -325,6 +325,65 @@ _m3 = UsdShade.Material(_st3.GetPrimAtPath("/mtl/dressSG2"))
 check("... the face set's material now has a viewport surface",
       str(_m3.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPath())
       == "/mtl/dressSG2/preview/dress")
+# An unlit sky (Maya surfaceShader + file) with Arnold loaded (fieldB's sky,
+# SEQ010_010 anim v004, 2026-12-10): Arnold's pass overwrites the file prim
+# with arnold:image, and the preview pass wires the material's surface
+# straight to its UsdUVTexture, which isn't a surface. Neither fix took it
+# (the sky came into Lighting grey): the preview side gets the unlit
+# UsdPreviewSurface first, then it's merged in like any other.
+_cache4, _prev4 = os.path.join(_d, "c4.usda"), os.path.join(_d, "p4.usda")
+open(_cache4, "w").write("""#usda 1.0
+def Mesh "sky" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/skySG>
+}
+def Scope "mtl" {
+    def Material "skySG" {
+        token outputs:arnold:surface.connect = </mtl/skySG/skySS.outputs:out>
+        token outputs:surface.connect = </mtl/skySG/skyFile.outputs:surface>
+        def Shader "skySS" {
+            uniform token info:id = "arnold:standard_surface"
+            color3f inputs:emission_color.connect = </mtl/skySG/skyFile.outputs:out>
+            token outputs:out
+        }
+        def Shader "skyFile" {
+            uniform token info:id = "arnold:image"
+            asset inputs:filename = @sky.png@
+            color3f outputs:out
+            token outputs:surface
+        }
+    }
+}
+""")
+open(_prev4, "w").write("""#usda 1.0
+def Mesh "sky" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </mtl/skySG>
+}
+def Scope "mtl" {
+    def Material "skySG" {
+        token outputs:surface.connect = </mtl/skySG/skyFile.outputs:surface>
+        def Shader "skyFile" {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @sky.png@
+            float3 outputs:rgb
+            token outputs:surface
+        }
+    }
+}
+""")
+check("an unlit sky with Arnold loaded: the preview pass's sky is merged in",
+      out.add_preview_materials(_cache4, _prev4) == ["skySG"])
+_st4 = Usd.Stage.Open(_cache4)
+_m4 = UsdShade.Material(_st4.GetPrimAtPath("/mtl/skySG"))
+_surf4 = _m4.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPrim()
+_em4 = UsdShade.Shader(_surf4).GetInput("emissiveColor").GetConnectedSources()[0][0].source.GetPrim()
+check("... surface -> an unlit UsdPreviewSurface, the sky texture as its emission",
+      str(_surf4.GetPath()) == "/mtl/skySG/preview/unlit"
+      and UsdShade.Shader(_surf4).GetIdAttr().Get() == "UsdPreviewSurface"
+      and str(_em4.GetPath()) == "/mtl/skySG/preview/skyFile"
+      and UsdShade.Shader(_em4).GetIdAttr().Get() == "UsdUVTexture")
+check("... and Arnold's sky is untouched",
+      str(_m4.GetOutput("arnold:surface").GetConnectedSources()[0][0].source.GetPath())
+      == "/mtl/skySG/skySS")
 
 print("\n%d/%d passed" % (sum(ok), len(ok)))
 shutil.rmtree(base, ignore_errors=True)
