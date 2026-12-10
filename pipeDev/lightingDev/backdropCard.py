@@ -20,9 +20,13 @@ The card:
       whatever drives the plane's frame. The image file, colour/alpha gain
       and centre are copied when the tool runs (Arnold misreads gains
       connected from an image plane): run it again after changing them.
-    - an unlit surfaceShader fed by a file texture: what you see in the
-      viewport is what Arnold renders, lights don't touch it. Transparent
-      where the image has alpha (display mode RGBA).
+    - an unlit Standard Surface: no base or specular, the file texture as
+      its emission (and its alpha as opacity where the image has alpha,
+      display mode RGBA). What you see in the viewport is what Arnold
+      renders, lights don't touch it. Not a surfaceShader (2026-12-10):
+      USD has no translation for that, so the sky came into USD caches
+      grey; a Standard Surface exports to USD as a UsdPreviewSurface with
+      the image as its emission, which every USD reader draws.
     - visible to the camera only: no shadows, not in reflections,
       refractions, GI or volumes, so it can't change the shot's lighting.
 The image plane is hidden, not deleted. Running the tool again on the
@@ -219,10 +223,26 @@ def _tag(node, attr, target):
     cmds.connectAttr(target + ".message", "%s.%s" % (node, attr), force=True)
 
 
+# The unlit Standard Surface: nothing but emission.
+UNLIT = {"base": 0.0, "specular": 0.0, "emission": 1.0}
+
+
+def _wire(src, shader, alpha):
+    """A texture into the unlit shader: its colour as the emission, its
+    alpha (RGBA display) as the opacity."""
+    cmds.connectAttr(src + ".outColor", shader + ".emissionColor")
+    if alpha and cmds.objExists(src + ".outAlpha"):
+        for c in "RGB":
+            cmds.connectAttr(src + ".outAlpha", shader + ".opacity" + c)
+
+
 def _shading(ip, base):
-    """surfaceShader <- file (or the image plane's texture). Returns (shading
-    group, shader, file, place2d); file and place2d are None for a texture."""
-    shader = cmds.shadingNode("surfaceShader", asShader=True, name=base + "_SS")
+    """Unlit Standard Surface <- file (or the image plane's texture). Returns
+    (shading group, shader, file, place2d); file and place2d are None for a
+    texture."""
+    shader = cmds.shadingNode("standardSurface", asShader=True, name=base + "_SS")
+    for attr, value in UNLIT.items():
+        cmds.setAttr("%s.%s" % (shader, attr), value)
     sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=base + "_SG")
     cmds.connectAttr(shader + ".outColor", sg + ".surfaceShader")
     alpha = cmds.getAttr(ip + ".displayMode") == RGBA
@@ -231,9 +251,7 @@ def _shading(ip, base):
         if not src:
             raise CardError("%s is set to Texture but has no texture connected."
                             % ip.split("|")[-1])
-        cmds.connectAttr(src[0] + ".outColor", shader + ".outColor")
-        if alpha and cmds.objExists(src[0] + ".outTransparency"):
-            cmds.connectAttr(src[0] + ".outTransparency", shader + ".outTransparency")
+        _wire(src[0], shader, alpha)
         return sg, shader, None, None
 
     tex = cmds.shadingNode("file", asTexture=True, isColorManaged=True, name=base + "_file")
@@ -269,9 +287,7 @@ def _shading(ip, base):
             cmds.setAttr(place + ".offsetU", float(ox) / w)
             cmds.setAttr(place + ".offsetV", float(oy) / h)
 
-    cmds.connectAttr(tex + ".outColor", shader + ".outColor")
-    if alpha:
-        cmds.connectAttr(tex + ".outTransparency", shader + ".outTransparency")
+    _wire(tex, shader, alpha)
     return sg, shader, tex, place
 
 

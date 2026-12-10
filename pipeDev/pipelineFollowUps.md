@@ -111,6 +111,24 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ## PICK UP HERE: 2026-12-01 (UDIMs)
 
+- [ ] **Sky grey again in USD caches (found 2026-12-10, fixed, hand test).**
+      SEQ010_010 anim v004's fieldB cache: the sky (surfaceShader + file)
+      had only Arnold's material. In GUI Maya, Arnold's pass overwrites the
+      file prim, so `unlit_materials` didn't see a texture. And the preview
+      pass wires the surface straight to the texture, so
+      `add_preview_materials` skipped it as having no surface. Now the
+      preview side gets the unlit surface first. Texture path on v004 is
+      fine. Hand test: in GUI Maya, publish SEQ010_010 Animation with USD
+      again (v005) and Build it in Lighting: the sky is textured. v004
+      stays grey (H is add-only).
+      **Backdrop Card now builds a Standard Surface** (base 0, specular 0,
+      emission 1, image -> emission colour, alpha -> opacity) instead of a
+      surfaceShader, so cards reach USD without the fix-up (user,
+      2026-12-10). Arnold render matches the old card pixel for pixel,
+      light doesn't touch it. Hand test in GUI Maya: the viewport looks
+      the same as the old card. Existing cards (fieldB's sky) change only
+      when the tool is run on them again and the model is republished.
+
 - [ ] **START HERE 2026-12-02: the dress still explodes at 1001.** Anim
       v023's dress cache (published 17:37 as Animation, 971-1091, preroll
       30 / post-roll 10, export started at the sim's own start 971) shows

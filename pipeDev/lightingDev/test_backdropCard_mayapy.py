@@ -63,9 +63,11 @@ check("the image plane is hidden, not deleted", cmds.objExists(ip) and not cmds.
 
 sg = cmds.listConnections(shape, type="shadingEngine")[0]
 shader = cmds.listConnections(sg + ".surfaceShader")[0]
-tex = cmds.listConnections(shader + ".outColor", source=True, destination=False)[0]
-check("unlit: a surfaceShader fed by a file texture",
-      cmds.nodeType(shader) == "surfaceShader" and cmds.nodeType(tex) == "file")
+tex = cmds.listConnections(shader + ".emissionColor", source=True, destination=False)[0]
+check("unlit: a Standard Surface with no base or specular, the file texture as its emission",
+      cmds.nodeType(shader) == "standardSurface" and cmds.nodeType(tex) == "file"
+      and cmds.getAttr(shader + ".base") == 0 and cmds.getAttr(shader + ".specular") == 0
+      and cmds.getAttr(shader + ".emission") == 1)
 check("the texture shows the image plane's image and colour space",
       cmds.getAttr(tex + ".fileTextureName") == sky and cmds.getAttr(tex + ".colorSpace") == "Raw"
       and cmds.getAttr(tex + ".ignoreColorSpaceFileRules"))
@@ -82,20 +84,42 @@ check("camera only: no shadows, reflections, refractions, GI or volume",
       and flags["visibleInReflections"] == 0 and flags["visibleInRefractions"] == 0
       and flags.get("aiVisibleInDiffuseReflection", 0) == 0 and flags.get("aiVisibleInSpecularReflection", 0) == 0
       and flags.get("aiVisibleInDiffuseTransmission", 0) == 0 and flags.get("aiVisibleInVolume", 0) == 0)
-check("RGBA display: transparent where the image is", cmds.isConnected(tex + ".outTransparency", shader + ".outTransparency")
+check("RGBA display: transparent where the image is",
+      all(cmds.isConnected(tex + ".outAlpha", shader + ".opacity" + c) for c in "RGB")
       and not cmds.getAttr(shape + ".aiOpaque"))
+
+# --- USD (2026-12-10: a surfaceShader sky came into USD caches grey) ----------
+cmds.loadPlugin("mayaUsdPlugin", quiet=True)
+_usd = os.path.join(tmp, "card.usda").replace("\\", "/")
+cmds.select(card)
+cmds.mayaUSDExport(file=_usd, selection=True, shadingMode="useRegistry",
+                   convertMaterialsTo=["UsdPreviewSurface"], exportUVs=True)
+from pxr import Usd, UsdShade
+_st = Usd.Stage.Open(_usd)
+_mat = [UsdShade.Material(p) for p in _st.Traverse() if p.IsA(UsdShade.Material)][0]
+_surf = UsdShade.Shader(_mat.GetSurfaceOutput().GetConnectedSources()[0][0].source.GetPrim())
+_em = _surf.GetInput("emissiveColor").GetConnectedSources()[0]
+_op = _surf.GetInput("opacity").GetConnectedSources()[0]
+check("USD: a UsdPreviewSurface, the image as its emission and its alpha as opacity",
+      _surf.GetIdAttr().Get() == "UsdPreviewSurface"
+      and tuple(_surf.GetInput("diffuseColor").Get()) == (0, 0, 0)
+      and _em and UsdShade.Shader(_em[0].source.GetPrim()).GetIdAttr().Get() == "UsdUVTexture"
+      and _op and _op[0].sourceName == "a")
+cmds.select(xf)
 
 # run again (the plane is hidden now), then from the card itself
 again = bc.convert([xf])
 check("running again rebuilds the card, no duplicates",
-      len(cmds.ls("skyPlane_backdrop*", type="transform")) == 1 and len(cmds.ls(type="surfaceShader")) == 1
+      len(cmds.ls("skyPlane_backdrop*", type="transform")) == 1
+      and len(cmds.ls("skyPlane_backdrop_SS*", type="standardSurface")) == 1
       and len(cmds.ls("skyPlane_backdrop_file*", type="file")) == 1)
 from_card = bc.convert([again[0]])
 check("selecting the card rebuilds it too", from_card and len(cmds.ls("skyPlane_backdrop*", type="transform")) == 1)
 cmds.undo()
 check("one undo takes back a whole run (one card and its network, as before)",
       len(cmds.ls("skyPlane_backdrop*", type="transform")) == 1
-      and len(cmds.ls("skyPlane_backdrop_file*", type="file")) == 1 and len(cmds.ls(type="surfaceShader")) == 1)
+      and len(cmds.ls("skyPlane_backdrop_file*", type="file")) == 1
+      and len(cmds.ls("skyPlane_backdrop_SS*", type="standardSurface")) == 1)
 
 # RGB display: opaque
 cmds.setAttr(ip + ".displayMode", 2)
@@ -103,7 +127,7 @@ card = bc.convert([xf])[0]
 shape = cmds.listRelatives(card, shapes=True, fullPath=True)[0]
 shader = cmds.listConnections(cmds.listConnections(shape, type="shadingEngine")[0] + ".surfaceShader")[0]
 check("RGB display: opaque", cmds.getAttr(shape + ".aiOpaque")
-      and not cmds.listConnections(shader + ".outTransparency", source=True, destination=False))
+      and not cmds.listConnections(shader + ".opacityR", source=True, destination=False))
 
 # --- an image sequence: the card's frame follows the plane's driver ------------
 cmds.setAttr(ip + ".useFrameExtension", 1)      # Maya adds its own frame expression
