@@ -172,6 +172,17 @@ for frame, written in ((4, 37050.0), (5, 37060.0)):
 check("a restart's (or a pause's) gap doesn't count as frame time",
       rs.timing(fake)["per_frame"] == 10.0)
 os.remove(rs.frame_path(fake["folder"], "t", 5)); os.remove(rs.frame_path(fake["folder"], "t", 4))
+# Frames that get heavier through the shot: 25 at 10 s, then 15 at 30 s.
+heavy = dict(fake, folder=tempfile.mkdtemp(prefix="rs_heavy_"), frames=list(range(1, 101)))
+written = 1030.0
+for frame in range(1, 42):
+    open(rs.frame_path(heavy["folder"], "t", frame), "w").close()
+    os.utime(rs.frame_path(heavy["folder"], "t", frame), (written, written))
+    written += 10.0 if frame <= 25 else 30.0
+check("the whole render's pace is its typical frame (for the shot's history)",
+      rs.timing(heavy)["per_frame"] == 10.0)
+check("time left goes by the newest frames' pace, so heavier frames are caught up with",
+      rs.time_left(heavy, running=False) == (100 - 41) * 30.0)
 os.remove(rs.frame_path(fake["folder"], "t", 3)); os.remove(rs.frame_path(fake["folder"], "t", 2))
 one = rs.timing(fake)
 check("one finished frame: its own time (last write - created), loading kept apart",

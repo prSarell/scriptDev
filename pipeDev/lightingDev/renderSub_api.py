@@ -944,7 +944,10 @@ def _created(path):
     return birth if birth else (st.st_ctime if os.name == "nt" else None)
 
 
-def timing(info, running=False):
+RECENT_FRAMES = 20      # time left goes by the newest frames' pace
+
+
+def timing(info, running=False, recent=None):
     """{"done", "per_frame", "startup"} in seconds from the finished frames,
     or None before the first one finishes. A frame finishes at its file's
     last write. per_frame = the typical (median) gap between one finished
@@ -953,7 +956,10 @@ def timing(info, running=False):
     pause, don't count (2026-12-10: a restart showed 4 days for a 5-hour
     render, its first frames being from the night before); with only one finished, that
     frame's own time (last write minus creation). startup = loading Maya
-    and the scene before the first frame started."""
+    and the scene before the first frame started. recent: only the newest
+    gaps count (time left: frames that get heavier through the shot are
+    caught up with; 2026-12-10 "we need to be delivering accurate render
+    time predictions")."""
     if running:
         done = frame_files(info)[:-1]
     else:
@@ -963,7 +969,7 @@ def timing(info, running=False):
     ends = sorted(os.path.getmtime(p) for p in done)
     created = _created(done[0])
     if len(ends) > 1:
-        gaps = sorted(b - a for a, b in zip(ends, ends[1:]))
+        gaps = sorted([b - a for a, b in zip(ends, ends[1:])][-(recent or len(ends)):])
         middle = len(gaps) // 2
         per_frame = gaps[middle] if len(gaps) % 2 else (gaps[middle - 1] + gaps[middle]) / 2
     else:
@@ -974,7 +980,7 @@ def timing(info, running=False):
 
 def time_left(info, running=True):
     """Seconds until the render finishes, or None until a frame is done."""
-    t = timing(info, running)
+    t = timing(info, running, recent=RECENT_FRAMES)
     return None if not t else (len(info["frames"]) - t["done"]) * t["per_frame"]
 
 
