@@ -66,6 +66,8 @@ each department." So:
 - **Final publish**: the same publish, plus that department's caches/outputs.
   It happens when the department's approval is in place (for shots, an
   Approved Version on the Final task, 2026-10-19).
+  **Changed 2026-11-24 for Animation:** the caches are a tick on the
+  Animation row (ABC, USD), not an approval; see §4k.
 - Approval gates nothing except those caches/outputs.
 
 The original 2026-10 plan, kept for history: once the shot is approved, the
@@ -124,11 +126,17 @@ production-type code:
 
 | Code | Meaning |
 |------|---------|
-| `SHF` | short film |
-| `GSF` | group short film |
-| `CLA` | class assignment |
+| `SHF` | film (short film) |
+| `CLA` | class |
+| `MP` | major project (added 2026-12-02 as `MAJ`; `MP` from 2026-12-07, as on the Maya shelves) |
+| `WIL` | WIL: RMIT's student programme with real-world clients (added 2026-12-07) |
+| `PHD` | a PhD research project (added 2026-12-07) |
+| `RSH` | any research project (added 2026-12-07) |
+| `GSF` | group short film (no longer offered; old names still read) |
 
-More codes will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
+pipingHot's New project asks for one of the first six (user 2026-12-02:
+"define if the project is a class a film or major project"; WIL, PHD, RSH
+added 2026-12-07). More codes will be added as needed. Example: `NWF_SHF` = *Not Worth Fixing*,
 short film.
 
 **Naming style:** folder names are camelCase (`davinciResolve`,
@@ -164,11 +172,39 @@ NWF_SHF\                                 <- film folder (organising only)
     cuts\
     edl\
     shotgridMovs\
-  substancePainter\                      <- empty, structure TBD
+  substancePainter\
+    assets\<type>\<asset>\               <- mirrors maya\assets; empty on H (see below)
+    sequences\<SEQ>\<SHOT>\              <- mirrors maya\sequences; empty on H
   toonBoom\                              <- empty, structure TBD
   tvPaint\                               <- empty, structure TBD
   unreal\                                <- empty, structure TBD
 ```
+
+**RULE (user, 2026-11-30): the same big picture in every software
+folder.** Every software folder (`afterEffects`, `blender`,
+`davinciResolve`, `dragonframe`, `houdini`, `maya`, `photoshop`, `premiere`,
+`substancePainter`, `toonBoom`, `tvPaint`, `unreal`) has
+`assets\<type>\<asset>\` and `sequences\<SEQ>\<SHOT>\`, not just `maya\`.
+"we need the assets sequences folder structure in ever folder not just maya.
+THe only difference is that only maya needs to deal with maya projects all
+the other softwares will have their own requirements but we need the same
+big picture structure for every piece of software". What goes inside an
+asset or shot folder is up to each software (only Maya makes Maya
+projects); the extra folders a software already has (`cuts\`, `edl\`,
+`shotgridMovs\`, `studioLibrary\`) stay beside `assets\` and `sequences\`.
+This supersedes "empty, structure TBD" in the tree below, and the desktop
+tool (h_sync) must lay it down for every software, not only Substance
+Painter.
+
+**Reference build (approved 2026-11-30, "this is how it needs to be going
+forward for the desktop tool"):** the clean NWF_SHF skeleton made for the
+SharePoint H. Every software folder has `assets\<type>\` (character,
+environment, prop, vehicle) and `sequences\<SEQ>\<SHOT>\` for every
+ShotGrid shot. Under `maya\` each shot is a clean Maya project
+(`workspace.mel` and Maya's default folders, including
+`scenes\anim|edits|fx|layout|lighting`, no login folders); under every
+other software the shot folder is empty. `pipeline.json` is the only other
+file. Studio Library's per-shot folders are added with the assets.
 
 **Maya:** each **shot and asset is its own Maya project**, with its own
 `workspace.mel` and Maya's default project folders. They're created with
@@ -772,6 +808,23 @@ The tools are developed side by side:
     line says which namespaces were taken off. A whole-scene publish with
     namespaces is exported; a clean one is still copied. Name clashes
     while stripping get Maya's usual number (`lambert7` → `lambert8`).
+    **Superseded (review #7, 2026-10-30):** a clash refuses the publish
+    instead (a renamed DNA node breaks with no error). **2026-11-12
+    (DECIDED + built):** unassigned shaders don't count, since they're
+    never published (user: "the shaders connected to models in the scene
+    should be published 100% but if the shader is not connected to a mesh
+    of some description it can be excluded from the publish"). A real
+    clash still refuses, and the red popup offers **Fix Namespace
+    Clashes** (user: "can the pipe offer to correct the namespace clashes
+    for the student?"). The popup lists what it will do to the working
+    scene: animation curves that drive nothing are deleted (unlocked
+    first); anything in use, shaders on meshes included, is renamed with
+    its namespace folded in (`tuft_002:fieldA:lambert_ground` →
+    `tuft_002_fieldA_lambert_ground`), and the node it clashed with is never
+    touched. MetaHuman DNA nodes are left for the student. Empty namespaces
+    are removed; one Ctrl+Z undoes it. The student then publishes again.
+    A namespace clash never reaches a publish (user: "We don't want name
+    space clashes in publish").
   - **Build Shot always uses the clean namespace** (`backpack:`). An empty
     leftover namespace is removed first. One still holding nodes is
     explained ("already used in this scene by ..."), never turned into
@@ -913,6 +966,36 @@ The tools are developed side by side:
     sharing unchanged textures between versions (each version recording
     which files it uses) stays on the table, as does everything else
     about storage.
+  - **Substance Painter folders (DECIDED 2026-11-19, user):**
+    - Assets and shots ("we do need shot folders for substance not just
+      assets", replacing "assets only for now" the same day):
+      `<film>\substancePainter\assets\<type>\<asset>\` and
+      `sequences\<SEQ>\<SHOT>\`, mirroring `maya\`. h_sync builds one for
+      every asset and shot with a Maya folder.
+    - Painter works **on scratch only**. The folders exist on H only so
+      the Project Tool's Update Scratch copies them down; nothing from
+      Painter is published on its own. "Any textures that get published
+      will happen via maya model asset publish - unless there's a good
+      reason not to do this."
+    - Publish: textures are stored in the asset's `sourceimages\` on H
+      (already built: `sourceimages\<login>\<published name>\`). Build:
+      they're pulled into the shot's scratch `maya\publish\` folder
+      (already built).
+    - A per-artist folder inside each asset's Substance folder: yes. It
+      will be made by the desktop tool when that is developed.
+    - OPEN: where Painter exports to on scratch before the publish (e.g.
+      the Maya asset's scratch `sourceimages\`); the inner folders
+      (mesh, `.spp`); export preset and naming; a shared Painter shelf.
+    - OPEN: the `.spp` is never on H, so it's lost if scratch is, and
+      nobody else can pick up the texturing. Fine for now?
+    - DECIDED 2026-11-19: Painter textures "initially come from modeling
+      then go to look dev". The model publish carries the first set; the
+      LookDev artist builds from that publish, takes the textures on, and
+      the LookDev publish carries the render set.
+    - OPEN: if LookDev keeps painting, they need the modeler's `.spp`,
+      which is only on the modeler's scratch. Publish the `.spp` with the
+      model (in its version folder on H)? Are the model's Painter textures
+      full resolution or the low-res placeholders above?
   - SUGGESTION from the user (on hold): put textures in `sourceimages`, in
     a structure that mirrors the assets folder. Before choosing a folder
     layout, look closely at how Substance Painter exports shaders and
@@ -1142,6 +1225,8 @@ The tools are developed side by side:
     §1 still holds (nobody saves to the server by hand).
     - ~~OPEN: exactly what lands there~~ — **DECIDED 2026-10-15** (the
       user's answers):
+      - **SUPERSEDED 2026-11-23 by §4g** (publishes go in
+        `scenes\<department>\<login>\`, the same path as scratch).
       - **Publishes are personal.** The versioned publish goes in
         `scenes\<login>\` on the H drive, and the login is in the file
         name: `EAP_010_010_s1234567_anim_v003.ma`. The user: this is
@@ -1199,6 +1284,9 @@ The tools are developed side by side:
       dev machine publishes as `e131988`. The existing `scout` publishes on
       the T7 stay as they are (user: "going forward we will just publish
       on the pipe for future assets"): not renamed or migrated.
+      **Superseded 2026-12-09:** `who()` is `publish_as`, else the
+      pipingHot sign-in's RMIT ID, else a refusal. `shotgrid_as` and the
+      Windows login no longer name anything (Chris's machine).
     - **Asset working folders (DECIDED + BUILT 2026-10-28):** every asset's
       `scenes\` has `model\`, `rig\` and `lookDev\` (named by department
       code), each with a folder per person: `scenes\rig\e131988\`. On the
@@ -1230,8 +1318,194 @@ The tools are developed side by side:
         people's `v003` would collide: versions are per person). Caches
         published before this (SEQ010_140's first final, 2026-10-28) stay
         where they are.
-      - **Render output (DECIDED, not built):** `images\lighting\<login>\`,
-        made when the render build exists.
+      - **Render output (DECIDED, BUILT 2026-11-13 as renderSub):**
+        `images\lighting\<login>\`, **one place for every department's
+        renders** (user, 2026-11-13: "I am happy with a single location for
+        all renders").
+      - **Any department renders (DECIDED 2026-11-13).** The user: "We don't
+        want to lock artists into working in a lighting project. Students
+        need to be able to fire off their own test renders (like this one
+        where we are working from anim)." renderSub works from any shot
+        scene (no department check) and is on the **mpPipe** shelf as well
+        as mpLighting. Render Versions go on the shot's **Lighting** task, or
+        none: never on Animation's Blocking/Final or Layout, because the pipe
+        reads "Final" from the newest Version on a task (`approved_tasks`),
+        and an unapproved test render there would stop Final caches.
+      - **renderSub (BUILT 2026-11-13, staff testing):** shotSub's sibling
+        for renders, on the new **mpLighting** shelf (installed with mpPipe by
+        `pipelineInstaller`). Code: `lightingDev/renderSub_api.py`,
+        `renderSub_ui.py`; test `lightingDev/test_renderSub_mayapy.py`.
+        The user: "it is more like shotSub ... it will need to render to the
+        H drive. It should probably render locally first and then transfer
+        the files to the H drive"; took all the recommendations below
+        ("happy to take all your recommendations").
+        - **Render locally, publish to H (DECIDED).** Frames render to the
+          shot's `images\lighting\<login>\<login>_render_v###\` on scratch;
+          Publish copies the version to the same path on H, checks every
+          file arrived whole, and makes them read-only. Why not straight to
+          H: H holds only publishes (rule 3), and a server/SharePoint H is
+          slow and can leave half-written frames. Why not ShotGrid only:
+          ShotGrid is review, not frame storage; it gets the mp4.
+        - **Sequence render is the default (DECIDED 2026-11-13).** The
+          user: "We also need to offer a check box for a sequence render
+          and a batch render ... the default needs to be sequence. I am not
+          sure the students have batch render available at RMIT right now."
+          **In Maya (Render Sequence)** renders frame by frame in the open
+          session (`arnoldRender -batch -seq <frame>`, which Maya's own
+          licence covers in a Maya with its UI: no watermark, checked
+          2026-11-13). Maya is busy until it's done; Esc stops it between
+          frames. It renders the scene as it is open (no save needed), and
+          sets the output name/format/size and the renderable camera for the
+          render only, putting them and the scene's saved state back after.
+          (Arnold's own Render Sequence call names files `<prefix>_1.####`,
+          hence the batch flag.) **In the background (batch render)** is the
+          Render.exe route below. The choice is remembered; estimates keep
+          the two apart (`how` in the history).
+        - **Background render (DECIDED).** Maya's `Render.exe -r arnold`
+          runs at below-normal priority from the **saved** scene (the tool
+          saves first, after making Arnold's render options if the scene
+          has none), with `$PIPE_SCRATCH` set for Build's references. Maya
+          stays usable; the window shows frames done and can cancel. Each
+          version keeps a `render.json` (scene, camera, frames, size), so a
+          render farm can run the same job later.
+        - **Lighting check (BUILT 2026-11-13).** The user, after seeing a
+          5-frame test of SEQ010_140: "the start end middle and two frames
+          on either side of the shot get rendered. It would be a great test
+          for lighting across the shot without rendering the whole thing."
+          A Frames option: start, end, middle and halfway between the middle
+          and each end, evenly spread on any length (1001-1118 -> 1001,
+          1030, 1060, 1089, 1118). In the Frames menu rather than a checkbox,
+          since the frame choices are either/or.
+        - **Frames (DECIDED):** whole shot (timeline), custom start/end,
+          every Nth frame (always including the end frame, for test renders
+          across the shot), or a frame list (`1001, 1050, 1100-1105`). Size
+          100 / 50 / 25 % of the render settings.
+        - **Names:** frames `<shot>_<login>_render_v###.####.exr`; one
+          version series per person across scratch and H (a local v004
+          publishes as v004). The ShotGrid Version is
+          `<shot>_<login>_render_v###`, so it never collides with shotSub's
+          `<shot>_v###` or another person's render.
+        - **Review movie:** rvio turns the EXRs into an sRGB H.264 mp4 and a
+          thumbnail straight after the render (as shotSub). No movie (no RV,
+          or RV signed out) = no publish, so ShotGrid never gets a blank
+          review.
+        - **Flow Render (cloud) option (TRIAL, BUILT 2026-11-13).** The user:
+          "this might be a great option for students to handle test render
+          submissions during animation without locking them out of
+          machines"; "lets get it running so I can test it. If it turns out
+          to be to difficult to manage we will ditch it." Render on > Flow
+          Render (cloud), only where the Maya's Arnold has Flow Render
+          (Arnold for Maya 5.6.1+); signs in with Maya's own Autodesk
+          account (no separate Arnold account). Code all in
+          `lightingDev/renderSub_flow.py`; frames come back into the version
+          folder under renderSub's names, so review, partial publish and
+          Publish are unchanged. Estimates for the cloud are kept apart
+          (where kind `cloud`) and are turnaround times. Details and the
+          hand test: pipelineFollowUps.md "renderSub".
+        - **A render that stops early still publishes (DECIDED + BUILT
+          2026-11-13).** The user, after a power cut stopped SEQ010_160 v003
+          at frame 1040 of 1001-1181: "There are to many times when a render
+          might not finish for whatever reason. This shouldn't mean the
+          existing rendered frames can't be published." Cancelled, failed or
+          **interrupted** (still marked rendering in `render.json`, but its
+          process, saved as `pid`, is gone or it rendered on another machine)
+          renders publish the frames that finished. A stopped render's last
+          frame counts only if it's at least half the usual size (Arnold makes
+          the EXR when the frame starts, so a power cut leaves a header-only
+          stub); the stub stays on scratch. The movie is made at publish from
+          those frames, and the ShotGrid note starts "Partial render
+          (<status>): N of M frame(s) finished". Resuming into the same
+          version is not built.
+        - **Watch before publishing (BUILT 2026-11-13).** The user: "a popup
+          that asks the student to publish or cancel the renderSub after RV
+          loads. So they can get their eyes on the frames before sending it
+          to ShotGrid. We have that feature as part of the publish tool."
+          After every finished render (and on Publish Selected), a "Watch
+          before publishing" window: Publish / Cancel / Play in RV, with the
+          notes box. Like the Publish tool's, nothing waits on RV. Unlike it,
+          **Cancel keeps the render** on scratch in Local Versions (a test
+          render is worth keeping to compare or publish later); a
+          watermarked render says so in the same window.
+        - **RV (2026-11-13):** the user: "auto load the frames in RV when
+          the render is complete". A finished render opens its **EXR frames**
+          (full quality; each frame of a step render) in renderSub's own RV
+          window (rvpush tag `renderSub`, reused each time); a checkbox
+          turns it off. Play in RV does the same. Fixed: Play in RV hung
+          silently, because the RV that rvpush starts inherits the output
+          pipes Python was reading.
+        - **ShotGrid:** a Version on the Shot (found from the shot folder, as
+          the camera publish does) with the movie and the artist's notes
+          (no local path since 2026-12-09: RV tried the folder before the
+          uploaded movie; RV streams it); on the Shot's **Lighting**
+          task when there is one. If only the upload fails, the H copy stays
+          and publishing again retries the upload.
+        - **Local versions:** keep the newest N (default 3, 0 = all); older
+          ones are deleted on the next render, with a warning for any that
+          were never published.
+        - **Render time estimates (BUILT 2026-11-13).** The user: "a
+          predicted render time per frame based on where the render was
+          being done eg locally or in the future on the render farm."
+          - While rendering: seconds per frame from the gaps between
+            finished frames (file write times), and the time left.
+          - Before rendering: predicted from this shot's earlier renders in
+            the **same place** (`where` = local + machine name, or farm),
+            scaled by pixel count, so a 25% test predicts a full-size render
+            (x16). This machine first, else other local machines (said so).
+          - Kept per shot in `<shot>\data\renderSub\history.json` on
+            scratch (last 20 renders), apart from the version folders so
+            pruning keeps the times; each `render.json` has its `where` and
+            `timing` too.
+          - **Render on** menu: This computer, and Render farm greyed out as
+            "coming soon". A farm job writes `where.kind = "farm"`, so farm
+            estimates fill in by themselves once it exists.
+        - **Render queue (DECIDED 2026-11-19).** The user: "I want to be
+          able to kick of a cloud render, work in another shot and either
+          cue another cloud render or do a batch render locally or a que of
+          batch renders." Decided:
+          - Renders from any shot can run at once from one Maya. Cloud
+            renders upload one at a time (Arnold's own Flow queue), then
+            render in the cloud side by side; local batch renders run one
+            after another (two Render.exe would fight over the machine).
+          - **A copy of the scene is rendered** ("render saves a copy for
+            sure"): saved into the version folder when the render is
+            queued, so later work on the scene doesn't change it.
+          - **The working file is saved and versioned up** on every render
+            ("save and version up the file it is rendering from and not
+            just save over"): `..._001.ma` -> `..._002.ma`, and the artist
+            carries on in the new one. Only when the scene has changes
+            (2026-11-20); an unchanged scene renders as it is.
+          - **Publish does the same (2026-11-24).** User: "there were
+            changes in the file and the pipe didn't offer to version up the
+            file before publishing ... I think we need this in the publish
+            workflow too." A scene with changes is asked: **Version Up and
+            Publish** (the default, names the next file), **Save Over and
+            Publish**, or Cancel. An unchanged scene publishes as it is, no
+            question and no new file. `version_up_path` /
+            `save_version_up` now live in `publishTool_api`, shared with
+            renderSub. Test: `test_envGuard_mayapy.py`.
+          - **Maya closing:** cloud renders already uploaded carry on; local
+            batch renders (running or queued) are stopped ("I think the
+            batch renders should probably not"), and the artist is warned in
+            the Script Editor the next time Maya starts. An upload cut off
+            by Maya closing is warned about the same way.
+          - **When a render finishes**, the "Watch before publishing" window
+            comes up as now, whatever shot is open: it publishes to the
+            shot the render came from (fixed 2026-11-19).
+          - **ShotGrid lists the scene it was rendered from:** the scene
+            copy is published to H with the frames, and the ShotGrid note
+            gives its H path and the working file's name.
+        - **Found while building:** MtoA's `-cam` flag *replaces* Render.exe's
+          option string, so a `-seq` before it is lost and the scene's own
+          range renders instead; `-cam` goes first. **Arnold batch licence:**
+          Maya's licence covers rendering inside Maya, not `Render.exe`;
+          without an Arnold licence Arnold aborts batch renders. renderSub
+          renders anyway with Arnold's watermark (`-ai:alf false`), flags the
+          version "(watermarked)" and asks before publishing it.
+        - OPEN: RMIT's Arnold batch licences (lab machines, a future farm);
+          whether renders should also reach the edit (as anim movies do);
+          render layers / AOVs (today: whatever the scene's settings write,
+          the beauty is what's reviewed); the Final publish's Render
+          checkbox (§ outputs, DECIDED 2026-10-13) could call renderSub.
     - **Build by department (DRAFT 2026-10-28, not built):** the user:
       the Build tool's Department dropdown should be the artist's
       department, "switching between the departments would define the
@@ -1290,6 +1564,39 @@ The tools are developed side by side:
         other shot publishes stay where they are. Also OPEN: light
         rigs for asset scenes (Modeling/LookDev) and whether Lighting
         publishes them too.
+      - **Lighting publish (DECIDED + BUILT 2026-12-09, hand test
+        pending).** The project lead's solution for sharing render
+        presets: "it requires a lighting publish for the preset to be
+        available for everyone. We can just use the build tool to add it
+        to the shot. the shelf tool can remain for the use of the
+        individual artists." Also: "lighting can be shared from any shot
+        to any shot"; "anyone can publish lights but only if they have
+        their department set as lighting"; "Building the published lights
+        with the build tool should give the same result as using the
+        lighting presets tool locally."
+        - **Publish** (`publishTool_lighting.py`): Department Lighting
+          (no longer greyed) on a shot scene adds one row, the shot's
+          lighting: the Render Presets tool's preset (every light, render
+          settings, AOVs; same capture, same format) to
+          `<shot>\scenes\lighting\<login>\<shot>_<login>_lighting_v###.json`,
+          made on scratch and sent to H, with a ShotGrid Version (movie
+          through camera1) on the shot's Lighting task. The lights'
+          textures (HDRI, gobo) are copied into the version's
+          `sourceimages\<login>\<file>\` and the preset points at them
+          through `$PIPE_SCRATCH`, as rig textures do; a missing one is
+          refused. Mesh lights can't travel (they need their mesh): a
+          warning names them. This is the light-rig publish above: lights
+          are published only under Lighting.
+        - **Build**: Add to list, Department Lighting, any shot, **Type
+          Lights**, +. Build pulls the publish and its textures to scratch
+          and applies it with the tool's own `renderPresets_api.apply` (one
+          undo), asking the tool's question about the shot's own lights
+          (Remove them / Keep them, Keep by default; Cancel applies
+          nothing). The scene remembers which version it has (fileInfo
+          `pipe_lights`). Tested: Build gives the same lights and render
+          settings as applying the preset with the tool.
+        - The mpLighting **Render Presets** tool stays personal, for
+          experimenting. Camera presets: not discussed, stay personal.
       - LEANING 2026-10-28 (user "not sure about this yet"): no separate
         texture publish. "Textures are part of look dev... look dev is
         really about develop textures with shaders." A LookDev publish
@@ -1375,6 +1682,30 @@ The tools are developed side by side:
         The table above is now only what Build into's department means for
         a shot's caches (Animation, Creature) and which list a shot keeps
         (one per department). Build into is unchanged.
+        **CHANGED by the user, 2026-11-12: another shot's camera and caches
+        can be built anywhere.** "we need to be able to get any asset from
+        any shot or department if we need it" (first case: a shot camera in
+        an environment asset, to check its layout); "cameras can be
+        published by layout or animation". Add to list's Shot side lists
+        the shots with something published by the picked department (Layout:
+        its Layout camera; Animation: its Animation camera and Final caches);
+        **+** adds all of them, a row each, ticked; untick what isn't
+        needed. Dropdown layout and departments unchanged. Built
+        (`buildTool_api.shot_items`, `build_other_camera`): the camera comes
+        in as **`camera1`** in its `<shot>_cam_GRP`, locked, files in
+        `assets\camera\shots\<shot>\` (user: "we need to keep the camera
+        name as camera1 other wise it breaks my camera viewport switching
+        shortcut"). Whatever `camera1` the scene had (an asset's own, or the
+        shot's camera) is renamed `camera1_old`, as for any camera rebuild:
+        one `camera1` at a time, the last one built; building the shot's own
+        camera again brings it back. Into an asset the timeline takes that
+        shot's range, a shot keeps its own. A cache comes in as `<shot>_<item>`
+        (`<shot>_<item>_cache:`), beside the scene's own. The place's record
+        says which shot each came from, so they come back on its list. A
+        whole-scene Modeling publish leaves shot cameras out.
+        **CHANGED by the user, 2026-11-25: Type and Item dropdowns, and
+        every department builds everything.** See §4l. **+** on the Shot
+        side now adds only the one item picked, not all of them.
         DECIDED 2026-10-28 (Claude's call, user: "this was a good call"):
         Layout/Animation also get models (props and set dressing published
         as models would otherwise be stuck), and don't get Creature
@@ -1887,6 +2218,7 @@ The tools are developed side by side:
                   Final task. Once a Version on the Final task is Approved,
                   the next Animation publish makes the caches. Approved
                   Blocking still doesn't cache; Layout never caches.
+                  (Replaced 2026-11-24: caches are ticked, §4k.)
                 - Built 2026-10-19 (`publish_stage()` replaces the gate);
                   `test_animPublish_mayapy.py` 32/32.
               - **Camera from Animation (DECIDED 2026-10-19):** allowed,
@@ -2310,7 +2642,20 @@ The tools are developed side by side:
                      path, portable `$PIPE_SCRATCH` path), `pipe_plugins`
                      (loaded plug-ins whose node types the scene uses, with
                      versions), `pipe_rigRulesVersion`,
-                     `pipe_metahumanFaceControls`, `pipe_faceControlsAdded`.
+                     `pipe_metahumanFaceControls`, `pipe_faceControlsAdded`,
+                     `pipe_faceGuiNotRenderable`.
+                   - **MetaHuman face board doesn't render (built
+                     2026-11-24).** User: "When publishing a metahuman the
+                     pipe needs to set the geo in the metahuman face rig as
+                     non renderable", at the rig publish stage. Every mesh /
+                     NURBS surface under `headGui_grp` (Scout: 412 frames,
+                     sliders, text) gets its render stats off in the
+                     published file only (`NOT_RENDERABLE`: primary
+                     visibility, shadows, reflections, refractions and the
+                     Arnold `aiVisible*` rays). Viewport visibility is
+                     untouched. Locks kept; a stat driven by a connection
+                     is left alone with a warning. Working scene ends as it
+                     was. Test: `test_rigFaceGuiRender_mayapy.py`.
                      JSON text, locked. Shot publishes recognise the rig
                      by its `pipe_sgAssetId` like other pipe groups.
                    - DNA (`publishTool_textures.collect_dna()`): every
@@ -2404,6 +2749,42 @@ The tools are developed side by side:
                    its members swapped for the export and put back).
                    `publishTool_api._PublishSet`. The older notes below
                    about `controls_SET` are superseded.
+                 - **DECIDED + BUILT 2026-11-11 (user): sets by asset
+                   type.** "We need the same sets for an environment asset
+                   prop vehicle etc except there's no need for a
+                   face_controls_set and we don't need the body_
+                   descriptor." A **character** (type folder `character`)
+                   keeps `cache_SET` + `body_controls_SET` (+
+                   `face_controls_SET`). **Every other type** (environment,
+                   prop, vehicle...) needs `cache_SET` + **`controls_SET`**,
+                   no face set. Names in `rig_rules.py`
+                   (`CHARACTER_TYPES`, `CHARACTER_CONTROL_SETS`,
+                   `OTHER_CONTROL_SETS`, `control_sets_for()`).
+                   `check_control_sets(objects, asset_type)` takes the
+                   publish's asset type; a set with the other kind's name
+                   (e.g. `body_controls_SET` on a prop) is refused with
+                   "rename it to ...". A left-over face set on a prop is
+                   ignored. Found on grassBladeA (an environment asset with
+                   a rig): rig publishes of environment assets follow the
+                   ordinary rig rules; only Modeling becomes an environment
+                   publish.
+                 - **Rig Sets tool (BUILT 2026-11-11, user asked).** A
+                   button on the **mpRig** shelf (`rigDev/rigSets.py`)
+                   checks the open rig for the sets above (type from the
+                   scene's folder, or picked outside the pipe), shows each
+                   one's state and **offers to build the missing ones**
+                   from suggestions (cache: visible meshes in the top
+                   group that aren't blendshape targets; controls: an
+                   mGear / AS controls set, else visible curves named like
+                   controls, `rig_rules.CONTROL_NAMES`), after asking.
+                   Also Select Suggested, Make / Add from Selection, Rename
+                   a misnamed set; one undo. With the pipe installed it
+                   runs Publish's own rig checks for the verdict. This
+                   doesn't change "Publish never makes the sets": the
+                   rigger makes them, with the tool. mpRig ships to
+                   students, so the tool works without the pipe (built-in
+                   names kept equal to `rig_rules` by
+                   `test_rigSetsTool_mayapy.py`).
                  - **Names (DECIDED):** `controls_SET` >
                    `body_controls_SET`, `face_controls_SET`, plus any
                    custom sets the rigger adds inside `controls_SET`
@@ -2569,7 +2950,8 @@ The tools are developed side by side:
                    the 3 Graphic assets and Farm Equipment (no type).
                    NOT APPLIED yet.
                  - Test: `publishDev/test_thumbnailBorder_mayapy.py`.
-               - **The cache rule (DECIDED 2026-10-19):** approved
+               - **The cache rule (DECIDED 2026-10-19, REPLACED 2026-11-24
+                 by §4k: caches are ticked in Publish):** approved
                  **Blocking** = no cache; approved **Final** = cache. Told
                  apart by the Version's task (Blocking / Final tasks on
                  every shot, created 2026-10-19). Earlier note, kept for
@@ -2854,6 +3236,7 @@ The tools are developed side by side:
         themselves; Claude shouldn't research or write it up unless asked.
         Design choices made now shouldn't close off a USD-centred
         pipeline later.
+        USD paths across storage: DECIDED 2026-11-23, §4f.
     - SUGGESTION (Claude's, not yet confirmed):
       - the film sets which boxes start ticked (`pipeline.json` on the H
         drive), because a teammate may need a format the publisher doesn't
@@ -3223,6 +3606,28 @@ models** (the backpack's rules). Environments need different ones.
     was), and the row is added. The Publish window also re-reads H's
     assets/shots on every refresh, so an asset made while it's open shows
     up. An override for publishing elsewhere stays parked (§4d).
+- **2026-11-12 changes (DECIDED + built), replacing the 2026-10-22 building
+  rule and the locator decisions above:**
+  - **Any number of groups in every role set.** `building_SET` no longer
+    has to hold one group called `buildings`: like `landscape_SET` and
+    `sky_SET` it takes any groups or objects, nested however the artist
+    likes (e.g. `buildings` > `skyscrapers` / `shopfronts` > each
+    building). Refused cases dropped: something else in `building_SET`,
+    a loose mesh inside `buildings`, two buildings with the same name.
+  - **Locators aren't part of the publish.** User: "the locator is about
+    locking a point in space for the building position. Lets remove this
+    as an essential part of the publish. Locators should still be able to
+    be published if required, but we don't need it to cause the publish to
+    fail." Publish no longer makes `<group>_LOC` or the `locators` group;
+    an artist's own locators inside the sets publish like anything else
+    and are listed on the `pipe_locators` stamp. Model's convert still
+    clears the `locators` group out of older publishes.
+  - **A group named after its role is unpacked.** If a role set holds a
+    group called `landscape` / `buildings` / `sky` (as Layout makes them)
+    with no transforms of its own, its contents go straight into the
+    publish's role group, so there's no `buildings|buildings` (fieldA's
+    `set_002` had `landscape|landscape`). A group like that with
+    transforms is kept as it is.
 
 ### 4b. Studio Library data (started 2026-10-21)
 
@@ -3367,7 +3772,11 @@ to the user):
   shot or asset (or is unsaved with changes), the Project Tool asks: Open
   <newest scene in the new project> / New Scene / Keep Current Scene, and
   Save / Don't Save / Cancel for unsaved changes before switching. Its old
-  "Set the project anyway?" prompt is gone.
+  "Set the project anyway?" prompt is gone. **Cancel added 2026-11-24**
+  ("would be nice to be able to cancel if needed"): both questions are now
+  asked *before* the project is set, so Cancel on either one leaves the
+  Maya project, Studio Library and the scene as they were ("Project not
+  changed").
 - **Mismatch: warn, let me carry on.** When the open scene and the Maya
   project are in different pipe shots/assets, Build and Publish show a red
   banner ("Your open scene is in shot SEQ010_140, but your Maya project is
@@ -3445,6 +3854,708 @@ Build until it's designed.
    - OPEN: is the rig built inside the shot scene, or in its own scene and
      brought in? (Claude: if it's in its own scene, treat it as an asset
      from the start, since there's no place for a shot rig's working file.)
+
+### 4f. USD paths across storage — DECIDED (2026-11-23)
+
+The user (2026-11-23), after the Maya USD tutorials (assembly with
+payloads and instances, shot layers per department): first settle how USD
+files find each other on every storage target (T7, SharePoint, server), on
+the current pipe. Proposal agreed: "yes, write it into the spec and test on
+the T7".
+
+- **Problem.** A USD shot is a chain of files: the shot's root layer, its
+  department sublayers, the environment assemblies they reference, the
+  models those payload, and the models' textures. Each link is a path
+  written inside a file. `$PIPE_SCRATCH` (§3i "Reference paths that work on
+  any drive") only works where Maya expands it; plain USD (and Unreal,
+  Blender, usdview) doesn't expand variables.
+- **Tested 2026-11-23** (Maya 2027, mayaUsd 0.37, mayapy, throwaway files):
+  model `.usd` in `publish\` → environment assembly (relative payload, 3
+  instanceable copies) → shot layout sublayer (relative reference) → shot
+  root layer.
+
+  | Test | Result |
+  |---|---|
+  | Film folder copied to another root (deeper, a space in a folder name), first one deleted | everything resolves, nothing unresolved |
+  | The same files opened by a network path (`//localhost/C$/...`) | the relative layers resolve |
+  | Maya's USD stage node (`mayaUsdProxyShape.filePath`) set to `$PIPE_SCRATCH/NWF_SHF/maya/.../shot.usd` | loads; the variable is kept in the saved `.ma` and works again on reopen |
+
+  Not yet tested: SharePoint/OneDrive (files-on-demand placeholders, long
+  "OneDrive - <org>" paths), a real server share (only this machine's own
+  `C$`) and Windows' 260-character path limit with the pipe's deep
+  folders.
+- **T7, tested 2026-11-23** (after its `chkdsk /f`; throwaway
+  `G:\usdPathTest\`, removed after): the same chain built on the T7, then
+  (1) moved to another folder on the T7, (2) opened by network path
+  (`//localhost/G$/...`), (3) copied to D: (a space and a deeper folder) and
+  opened there, the T7 copy deleted: all three instances load, nothing
+  unresolved; Maya's stage node with `$PIPE_SCRATCH` loads, is kept in the
+  saved `.ma` and works on reopen.
+- **Decision.**
+  1. **Inside every USD file the pipe writes: relative paths only**, never
+     a drive letter and never a variable (`../../publish/...`,
+     `./textures/<name>` as the model USD already does). The spec rejected
+     relative paths for `.ma` references (§3i) because Maya resolves them
+     from the scene or project folder, which moves. USD resolves a path
+     from the file it's written in, and the pipe decides where every USD
+     file lives: published versions never move or change, and shot layers
+     go in a fixed `<shot>\usd\` folder that Build writes, not wherever a
+     student saves. Relative paths also work in Unreal, Blender and usdview
+     with nothing installed.
+  2. **`$PIPE_SCRATCH` only on the one Maya → USD link**: the USD stage node
+     in a shot `.ma`, set by the same before-open callback as references
+     today (`pipeEnv`). Nothing new to install.
+  3. **No Autodesk asset resolver** (`AdskAssetResolver` in mayaUsd 0.37):
+     nothing needs it, it would have to be installed and set up on every
+     machine (students' home machines too), and other software wouldn't
+     have it.
+  4. **A USD file only points inside its own film folder** (`publish\`, or
+     its shot's `usd\`), never across films or drives: the same rule
+     references follow today.
+  5. **Build pulls the whole chain.** Loading a shot's environment needs
+     every model it payloads and their textures; Build lists a USD file's
+     dependencies (`UsdUtils.ComputeAllDependencies`) and pulls those
+     versions into scratch's `publish\`, as it does for `.ma` references.
+- **Not decided here** (next, from the same tutorials): Scopes for
+  `geo` / `render` / `proxy` / `mtl`; variants (each formation its own model
+  publish plus a variant file?); fixed versions or always the latest inside
+  assemblies and shot layers; USD environments and shots (staged: export
+  only first, USD shots as a staff trial, after March 2027 for students).
+
+### 4g. One folder layout on scratch and H — DECIDED (2026-11-23)
+
+The user (2026-11-23), after finding animation publishes in
+`SEQ010_160\scenes\e131988\` on H: they "should be saving here:
+...\SEQ010_160\scenes\anim\e131988". Agreed: scratch and H match 1:1
+(§3h "Scratch mirrors the H drive 1:1", 2026-10-12) all the way down. "As an
+animator working in shot scene anim e131988 is the same as if I were a
+modeler working in asset model environment shed scene e131988 and all other
+parts of the pipe", "so multiple artists could work in different folders
+for the same shot or asset". This replaces the personal publish folder
+`scenes\<login>\` (§4 "Personal work folders", 2026-10-15, and the
+2026-10-30 note that only light rigs moved).
+
+- **The rule.** Every part of the pipe uses
+  `<asset or shot>\scenes\<department>\<login>\`, on both drives. Scratch
+  holds the person's working files (any names); H holds only their
+  publishes, at the same path, with the pipeline's names
+  (`<asset or shot>_<login>_<code>_v###`).
+
+  | Who | Folder (scratch and H) |
+  |---|---|
+  | Animator, SEQ010_160 | `sequences\SEQ010\SEQ010_160\scenes\anim\e131988\` |
+  | Modeler, environment shed | `assets\environment\shed\scenes\model\e131988\` |
+  | Rigger, scout | `assets\character\scout\scenes\rig\e131988\` |
+  | Lighter, SEQ010_160 | `sequences\SEQ010\SEQ010_160\scenes\lighting\e131988\` |
+  | Layout, a camera publish | `sequences\SEQ010\SEQ010_160\scenes\layout\e131988\` |
+
+- **Several artists, one shot or asset.** Each has their own folder per
+  department (`anim\e131988\`, `anim\s7654321\`, `lighting\s1234567\`), so
+  nobody writes into anyone else's. One artist in two departments has two
+  folders and two version series. Version numbers are counted in the
+  folder; "latest = newest by time, across everyone" (assets) is
+  unchanged.
+- **Which department folder.** The department the publish is for, which
+  is where the artist works when they follow the pipe: a Modeling publish
+  goes to `model\`, Rigging to `rig\`, an environment (a Modeling publish)
+  to `model\`, a Layout or Animation publish to `layout\` or `anim\`. A
+  camera goes with the stage it's published for (Publish always asks
+  Layout or Animation), so a camera published with an animation lands
+  beside it in `anim\`; with no stage given, the department folder its
+  scene is in, else `layout\`. (Built 2026-11-23 this way rather than
+  "always the scene's folder", so one publish never splits across two
+  folders.) Folder names are the department codes
+  (`publishTool_api.DEPT_FOLDERS`: model, rig, creature, lookDev, layout,
+  anim, fx, lighting).
+- **Other per-person folders follow it.** Alembic caches:
+  `cache\alembic\<department>\<login>\`. Renders already do
+  (`images\lighting\<login>\`). Studio Library data and anything else
+  per person: check each when building.
+- **Publishes already on H stay where they are.** Nothing on H is moved
+  (shots reference those files); Build reads both the old
+  `scenes\<login>\` and the new folders. "Never `scenes\<login>\` on
+  scratch" still holds; on H that folder simply stops being written.
+- **Build's `maya\publish\` cache** keeps mirroring H, so new pulls land at
+  the new paths.
+- **The H -> scratch structure copy stays 1:1** (corrected 2026-11-23; an
+  earlier note here said it must skip other people's folders). The
+  Project Tool already copies everyone's `scenes\<dept>\<login>\` from H
+  (Set Project's "full 1:1 structure"; Update Scratch's "new people's
+  folders") and skips only the old `scenes\<login>\`, H-only.
+  User 2026-11-23, asked whether students should get other people's
+  (empty) folders: "Yes, full 1:1 (as now)". So no change to
+  `projectTool_api._publish_folder`; `test_deptFolders_mayapy.py` checks
+  it. (`h_sync.build_project`, the desktop tool, skips everything under
+  `scenes\` when it makes a new asset or shot.)
+- **Other per-person folders on scratch, 2026-11-23:**
+  `data\studioLibrary\<login>\` (Studio Library, §4b, made ahead on
+  purpose, no department) is left as it is for now. Caches moved to
+  `cache\alembic\anim\<login>\`. `images\lighting\<login>\`,
+  `images\anim\<login>\` and `data\shotgrid\<dept>\<login>\` already
+  follow the rule. Textures stay `<asset>\sourceimages\<login>\<published
+  name>\` (one folder per version, so no clash).
+- **SUGGESTION (Claude, not yet confirmed):** a scene saved outside a
+  department folder (straight in `scenes\`, or `scenes\anim\New Folder\`)
+  can't be placed, so Publish refuses with a fix button (Save Here into
+  the right department folder), per "the pipe refuses rather than warns".
+- **BUILT 2026-11-23** (after the T7's `chkdsk /f`; tested on copies, not
+  the real H). `publishTool_api.personal_folder(..., department)`,
+  `old_personal_folder`, `person_folders`, `person_versions` (a person's
+  version numbers across the old and every department folder, so a v003 in
+  `scenes\<login>\` makes the next one v004 in `scenes\model\<login>\`),
+  `scene_department`, `project_of_publish` (the asset/shot folder of a
+  publish at either depth; textures and Build's `texture_folder_of` use
+  it). Asset, environment, camera, Layout and Animation publishes all use
+  them; caches go in `cache\alembic\anim\<login>\`. Build reads both
+  layouts (`list_published`, `_walk_shot_publishes`, `list_shot_caches`,
+  `_published_source`). Test: `publishDev\test_deptFolders_mayapy.py`.
+  Hand test: reinstall the pipe, publish SEQ010_160's `setUP_v012` as
+  Animation and check it lands in `scenes\anim\e131988\` as v002 (the old
+  v001 is in `scenes\e131988\`), then Build the shot and check it lists
+  both.
+
+### 4h. Loading published models as USD — DECIDED + BUILT (2026-11-23)
+
+The user (2026-11-23), after building grassB (published with USD ticked)
+into SEQ010_120 and finding a Maya reference: "I was hoping that publishing
+a model as USD would mean loading it as usd in another scene". Asked to
+"write it into the spec and build the ability to load published USD
+files". The case for it: grassB v003 is 440 MB as `.ma`, 23 MB as `.usd`.
+
+- **What can load as USD.** Models and environments (Modeling publishes)
+  whose version was published with USD ticked, i.e. has
+  `<name>_exports\<name>.usd` beside its `.ma` (`publishTool_outputs`).
+  Not rigs, cameras or caches.
+- **How it's picked.** A **USD** tick column in Build's list, per row
+  (not a dropdown: Build's dropdowns are locked, PIPE_RULES 2). Greyed out
+  when the chosen version has no USD; picking such a version unticks it.
+  The department's saved list on H remembers which rows load as USD
+  (`data\build\<dept>.json`, `"usd": [...]`), so a new scene of the shot
+  starts the same way.
+- **What Build does.** Pulls the `.usd` and everything it needs (its
+  `textures\`, found with `UsdUtils.ComputeAllDependencies`, §4f item 5)
+  into scratch's `publish\` at the same paths, read-only. The `.ma` is not
+  pulled. Then loads it as a USD stage: a `<asset>_USD` transform with a
+  `mayaUsdProxyShape` reading the `.usd` by its `$PIPE_SCRATCH` path (§4f
+  item 2), driven by the scene's time, stamped `pipe_buildKey` (its
+  manifest key). The manifest entry records `"usd": true` and the `.usd`
+  as the shot's file. A newer version re-points the same stage, keeping
+  where it was placed. Maya draws the proxy purpose if the model has one,
+  and renders the render purpose.
+- **One or the other.** An asset is a Maya reference or a USD stage in a
+  scene, never both. Switching asks first (the reference's file stays;
+  changes made inside the reference are lost) and keeps the placement:
+  the stage takes the world position of the model's `geo` group (the pipe
+  group is locked at the origin, so `geo` is what artists move), and back
+  again `geo` takes the stage's.
+- **What a USD stage can't do (yet).** No Keys (the Keys column shows `-`
+  on a USD row) and no editing inside it. Animation publish refuses a
+  stage on its list ("Animation publishes can't carry USD stages yet"),
+  with the fix: build it as a Maya reference. The stage stays in the full
+  scene file either way. So USD suits set dressing and background
+  environments; props that get animated stay Maya references.
+- **Repair** pulls a missing `.usd` (and textures) back from H and
+  reloads the stage; clearing an old version removes the `.usd` and its
+  `textures\`.
+- **Not done here** (still open from §4f): Scopes, variants, assemblies
+  (an environment USD that references model USDs: the dependency pull
+  already follows the chain), shot USD layers, and what Lighting / Publish
+  do with USD stages beyond the full scene file. Staff trial first, before
+  students (March 2027).
+- **BUILT 2026-11-23.** `buildTool_api`: `can_load_usd`, `usd_export`,
+  `has_usd`, `usd_files`, `copy_usd`, `usd_stages`, `stage_of`,
+  `make_stage`, `_build_usd`, `placement_node`, `_repair_stages`;
+  `build_asset(..., usd=, replace=)`, `pull(..., usd=)`. `buildTool_ui`:
+  the USD column (`COL_USD`), the switch question. `publishTool_anim.classify`
+  refuses stages. Test: `buildDev\test_buildUsd_mayapy.py` (36 checks, using
+  Publish's own USD writer). Hand test: Build SEQ010_120 with grassB's USD
+  ticked, check it draws, renders and reopens; untick and Build to switch
+  back.
+
+### 4j. Gaffer: Send to Gaffer and the Gaffer bundle — DECIDED + BUILT (2026-11-24)
+
+The user: "We are going to integrate [Gaffer] into our pipeline" (research:
+`pipeDev\gafferResearch\reports\Gaffer pipeline integration research.md`).
+Gaffer sits beside Maya, fed by files: there's no Maya plug-in.
+
+**Decided by the user (2026-11-24):**
+- A **Send to Gaffer** button on **mpLighting**. Students "select what they
+  want to send in the scene and send whatever they want pipe approved or
+  not": only what's selected, never the shot camera automatically.
+- Sending again **carries on** in their Gaffer work, "but they should have
+  the option to start again". The **timeline range** is sent.
+- Gaffer ships **in the mpPipe bundle, like Studio Library**: "there for
+  the students to install but not handled by the drag and drop". It's
+  copied to the student's machine (`Documents\maya\gaffer\`).
+- Renders launched from Gaffer must show up and be managed in **Scout**.
+  OPEN: not built yet (a Gaffer dispatcher that hands jobs to Scout's
+  render service).
+
+**Built** (`lightingDev\gafferSend.py`, `lightingDev\gafferPipeStartup.py`):
+- Folders follow the cross-program rule, in a new `<film>\gaffer\` software
+  folder: `gaffer\<assets\<type>\<asset> | sequences\<SEQ>\<SHOT>>\<login>\`
+  holds the student's Gaffer files (`<name>_v###.gfr`); each send is
+  `fromMaya\<name>_v###.usd`, never overwritten; `fromMaya\<name>_latest.usda`
+  sublayers the newest send (relative path) and carries its frame range.
+  The Gaffer file's SceneReader (`fromMaya`) reads `_latest`, so a resend
+  only needs Reload in Gaffer. Start Again makes the next `.gfr`, old kept.
+  The scene must be saved in `scenes\<dept>\<login>` (fbxExport's rule;
+  `fbxExport.target` now takes the receiving program).
+  The `gaffer\` folder is made on scratch by the first send. OPEN: add it to
+  h_sync's film structure like `substancePainter\`.
+- Export: `mayaUSDExport` of the selection over the timeline, Arnold job
+  context (MtoA). Arnold shaders and lights only come through in the Maya
+  **GUI** (mayapy writes empty materials). Build's driven camera
+  (`camera1_DATA`) comes through animated without baking. Locators are left
+  out with the reason; NURBS curves (rig controls) are filtered out.
+  **USD stages** (Build's USD models) go as references to the stage's own
+  `.usd`, never copied: mayaUSD writes them as an `over` referencing the
+  file by an absolute path, which the send rewrites relative to itself
+  (works from any drive). Unsaved USD edits on a stage are flagged, not sent.
+  Found 2026-11-24: the user's first SEQ010_120 send had no hillShed.
+- Paths in the Gaffer file are `${PIPE_SCRATCH}/...`. Gaffer reads `${...}`
+  from context variables first and doesn't see `os.environ` changes made
+  from Python, so `gafferPipeStartup` sets `PIPE_SCRATCH` on each opened
+  script's context (from where the `.gfr` is), for the gui, execute and
+  dispatch apps. Tested from a second drive.
+- Gaffer and the Arnold SDK are pipe settings (`gaffer_root`,
+  `arnold_root`); the first send asks for any missing (refuse with a fix).
+  MtoA's own Arnold can't be used (no `include\ai_version.h`): students
+  download the Arnold SDK with their education licence, matching MtoA's
+  version (7.5.2.0 here; Gaffer 1.7.7 needs 7.5.1.0+).
+- Each send rewrites `<gaffer home>\gaffer_pipe.cmd` (ARNOLD_ROOT, the
+  startup stubs, and Maya's Python/USD/MtoA variables cleared: Maya's
+  `PXR_USD_WINDOWS_DLL_PATH` made Gaffer load Maya's USD 25.11 DLLs and
+  fail) and `pipeStartup\`. The desktop shortcut points at it.
+- The starter Gaffer file: SceneReader -> StandardOptions -> ArnoldOptions
+  -> Outputs (beauty to `<login>\renders\<gaffer file>\beauty\`) ->
+  ArnoldRender; script frame range and fps from Maya.
+- Bundle: `build_zip.py` adds `mpPipe\gaffer\` (the Gaffer release zip as
+  downloaded, stored, never in git, plus `gaffer\install.py` /
+  `uninstall.py`); `--no-gaffer` for quick builds. The Arnold SDK is never
+  bundled (Autodesk's licence).
+- Tests: `lightingDev\test_gafferSend_mayapy.py` (19 checks, uses this
+  computer's Gaffer and Arnold SDK when found, incl. a `gaffer execute`
+  Arnold render). GUI run 2026-11-24: an `aiStandardSurface` arrived in
+  Gaffer as `ai:surface` standard_surface with Maya's base colour, and an
+  `aiAreaLight` as a light.
+
+### 4k. Animation caches are a tick in Publish — DECIDED + BUILT (2026-11-24)
+
+- **Decision (user, 2026-11-24):** "I think our original design over
+  complicated this, tying it to a shot approval in shotgrid. Instead I
+  would just like to make it a checkbox in publish options for an
+  animation publish." And: "We defo want to be able to publish as USD as
+  well as the other formats."
+- **Built:** an Animation row in the Publish list has its own **ABC** and
+  **USD** ticks, in the same format columns Modeling rows use (FBX and OBJ
+  show "-": OBJ has no animation, and FBX of a rig is a separate job).
+  *FBX added 2026-11-25, see §4l.*
+  Unticked by default and not remembered: each publish decides. Layout
+  rows never cache.
+- **What a tick makes:** one cache per item, the same roots as before (a
+  rig's `cache_SET`, otherwise the whole item; lights never cache); the
+  whole timeline if keyed, one frame if not; read-only; a `.json` beside
+  each cache (now with `"format"`), all or nothing with the rest of the
+  publish.
+  - ABC: `<shot>\cache\alembic\anim\<login>\<shot>_<item>_anim_v###.abc`
+    (unchanged; Build lists these).
+  - USD: `<shot>\cache\usd\anim\<login>\<shot>_<item>_anim_v###.usd`
+    (binary .usd, UVs, visibility, control curves left out, Arnold
+    shaders when MtoA is loaded, for Gaffer/Solaris).
+- **Final:** any cache ticked makes it a Final publish (green thumbnail,
+  stage `final` in the keys map, Version on the Final task). No ShotGrid
+  approval is checked for Animation any more. Camera, Layout and asset
+  publishes still read their task's newest approved Version for the green
+  border (`newest_approved`), unchanged.
+- **Not yet:** USD caches to Send to Gaffer. (Build loading USD caches:
+  built 2026-11-25, §4l.)
+- Tests: `publishDev\test_animPublish_mayapy.py` (ABC + USD per item, USD
+  ball moves 3 units over frames 1-10, static rock one frame, a failed
+  publish leaves no USD behind, Layout ignores the ticks),
+  `test_finalNotSticky_mayapy.py` (stage from the ticks, ShotGrid not
+  asked).
+
+### 4l. Build: Type and Item dropdowns, caches in every format, every department builds everything — DECIDED + BUILT (2026-11-25)
+
+- **Why (user, 2026-11-25):** "Right now we have no way of loading a cache
+  or a camera published by animation for lighting." Add to list's Shot
+  side could only add everything a shot published at once (§4 Build by
+  department, CHANGED 2026-11-12), and Lighting built nothing.
+- **Two new dropdowns, last on Add to list's row, after the shot**
+  (user: "the very last drop down, farthest screen right"):
+
+      Film | Shot | Department | Sequence | Shot | Type | Item   [-] [+]
+
+  - **Type**: what the picked department published for the picked shot:
+    **Camera** and/or **Cache**. Only types that exist are listed.
+  - **Item**: which one. A camera shows as `camera` (or its shot name if a
+    shot ever has more than one). A cache shows as the cached asset and its
+    format, `scout_ABC`, `scout_USD`, `scout_FBX` (user: "we don't need the
+    full SEQ010_040_scout_rig name because the menu is defining the shot
+    and sequence"). Two items of the same asset in a shot use the
+    animator's item names instead (`scout1_ABC`, `scout2_ABC`).
+  - **+** adds just that one, ticked. There is no "all" entry (user: "No").
+  - Shot side only, Add to list only. Hidden on the Asset side and in
+    Build into. The first five dropdowns are unchanged.
+  - Refresh keeps what Type and Item had picked.
+- **Every department builds everything** (user: "Any department should be
+  able to build anything from any other department (I think - maybe this
+  will change in testing)"). `BUILD_FOR` gives every department, Lighting
+  and FX included, models, rigs, Creature, LookDev, environments, cameras
+  and caches. The only visible effect besides Lighting/FX working: every
+  department's list gets the shot's own **Alembic** caches unticked, as
+  Animation's did.
+- **Caches in three formats.** Publish's Animation row gets an **FBX** tick
+  beside ABC and USD (user picked "skeleton + skin"): the cache roots plus
+  the skeletons that skin them (skinCluster influences, up to the top
+  joint), joints and transforms baked over the timeline, skin weights and
+  blendshapes, no controls or constraints.
+  `<shot>\cache\fbx\anim\<login>\<shot>_<item>_anim_v###.fbx` + `.json`.
+  Deformers other than skin and blendshapes aren't in the FBX (the ABC and
+  USD carry every deformation). Like the Alembic, names keep the rig's
+  namespace (`scout_rig:hip_JNT`).
+- **How Build brings each in:**
+  - ABC: unchanged, referenced in `<item>_cache:` / `<item>_cache_GRP`,
+    display Reference, with its look.
+  - USD: always a **USD stage** (user: "build USD caches as a stage too"),
+    `<item>_usd_cache_USD` in its pipe group `<item>_usd_cache_GRP`,
+    reading the pulled `.usd` by its `$PIPE_SCRATCH` path. No edit layers
+    (§4i): a cache isn't edited. No look put on: it wears the shaders it
+    was published with (Arnold, when MtoA was loaded).
+  - FBX: referenced like the ABC, `<item>_fbx_cache:` /
+    `<item>_fbx_cache_GRP`, display Reference, with its look.
+  - Each format is its own list row and record (`<item>`, `<item>_usd`,
+    `<item>_fbx`); a cache from another shot is `<shot>_<item>[_fmt]`.
+- Built: `buildTool_api.list_shot_caches` / `label_caches` /
+  `_build_usd_cache`, `publishTool_anim.export_fbx_cache`,
+  `pipePicker.TargetPicker(shot_items=...)`,
+  `buildTool_ui.BuildShotTab._picker_shot_items` / `_add_shot_item`.
+- Tests: `buildDev\test_shotItemMenus_mayapy.py`.
+- **OPEN:** USD caches carry no look from Build: if Lighting wants the
+  LookDev look on a USD cache, that's a USD material binding job (later).
+
+### 4m. Down the pipe: everything in the shot reaches the next department 1:1 — DECIDED, step (a) BUILT (2026-11-25)
+
+User, 2026-11-25: "passing it to lighting down the pipe so they don't have
+to chase it is good"; "We want to know everything in the animation scene is
+1:1 in the lighting scene"; "If a student wants it as an alembic cache even
+though it is a usd they should be able to select it and publish it as an
+ABC and vice versa"; "we want the artist to be able to choose"; "lighting
+might need to pick up work from FX or creature"; overlaps (Creature's
+simmed dress and Animation's unsimmed one): "lighting just delete scouts
+unsimmed dress".
+
+- DECIDED: every shot publish (Layout, Animation; later Creature, FX)
+  writes `<published>_contents.json` beside its full file: every pipe asset
+  (key, version, Maya reference or USD stage), everything made in the shot
+  (published or not), and what the publish wrote for each (keys, caches by
+  format).
+- DECIDED: Build fills a department's list from the other departments'
+  newest contents, a row per item per department (no merging: the artist
+  deletes overlaps). Each row's form is the artist's choice: the published
+  asset (Maya or USD) or a cache (ABC, USD, FBX); it starts as what the
+  publishing department made. A republish shows what's new or changed.
+- BUILT (a): the contents record (`publishTool_anim.write_contents`); USD
+  stages can be Animation items (`STAGE_KIND`), cached as ABC / USD / FBX
+  through a Maya copy that follows the stage (proxy and guide prims left
+  out), stamped as the model so Build puts the model's look on. Also:
+  constrained props cache the whole timeline (`driven`), things made in
+  the shot publish a look with their caches (`export_shot_look`), and
+  caches come in under a pipe group (`<item>_cache_GRP` > `_REF`).
+- Tests: `buildDev\test_stageCache_mayapy.py`,
+  `buildDev\test_shotItemCaches_mayapy.py`.
+- To do: (b) Build fills Lighting's list from the contents, with the
+  per-row choice of form; (c) Creature and FX publish rows and contents.
+- BUILT 2026-11-26, cameras for other software (user: "we need to be able
+  to send camera to blender houdini Unreal gaffer etc"): a Camera row has
+  ABC / USD / FBX ticks (Layout and Animation alike; never remembered,
+  like the Animation row's). Each writes the baked, world-space camera
+  (bake_camera's copy, keys on it, scale 1; not the Maya file's data node)
+  beside the shot's caches, in the stage's folder:
+  `<shot>\cache\{alembic,usd,fbx}\<department>\<login>\<shot>_<login>_cam_v###.<ext>`
+  with a `.json` (kind camera, frames, fps, cm, film back in mm). The
+  camera's version, all or nothing with its Maya files. ABC: Houdini,
+  Blender, Gaffer; USD: Gaffer, Solaris, Unreal; FBX: Unreal Sequencer,
+  Blender. Build doesn't list them (Lighting in Maya builds the Maya
+  camera). The per-app `fromMaya` folders stay for app-specific exports
+  (fbxExport.py). Test: `publishDev\test_cameraExports_mayapy.py`.
+- BUILT 2026-11-26, caches outside Animation are imported (user: "we
+  really only need references for the animation part of the pipe. Once the
+  cache is done, lighting needs full access to everything"; "the cache
+  needs to be imported locally, the network wont support the caches living
+  on the H drive"). Referenced nodes inside a container never show in the
+  Outliner (Maya 2027, every Outliner setting tried by hand), and only
+  imported nodes can be its members. Every department imports them into
+  `<item>_cache_GRP` (pipe icon), selectable (same day, user: "all
+  departments should have access to unreferenced caches. The point of the
+  cache is that they are editable"; Animation first kept references, but
+  Build lists caches under Animation, so they always came in referenced).
+  The file is still pulled to scratch first and read from there: an
+  imported Alembic keeps reading its .abc (the scene stays small), its
+  AlembicNode pointed at the `$PIPE_SCRATCH` path; a new version repoints
+  it; an FBX is imported again. A Lighting scene with a referenced cache
+  from before gets it swapped for the import.
+- BUILT 2026-11-26, looks: Environment publishes write a look (hillShed
+  and its sky came into Lighting bare); Lighting puts the newest look of a
+  cached asset on (LookDev, else the cache's department), so a republished
+  rig or environment fixes its cache without a recache.
+
+### 4n. Build without "Build into" — DECIDED + BUILT (2026-11-27)
+
+The full brief, written to be handed to the Houdini team, is
+`pipeDev/build_brief.md`. This section records the decision and why.
+
+The user, after Build opened on last session's shot and + seemed not to
+add: "we don't need the Build into menu": (1) "Students just use the add
+to list followed by the project tool to and save the result in whatever
+project they want. This leans into mayas own work flows and keeps students
+accountable in the save process"; (2) "all departments need access to all
+assets at any time"; (3) + and − give "fine control over what the do and
+don't want without needing to set a second menu". And: "The build tool
+should be able to build an shot or asset for a student regardless of the
+project their maya scene is pointing to ... The publish tool will know
+where to publish assets based on where the project the maya scene is
+pointing to."
+
+Decided, point by point:
+
+- **Build into is removed.** Build ignores the Maya project, never sets
+  it, and has no scene-vs-project banner (Publish keeps it, §4e). This
+  replaces the 2026-11-27 startup fix (Build into on "(pick one)" in a
+  fresh Maya), which goes with the row.
+- **The shot comes from where the open scene is saved**
+  (`pipe_place(scene)`). An untitled scene has none: its list starts
+  empty, and **Build saves it first** (Save As; that shot or asset is
+  the one built; if the shot's saved list adds rows, Build stops to let
+  the student check the ticks). Decided the same day over building into
+  untitled scenes: 31 of Build's API functions need a shot folder (rig
+  links, camera files, keys, USD layers, manifest). User: "So does saving
+  the file connect the tool to the list?" (yes).
+- **Load list** (user: "the load list sounds interesting"): on the Add to
+  list row, adds the picked shot's (or asset's) whole saved list to
+  Build's list, the way + adds one row; nothing is taken off. Proposed
+  instead of the user's idea of "listening for changing the add to the
+  list menus", which would have swapped the list whenever a student
+  reached into another shot for one camera or cache. The Shot side now
+  also lists shots that only have a saved list.
+- **One shared list per shot**, for every department ("yes one shared
+  list per shot"): `data\build\build_list.json` on H. The per-department
+  lists (`<dept>.json`, 2026-10-30) are merged into it the first time
+  it's read. Add to list's Department only picks which publish (rig vs
+  model). It no longer picks a list.
+- **Manifest and rig links stay in the shot** ("ok this sounds good").
+  (The untitled-scene rig reference agreed first was dropped with "Build
+  saves it first".) "Clear unused versions" was agreed as reading the
+  scenes themselves ("lets try it and see how it works"); with every
+  build now in a saved shot, the shot's record still covers it, so it's
+  unchanged for now.
+- **Cache looks:** always the newest LookDev look, else the rig's ("yes").
+  Replaces "Lighting: LookDev, Animation: the cached version's"
+  (2026-11-26).
+- **No "Keys from" dropdown** ("We don't need it. Students can change the
+  shot with the add to list menu ... they might need to use studio library
+  because they could end up with two rigs in the scene, but that's fine
+  for now"). **The Keys column stays**, from the scene's own shot, "in
+  case a student needs to roll back to an older version of the animation
+  from that shot".
+- **The shared list stays on H** (DECIDED same day; it was OPEN against
+  rule 3, "H holds only publishes"). User: "I think this is fine, it's
+  backing up key data in a place where students cant delete or write over
+  it." So Build is the only writer, and it locks the file read-only after
+  every save (`write_build_list`, built). PIPE_RULES rule 3 notes the
+  exception.
+
+### 4o. A list per production stage, defined by publishes — OPEN (2026-11-27, in discussion)
+
+Not built. Would replace §4n's "one shared list per shot". Pick up here.
+
+**What started it.** The user's hand test of §4n: Build loaded the scout
+**rig** into a Lighting scene instead of the scout **cache**, "even though
+the build tool was defining the asset type as cache". Cause: SEQ010_120's
+old `data\build\lighting.json` on H held `character/scout/rig`; §4n merges
+every `<dept>.json` into the shared `build_list.json`, and saved-list rows
+start ticked while the shot's own caches start unticked. So the rig built
+and the cache didn't.
+
+**What the user said (agreed so far):**
+- "we need a list for each stage of production, not a universal list for
+  everything."
+- Add to list's Type should filter what's offered: "if cache is selected,
+  only offer caches for import. If camera is selected only offer cameras
+  for import, if rig is selected only offer rigs for import."
+- "the actual lighting or animation shot list gets defined by the first
+  publish, not the build tool itself." (Fits §4m: each publish writes
+  `<published>_contents.json`.)
+- "FX and creature feed lighting" (yes). A stage's list is **empty** until
+  its first publish (yes).
+- It must stay flexible: "we don't work like that. One stage is never
+  complete everything happens at once. It's the nature of creative work.
+  It has to be flexible." And: "we aim to follow the order you described
+  but it's not how production works. It's messy and modular. We are
+  actually trying to teach the students to work like this."
+
+**Claude's last proposal.** The user answered "not quite" and didn't say
+which part yet, so **ask first** before building anything:
+
+| Stage | Starts from (default only) |
+|---|---|
+| Layout | empty |
+| Animation | Layout's newest publish |
+| Creature, FX | Animation's newest publish |
+| Lighting | Animation's, Creature's and FX's newest publishes |
+
+- Nothing locked: Load list pulls any stage's newest publish, any time,
+  in any direction; + and − add or remove anything.
+- Build says when something upstream is newer ("Animation published v008
+  since you built").
+- Only publishes define lists; Build never writes a list to H (§4n's
+  rule 3 exception would go).
+- Open question asked: once a stage has published (say a second animator
+  opens the shot), does it start from its own stage's newest publish, with
+  upstream only through Load list? Claude suggested yes. Not answered.
+
+**Still to settle tomorrow:**
+1. Which part of the proposal is "not quite".
+2. Where a stage's list lives: inside the publish (`_contents.json`, H
+   stays publishes-only) or a separate list per stage.
+3. Whether the "starts from" defaults stay, change, or go (every stage
+   starts empty and uses Load list).
+4. The Type filter on the Asset side (Cache / Camera / Rig offering only
+   that kind): it's Build's dropdowns, so locked; agreed in principle,
+   exact behaviour not yet spelled out.
+5. What happens to the lists already on H (`build_list.json`,
+   `<dept>.json`), e.g. SEQ010_120's stray scout rig.
+
+**Meanwhile:** a student can take scout rig off SEQ010_120's list with −.
+
+**DECIDED 2026-11-30** (after the user explained the pipe's two concepts:
+"the pipeline facilitates progression of the project and it needs to be
+linear to do that, but good film making happens in a non linear way at all
+stages of production"; full conversation verbatim in
+`pipeDev/pipelinePhilosophy_2026-11-30.md`). Claude's last proposal took the
+stage order "too litterally". Replaces the open points above:
+
+- **A list per department, set by the department picked at Publish.** "a
+  lighting build list is determind by the artist selecting lighting as the
+  deparmtent for the build to be published under. Or animation - which is
+  would trigger the cache process." A department's list is what its newest
+  publish for the shot holds (`_contents.json`, §4m).
+- **Only what that department published.** "if notion [nothing, confirmed]
+  has been published by lighting nothing should be listed as from lighting in the build list.
+  If anther assets exists and is published by another department, the
+  artist would need to select that deparment to build from." No upstream
+  "starts from" defaults.
+- **Only the latest caches are offered** (user, 2026-11-30): "It should
+  only show the latest (otherwise the list will be too long). Artists can
+  use the version menu in the build tool if they want to roll back - we
+  treat each new cache as the latest"; "I am seeing ABC and USD caches
+  instead of just the latest". CHANGED 2026-12-01 (it was "per person,
+  the caches in their newest cache publish", which hid every item a newer
+  publish didn't cache: "I just published only the environment and that
+  was all that was visible in the list. I think we need a check box to
+  display types of cache USD alembic FBX. Then I can see all the latest of
+  whatever is there for the whole shot"): every item's newest cache across
+  the whole shot, in the formats ticked in Build's **Show: Caches ABC / USD
+  / FBX** (remembered per machine; `buildTool_api.latest_caches`). What
+  the scene already has is always listed. CHANGED 2026-12-07 (SEQ010_010's
+  ABC-only cache was hidden by the USD-only default; user: "the cache list
+  should show everything unless ABC USD or FBX are checked"): **nothing
+  ticked = every format**, and nothing is ticked the first time. The ticks
+  only narrow Add to list's Item list, never its **Type** ("cache check
+  boxes should not impact the publish type menu"): Type lists **Cache
+  first**, so it says Cache whenever the shot has one, and if the ticks
+  would leave no cache, every cache is offered.
+- **Different departments build things differently** ("Animation needs
+  referenced files, mostly other deparments dont"). Defaults: rigs
+  referenced (Creature may need rig and cache); caches imported, any
+  department, Layout included ("lets not lock them out").
+- **Never prevent making a referenced asset live**, in any department: "as
+  long as the pipe does not prevent any department from importing a
+  referenced rig to make it live this works." To check: Convert to Model
+  refuses in shot scenes; does Publish/Build still know an asset after
+  Maya's Import from Reference?
+- **Every published file type, for every department** (Maya, USD, FBX,
+  OBJ, ABC...): "Artists solve problems creativly and they find unexpected
+  uses for things. We need to support that."
+- **Camera unchanged:** "The camera publish and build is working fine as it
+  currently stands. Layout and animation can publish a camera on pipe for
+  from a standard camera. That's all it needs."
+- **Old lists on H** (`build_list.json`, `<dept>.json`): "the pipe can stop
+  reading the old list on h after this rebuild." Left on H, not deleted.
+  Build writes no list to H any more (§4n's rule 3 exception goes).
+- **Who publishes what for a shot** (user, same day): "Everyone outside of
+  animation and layout would be working on specific assets for a shot.
+  Layout and animation should keep shots as their domain". Layout and
+  Animation publish the shot (the whole scene + `_contents.json`, their
+  list). Lighting, FX and Creature publish their own items for a shot
+  (light rigs; sims; cloth / hair caches), and their list is those items.
+  "testing will resolve the 'I think...'".
+
+**The plan (agreed 2026-11-30), three steps, each usable on its own:**
+
+1. **BUILT 2026-11-30: Build reads department lists from publishes.**
+   `buildTool_api.scene_department`, `department_publish` (newest
+   `_contents.json` in the shot's `scenes\<dept>\<login>\` on H, by
+   publish time), `department_items`, `takes_asset` / `takes_caches`
+   (`REFERENCE_DEPARTMENTS` layout + anim, `BOTH_DEPARTMENTS` creature).
+   The UI's list = what the open scene has + the shot camera + the
+   scene's department's list; in Animation, its own Alembic caches
+   unticked; nothing from any other department unless added. Load list
+   = the picked department's list for the picked shot. The saved-list
+   functions are removed; `build_list.json` / `<dept>.json` stay on H
+   unread. Test `test_buildDeptLists_mayapy.py` (replaces
+   `test_buildSharedList`).
+2. **To do: Lighting, FX and Creature publish items for a shot** (light
+   rigs already publish as a row of the shot publish; sims and cloth /
+   hair caches to follow the same way), so those departments get lists.
+   Until then their lists are empty and they use Load list Animation.
+3. **To do: every file type for every department** (FBX, OBJ beside Maya
+   and USD), and check nothing stops a reference being made live in a
+   shot scene (Convert to Model refuses there today; Maya's Import from
+   Reference vs Publish's and Build's stamps).
+
+### 4p. UDIMs — first pass BUILT (2026-12-01), questions OPEN
+
+User, 2026-12-01: "can you look into UDIM's for uv's in maya. We need to
+account for UDIM workflows in our model publishing and generally in the
+pipe." A UDIM texture is a set of tiles (`body_BaseColor.1001.png`,
+`.1002.png` ...), one per 0-1 square of UV space (tile 1001 = U 0-1,
+1002 = U 1-2, 1011 = V 1-2). Maya's file node reads them with UV Tiling
+Mode "UDIM (Mari)" (`uvTilingMode` 3); Arnold's `aiImage` with `<udim>`
+(or `<tile>`, Mudbox's `_u1_v1`) in its path; USD with `<UDIM>`.
+Substance Painter exports them when the project uses UV tiles.
+
+Tested 2026-12-01 with a plane across tiles 1001 and 1002:
+
+| Where | Before | Now |
+|---|---|---|
+| `.ma` publish, file node | every tile copied (since 2026-10-20) | same |
+| `.ma` publish, `aiImage` `<udim>` | refused as "missing" | every tile copied, token kept |
+| model `.usd` / `.usdz` | tiles not copied, scratch path left in | tiles in `textures\`, `./textures/x.<UDIM>.png`; `.usdz` holds them |
+| USD cache | scratch path left in | off pipe: tiles in `<cache>_textures\`; published: relative path to them |
+| Build pulling a USD | finds every tile | same |
+
+Code: `publishTool_textures.token_files` / `exists` (tile tokens, any
+case), `publishTool_outputs.texture_files`. Test
+`publishDev/test_udim_mayapy.py`.
+
+OPEN (ask the project lead):
+1. ~~UV checks at model publish~~ DECIDED 2026-12-01: none. "The
+   students can check and fix their own UV's I don't want to gate-keep
+   publishes that way." Publish doesn't check UVs (negative space, shells
+   crossing tile borders); that's the student's job.
+2. **Substance Painter's export.** Which preset and naming the pipe
+   expects (`$textureSet_$channel(.$udim)`) and where Painter's exports go
+   (`substancePainter\assets\<type>\<asset>\<login>\` hand-off folder, rule
+   2026-11-24), then into the model / LookDev file node with UDIM mode on.
+   Ties to the open Painter questions in §3i.
+3. **FBX / OBJ / game engines.** FBX and OBJ hold one texture path, not a
+   tile set; Unreal imports UDIMs as virtual textures separately. Not
+   handled; decide when Unreal comes in (roadmap: after Houdini).
+4. **Not yet tested:** Maya's viewport drawing UDIMs on a USD stage (hand
+   test), the Mudbox `_u1_v1` file-node modes through USD export (USD only
+   knows `<UDIM>`), and Houdini / Gaffer reading the published patterns.
 
 ## 5. Context: what the existing tools assume
 

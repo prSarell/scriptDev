@@ -1,0 +1,7 @@
+# pipingHot's Python packages, for staff without Maya. Installed by
+# install.ps1 / install.sh (the terminal install, with uv) and by
+# pipingHot_mac.command / pipingHot_windows.bat. Both from PyPI, so no git
+# needed. On Maya's Python (the pipe install) neither is needed: Maya has
+# PySide6 and mpToolSet has shotgun_api3.
+PySide6-Essentials==6.8.1
+shotgun-api3==3.10.5

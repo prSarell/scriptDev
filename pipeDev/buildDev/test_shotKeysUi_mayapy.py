@@ -5,7 +5,7 @@
 # the picker moves on; a reopened scene shows what it has, unticked; an
 # asset keyed by hand starts at "Keep scene's keys".
 # Run: mayapy test_shotKeysUi_mayapy.py
-import sys, os, time, shutil, tempfile
+import sys, os, json, time, shutil, tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), "publishDev")]
@@ -86,7 +86,7 @@ def tx_at_10():
 
 
 def keys_combo(tab):
-    return tab.table.cellWidget(0, 4)
+    return tab.table.cellWidget(0, ui.COL_KEYS)
 
 
 # A fresh scene on a new scratch drive: add Scout, Build.
@@ -119,20 +119,15 @@ combo.setCurrentIndex(combo.findData(LAYOUT))
 tab._build_shot()
 check("rolled back to layout keys", tx_at_10() == 2.0)
 
-# Keys from another shot: its keys are listed; pick them.
-tab.keys_combo.setCurrentIndex(tab.keys_combo.findText(OTHER))
+# No Keys from (user, 2026-11-27): only this shot's keys are listed; another
+# shot's animation comes in with Add to list.
 combo = keys_combo(tab)
 items = [combo.itemData(i) for i in range(combo.count())]
-check("Keys from another shot lists that shot's keys (plus the current choice)",
-      items[0] == OTHER_ANIM and LAYOUT in items and ANIM not in items)
-check("other shot shown in the label", OTHER in combo.itemText(0))
-combo.setCurrentIndex(combo.findData(OTHER_ANIM))
-tab.keys_combo.setCurrentIndex(0)      # back to this shot
-combo = keys_combo(tab)
-check("choice from another shot stays when Keys from goes back",
-      combo.currentData() == OTHER_ANIM and row["keys_chosen"] == OTHER_ANIM)
+check("only this shot's keys listed, not the other shot's",
+      OTHER_ANIM not in items and ANIM in items and LAYOUT in items)
+combo.setCurrentIndex(combo.findData(ANIM))
 tab._build_shot()
-check("keys from another shot on", tx_at_10() == 9.0)
+check("forward again to the anim keys", tx_at_10() == 5.0)
 
 # Reopen: the row shows what the scene has, unticked.
 cmds.file(save=True, force=True)
@@ -140,8 +135,8 @@ cmds.file(cmds.file(query=True, sceneName=True), open=True, force=True)
 tab.refresh()
 row = tab._rows[0]
 check("reopened: row starts at the keys the scene has, unticked",
-      row["keys_start"] == OTHER_ANIM and not row["checked"])
-check("In this shot shows the keys", "keys v001 anim" in tab.table.item(0, 5).text())
+      row["keys_start"] == ANIM and not row["checked"])
+check("In this shot shows the keys", "keys v001 anim" in tab.table.item(0, ui.COL_IN).text())
 
 # Keyed by hand, no record: starts at Keep, unticked, nothing wiped.
 cmds.file(new=True, force=True)
@@ -155,16 +150,24 @@ check("hand-keyed asset starts at Keep, unticked",
 tab._build_shot()
 check("hand keys untouched", tx_at_10() == 7.0)
 
-# The shot's list is saved on the H drive (user, 2026-10-23).
-saved = api.read_shot_list(H, FILM, SEQ, SHOT, "anim")
-check("shot's list saved on the H drive", saved == [api.manifest_key("character", "scout", "rig")])
+# Build writes no list to H (spec 4o): Animation's publishes are its list.
+check("no list written to the H drive",
+      not os.path.exists(os.path.join(api.shot_folder(H, FILM, SEQ, SHOT), "data")))
+_anim = os.path.join(api.shot_folder(H, FILM, SEQ, SHOT), "scenes", "anim", LOGIN)
+if not os.path.isdir(_anim):
+    os.makedirs(_anim)
+with open(os.path.join(_anim, "%s_%s_anim_v009_contents.json" % (SHOT, LOGIN)), "w") as f:
+    json.dump({"format": 1, "department": "anim", "published": "x.ma", "contents": [
+        {"key": api.manifest_key("character", "scout", "rig"), "name": "scout_rig",
+         "load": "maya", "published": None}]}, f)
 
-# Another machine: a new scratch drive with nothing on it. The list comes
-# back from H, at the latest version and the latest keys, ready to build.
+# Another machine: a new scratch drive with nothing on it. Animation's list
+# comes back from its publish on H, at the latest version and the latest
+# keys, ready to build.
 SC2 = os.path.join(base, "scratch2")
 shot2 = api.shot_folder(SC2, FILM, SEQ, SHOT)
 cmds.file(new=True, force=True)
-save_as(os.path.join(shot2, "scenes", "%s_001.ma" % SHOT))
+save_as(os.path.join(shot2, "scenes", "anim", LOGIN, "%s_001.ma" % SHOT))
 tab2 = ui.BuildShotTab(lambda: (H, SC2), parent)
 tab2.refresh()
 rows = dict((r["asset"], r) for r in tab2._rows)
@@ -175,12 +178,10 @@ check("new drive: latest version, latest keys, ticked",
 tab2._build_shot()
 check("new drive: built with the latest keys", tx_at_10() == 5.0)
 
-# "-" takes it off the shot's list for good.
+# "-" takes it off the list (the list only).
 tab2.table.selectRow(0)
 tab2._remove_rows()
-check("'-' removes it from the saved list", api.read_shot_list(H, FILM, SEQ, SHOT, "anim") == [])
-tab2.refresh()
-check("...and it doesn't come back", not [r for r in tab2._rows if r["asset"] == "scout"])
+check("'-' takes it off the list", not [r for r in tab2._rows if r["asset"] == "scout"])
 check("still in the scene ('-' is list only)", cmds.ls("scout_rig:ctrl"))
 
 shutil.rmtree(base, ignore_errors=True)

@@ -37,6 +37,7 @@ import publishTool_api as api
 import publishTool_camera as cam
 import publishTool_anim as anim
 import publishTool_env as env
+import publishTool_lighting as lighting
 import publishTool_outputs as outputs
 import pipeStudioLibrary as slib
 import pipePicker as picker
@@ -57,7 +58,8 @@ DEPT_LABELS[env.ENV_CODE] = env.ENV_LABEL       # an environment row is Modeling
 SHOT_PUBLISH = dict((code, live) for _, code, live in anim.PUBLISH_FOR)
 # The picker's Department dropdown: the pipe's department list, exactly,
 # whatever Asset or Shot says (LOCKED, user 2026-10-30, api.DEPARTMENTS).
-# FX and Lighting can't publish yet: listed, greyed out.
+# Lighting publishes the shot's lights and render settings (2026-12-09):
+# anyone can, with Department set to Lighting.
 PICKER_DEPARTMENTS = [(label, code, picker.ANY, SHOT_PUBLISH.get(code, True))
                       for label, code in api.DEPARTMENTS]
 # ShotSub frames for an environment published from a shot scene.
@@ -205,6 +207,44 @@ class FailedDialog(QtWidgets.QDialog):
         layout.addWidget(btn)
 
 
+class NamespaceFixDialog(FailedDialog):
+    """The red popup for a namespace clash, plus what the Fix button would
+    do to the working scene, so the student says yes knowing (user,
+    2026-11-12). self.fixed: True once fixed."""
+
+    def __init__(self, failure, fix, parent=None):
+        super(NamespaceFixDialog, self).__init__([failure], parent)
+        self.fix, self.fixed = fix, False
+        layout = self.layout()
+        got_it = layout.itemAt(layout.count() - 1).widget()
+
+        def listing(title, names):
+            names = [n.split("|")[-1] for n in names]
+            more = "\n  ... and %d more" % (len(names) - 8) if len(names) > 8 else ""
+            return "%s\n  %s%s" % (title, "\n  ".join(names[:8]), more) if names else ""
+
+        parts = [listing("Delete (animation curves driving nothing):", fix["delete"]),
+                 listing("Rename (in use, so they're published):",
+                         ["%s -> %s" % (n.split("|")[-1], new) for n, new in fix["rename"]]),
+                 listing("Left for you (MetaHuman DNA is linked by name):", fix["manual"])]
+        plan = QtWidgets.QLabel("Fix Namespace Clashes will change your scene (Ctrl+Z undoes "
+                                "it):\n\n" + "\n\n".join(p for p in parts if p))
+        plan.setWordWrap(True)
+        plan.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        layout.insertWidget(layout.count() - 1, plan)
+        if fix["delete"] or fix["rename"]:
+            btn = QtWidgets.QPushButton("Fix Namespace Clashes")
+            btn.setMinimumHeight(28)
+            btn.clicked.connect(self._fix)
+            layout.insertWidget(layout.count() - 1, btn)
+            got_it.setText("Not Now")
+
+    def _fix(self):
+        self.removed = api.fix_namespace_clashes(self.fix)
+        self.fixed = True
+        self.accept()
+
+
 def _cell(text, colour=None):
     item = QtWidgets.QTableWidgetItem(text)
     if colour:
@@ -213,13 +253,24 @@ def _cell(text, colour=None):
 
 
 # The publish list's columns: ..., Publishes as, then a tick per format for
-# other software (user, 2026-10-30), Modeling rows only.
+# other software (user, 2026-10-30): Modeling rows, and an Animation row's
+# caches (ABC, USD; user, 2026-11-24; FBX 2026-11-25), and a Camera row's
+# camera for other software (ABC, USD, FBX; user, 2026-11-26).
 OUTPUT_COLUMN = 5
 
 
+def _is_anim_cache_row(row):
+    return row["code"] == anim.ANIM_CODE and row.get("publish_for") in anim.CACHE_DEPARTMENTS
+
+
 def _output_cell(row, key):
-    """A format's tick for a Modeling row (environments included), else -."""
-    if row["code"] not in (api.MODEL_CODE, env.ENV_CODE):
+    """A format's tick for a Modeling row (environments included), an
+    Animation row's cache formats or a Camera row's formats, else -."""
+    cache_row = _is_anim_cache_row(row)
+    camera_row = row["code"] == cam.CAM_CODE
+    if not (row["code"] in (api.MODEL_CODE, env.ENV_CODE)
+            or (cache_row and key in anim.CACHE_FORMATS)
+            or (camera_row and key in cam.EXPORT_FORMATS)):
         item = _cell("-", "#666666")
         item.setFlags(QtCore.Qt.ItemIsEnabled)      # nothing to tick
         return item
@@ -227,8 +278,13 @@ def _output_cell(row, key):
     item.setFlags(QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsUserCheckable)
     item.setCheckState(QtCore.Qt.Checked if key in row.get("outputs", [])
                        else QtCore.Qt.Unchecked)
-    item.setToolTip("Also publish %s, for other software. This asset remembers it."
-                    % outputs.LABELS[key])
+    item.setToolTip(
+        "Also publish the camera as %s, baked every frame, for other software\n"
+        "(Unreal, Houdini, Blender, Gaffer...), in the shot's cache folder."
+        % outputs.LABELS[key] if camera_row else
+        "Also publish a %s cache of it (for lighting, FX, other software).\n"
+        "Any cache makes this a Final publish." % outputs.LABELS[key] if cache_row else
+        "Also publish %s, for other software. This asset remembers it." % outputs.LABELS[key])
     return item
 
 
@@ -282,6 +338,15 @@ class PublishToolUI(QtWidgets.QDialog):
         scene_row = QtWidgets.QHBoxLayout()
         scene_row.addWidget(QtWidgets.QLabel("Scene:"))
         scene_row.addWidget(self.scene_lbl, 1)
+        # Re-reads the H drive. Bringing the window forward only does that
+        # for a new scene (user 2026-12-08: "moving the publish tool is
+        # freezing the whole machine": each activation re-read H, ~6 s on
+        # Google Drive, on Maya's thread).
+        refresh_btn = QtWidgets.QPushButton("Refresh")
+        refresh_btn.setToolTip("Re-read the H drive: assets and shots made since the "
+                               "window opened, and each row's next version.")
+        refresh_btn.clicked.connect(lambda: self.refresh())
+        scene_row.addWidget(refresh_btn)
         # Scene and Maya project in different shots/assets (2026-10-28).
         self.project_banner = picker.ProjectBanner(self._match_project)
 
@@ -290,7 +355,7 @@ class PublishToolUI(QtWidgets.QDialog):
         self.picker = picker.TargetPicker(PICKER_DEPARTMENTS, self._items_for)
         self.picker.dept_combo.setToolTip(
             "Layout: publishes the camera and what's selected; never caches.\n"
-            "Animation: the same, plus caches when your last publish was approved for Final.\n"
+            "Animation: the same; tick ABC and/or USD on its row for caches (a Final publish).\n"
             "Ask for approval in the notes (e.g. \"please approve for lighting\").\n"
             "Environment: this scene's environment_SET (landscape, buildings, sky).")
         self.picker.add_clicked.connect(self._add_row)
@@ -307,6 +372,10 @@ class PublishToolUI(QtWidgets.QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._on_item_changed)
+        # A click anywhere in a format's cell ticks it, not just on its small
+        # box at the cell's left edge (user 2026-12-08: the Camera row's USD
+        # "is just not displaying"; clicks in the middle did nothing).
+        self.table.itemClicked.connect(self._tick_on_click)
         self.objects_btn = QtWidgets.QPushButton("Set Objects from Selection")
         self.objects_btn.setToolTip("Publish only the objects selected in Maya (and "
                                     "their children) for the selected row(s).")
@@ -318,6 +387,51 @@ class PublishToolUI(QtWidgets.QDialog):
         list_btns.addWidget(self.objects_btn)
         list_btns.addWidget(self.whole_btn)
         list_btns.addStretch(1)
+        # One tick for a format on every Animation row (user, 2026-12-01: "a
+        # check box option for all of one type so it's not so much of a
+        # fiddle to select all USD"). Partly ticked = some rows have it.
+        list_btns.addWidget(QtWidgets.QLabel("Cache all as:"))
+        self.cache_all = {}
+        for key in anim.CACHE_FORMATS:
+            box = QtWidgets.QCheckBox(outputs.LABELS[key])
+            box.setToolTip("Tick %s on every Animation row (or untick it on all)."
+                           % outputs.LABELS[key])
+            box.clicked.connect(lambda on, key=key: self._cache_all_as(key, on))
+            list_btns.addWidget(box)
+            self.cache_all[key] = box
+        # Preroll / post-roll for the caches (user, 2026-12-01: "a check box
+        # on the publish tool for pre and post roll with definable number of
+        # frames - the artist needs the freedom to use from 1001 to 1").
+        self.roll_row = QtWidgets.QHBoxLayout()
+        self.roll_chk, self.roll_spin = {}, {}
+        for key, label, default, tip in (
+                ("pre", "Preroll", 30, "Frames the caches start before the shot (the "
+                                       "timeline), e.g. for cloth and hair to settle. "
+                                       "Back to frame 1 at most."),
+                ("post", "Post-roll", 10, "Frames the caches carry on after the shot.")):
+            chk = QtWidgets.QCheckBox(label)
+            chk.setToolTip(tip + "\nOnly the caches: the shot file, keys and movie stay "
+                                 "on the timeline.")
+            spin = QtWidgets.QSpinBox()
+            spin.setRange(1, 100000)
+            spin.setValue(default)
+            spin.setSuffix(" frames")
+            spin.setEnabled(False)
+            chk.toggled.connect(spin.setEnabled)
+            self.roll_row.addWidget(chk)
+            self.roll_row.addWidget(spin)
+            self.roll_chk[key], self.roll_spin[key] = chk, spin
+        # Toggle the timeline between the shot and the shot + roll (user,
+        # 2026-12-01). Publish always puts it back on the shot first.
+        self.roll_view_btn = QtWidgets.QPushButton("Show Preroll Range")
+        self.roll_view_btn.setCheckable(True)
+        self.roll_view_btn.setToolTip(
+            "Widen the timeline to the preroll and post-roll ticked, to check them; "
+            "press again for the shot's range.\nPublish puts the timeline back on the "
+            "shot's range first (the shot is what the timeline shows).")
+        self.roll_view_btn.clicked.connect(self._toggle_roll_view)
+        self.roll_row.addWidget(self.roll_view_btn)
+        self.roll_row.addStretch(1)
 
         # shotSub of each publish: 2 frames by default, more if wanted.
         self.frames_spin = QtWidgets.QSpinBox()
@@ -359,6 +473,7 @@ class PublishToolUI(QtWidgets.QDialog):
         layout.addWidget(self.picker)
         layout.addWidget(self.table, 1)
         layout.addLayout(list_btns)
+        layout.addLayout(self.roll_row)
         layout.addLayout(frames_row)
         layout.addWidget(QtWidgets.QLabel("Notes (sent to ShotGrid with this publish):"))
         layout.addWidget(self.notes_edit)
@@ -378,6 +493,10 @@ class PublishToolUI(QtWidgets.QDialog):
     def _on_root_edited(self, key):
         if self._root(key):
             api.set_root(key, self._root(key))
+            # Show what's kept (a pasted Drive link shows as gdrive:<id>).
+            kept = api.get_root(key)
+            if kept and kept != self.root_edits[key].text().strip():
+                self.root_edits[key].setText(kept)
         self.refresh()
 
     def _browse_root(self, key):
@@ -404,6 +523,28 @@ class PublishToolUI(QtWidgets.QDialog):
             return scene, ctx
         return scene, None
 
+    def _scene_key(self):
+        """What decides the picker's start: the open scene, the H drive, and
+        for an unsaved scene the Maya project's shot or asset."""
+        scene = cmds.file(query=True, sceneName=True)
+        place = None if scene else api.pipe_place(cmds.workspace(query=True, rootDirectory=True))
+        return (scene, self._roots()[0], place and place["folder"])
+
+    def _on_activated(self):
+        """The window brought forward: a full refresh only when another scene
+        (or project) is open; otherwise just what's read from Maya, not H."""
+        if self._scene_key() != self._picker_key:
+            return self.refresh()
+        scene, _ = self._scene_context()
+        try:
+            login = api.who()
+        except api.PublishError:
+            login = "nobody: sign in to ShotGrid in pipingHot"
+        self.scene_lbl.setText("%s\nPublishing as: %s" % (scene or "(unsaved scene)", login))
+        mismatch = api.project_mismatch()
+        self.project_banner.show_mismatch(api.mismatch_text(mismatch, "Publish") if mismatch
+                                          else None)
+
     def refresh(self):
         # The scratch drive follows the open scene (spec "Scratch drive
         # follows the work"); the saved setting is only the fallback.
@@ -415,7 +556,7 @@ class PublishToolUI(QtWidgets.QDialog):
         try:
             login = api.who()
         except api.PublishError:
-            login = "?"
+            login = "nobody: sign in to ShotGrid in pipingHot"
         # Publishes are personal: say whose folder and name they'll go under.
         self.scene_lbl.setText("%s\nPublishing as: %s" % (scene or "(unsaved scene)", login))
         mismatch = api.project_mismatch()
@@ -425,7 +566,7 @@ class PublishToolUI(QtWidgets.QDialog):
         # An unsaved scene starts the picker on the Maya project's shot or
         # asset (as Build does, 2026-10-28), e.g. just after Set Project.
         place = None if scene else api.pipe_place(cmds.workspace(query=True, rootDirectory=True))
-        key = (scene, h_root, place and place["folder"])
+        key = self._scene_key()
         if key != self._picker_key:
             # New scene or H drive: refill the picker, starting on what the
             # open scene is. The student can still pick anything.
@@ -466,7 +607,7 @@ class PublishToolUI(QtWidgets.QDialog):
         """The picker's last two dropdowns: the film's shots, or its assets
         (environment assets only, for Environment)."""
         h_root = self._roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and api.hfs.isdir(h_root)):
             return []
         if kind == picker.SHOT:
             shots = api.list_shots(h_root, film)
@@ -505,10 +646,15 @@ class PublishToolUI(QtWidgets.QDialog):
     def _plan(self, row):
         scene = cmds.file(query=True, sceneName=True)
         if row["code"] == cam.CAM_CODE:
-            return cam.plan_camera(scene, *self._roots(), camera=row["objects"][0])
+            # In the stage's folder, as publish_camera does (the list showed
+            # scenes\layout\ for an Animation camera; 2026-11-26).
+            return cam.plan_camera(scene, *self._roots(), camera=row["objects"][0],
+                                   department=row.get("publish_for"))
         if row["code"] == anim.ANIM_CODE:
             return anim.plan_anim(scene, *self._roots(), items=anim.classify(row["objects"]),
                                   publish_for=row["publish_for"])
+        if row["code"] == lighting.LIGHT_CODE:
+            return lighting.plan_lighting(scene, *self._roots())
         if row["code"] == env.ENV_CODE:
             env.check_environment()
             return env.plan_environment(scene, *self._roots(),
@@ -544,13 +690,19 @@ class PublishToolUI(QtWidgets.QDialog):
             objects = ", ".join(row["objects"]) if row["objects"] else "(whole scene)"
             if row["code"] == env.ENV_CODE:
                 objects = "(what's in %s)" % env.ENVIRONMENT_SET
+            elif row["code"] == lighting.LIGHT_CODE:
+                objects = "(every light, render settings and AOVs)"
             item = None
             if row["code"] == anim.ANIM_CODE:
                 try:
                     item = anim.classify(row["objects"])[0]
                     type_label = ("made in the shot" if item["kind"] == "shot" else
+                                  "USD stage, %s v%03d" % (item["stamp"].get("department", "?"),
+                                                           item["stamp"].get("version") or 0)
+                                  if item["kind"] == anim.STAGE_KIND else
                                   "%s v%03d" % (item["kind"], item["stamp"].get("version") or 0))
-                    objects = "%s (%s)" % (objects, "keyed" if item["animated"] else "no keys")
+                    objects = "%s (%s)" % (objects, "keyed" if item["animated"] else
+                                           "constrained" if item.get("driven") else "no keys")
                 except api.PublishError:
                     pass        # shown as "can't publish" in the last column
             self.table.setItem(r, 0, _check_cell(row["asset"], row["checked"]))
@@ -570,9 +722,15 @@ class PublishToolUI(QtWidgets.QDialog):
                 if row["code"] == cam.CAM_CODE:
                     text += "  + keys"
                     dest += "\n" + plan["keys_dest"]
+                    formats = cam.export_formats(row.get("outputs"))
+                    if formats:
+                        text += "  + %s" % " + ".join(f.upper() for f in formats)
+                        dest += "".join("\n" + plan["exports"][f][0] for f in formats)
                 elif row["code"] == anim.ANIM_CODE:
                     files = plan["item_files"][item["name"]]
                     settings = anim.carries_settings(item)
+                    caches = ([] if item["kind"] == anim.LIGHT_KIND else
+                              anim.cache_formats(stage, row.get("outputs")))
                     text = (os.path.basename(files["keys"]) + "  + map" if item["animated"]
                             else os.path.basename(files["map"]) + "  (unkeyed settings)"
                             if settings else "in the full shot file only (no keys)")
@@ -580,8 +738,9 @@ class PublishToolUI(QtWidgets.QDialog):
                         ["Full shot file: " + plan["dest"]] +
                         ([files["keys"], files["map"]] if item["animated"] else
                          [files["map"]] if settings else []) +
-                        (["If the shot's Final is approved, also: " + files["cache"]]
-                         if stage == anim.ANIM_CODE else []))
+                        [files["caches"][fmt][0] for fmt in caches])
+                    if caches:
+                        text += "  + %s cache" % " + ".join(f.upper() for f in caches)
                 self.table.setItem(r, 4, _cell(text))
                 self.table.item(r, 4).setToolTip(dest)
             except api.PublishError as e:
@@ -590,6 +749,24 @@ class PublishToolUI(QtWidgets.QDialog):
                     problems.append(str(e))
         self.table.resizeColumnsToContents()
         self.table.blockSignals(False)
+        cache_rows = [row for row in self._rows if _is_anim_cache_row(row)]
+        self._roll_from_animation(ctx, cache_rows)
+        # Preroll reaches back to frame 1 at most (from the shot's start,
+        # also while the timeline shows the preroll range).
+        shot = anim.saved_shot_range()
+        first = shot[0] if shot else int(cmds.playbackOptions(query=True, minTime=True))
+        self._sync_roll_view()
+        self.roll_spin["pre"].setMaximum(max(first - 1, 1))
+        for key in self.roll_chk:
+            self.roll_chk[key].setEnabled(bool(cache_rows))
+            self.roll_spin[key].setEnabled(bool(cache_rows) and self.roll_chk[key].isChecked())
+        for key, box in self.cache_all.items():
+            have = sum(key in (row.get("outputs") or ()) for row in cache_rows)
+            box.setEnabled(bool(cache_rows))
+            box.setTristate(False)
+            box.setCheckState(QtCore.Qt.Checked if cache_rows and have == len(cache_rows)
+                              else QtCore.Qt.PartiallyChecked if have
+                              else QtCore.Qt.Unchecked)
         ticked = any(row["checked"] for row in self._rows)
 
         if not scene:
@@ -605,17 +782,131 @@ class PublishToolUI(QtWidgets.QDialog):
             self.status.show_message("")
         self.publish_btn.setEnabled(ticked and not problems and bool(ctx))
 
+    def _cache_all_as(self, key, on):
+        """Cache all as: tick (or untick) a format on every Animation row."""
+        for row in self._rows:
+            if _is_anim_cache_row(row):
+                wanted = set(row.get("outputs") or ())
+                (wanted.add if on else wanted.discard)(key)
+                row["outputs"] = [k for k in outputs.FORMAT_KEYS if k in wanted]
+        self._render_table()
+
+    def _toggle_roll_view(self, on):
+        try:
+            if on:
+                # The shot from ShotGrid's edit, as the caches use it.
+                _, ctx = self._scene_context()
+                try:
+                    shot = anim.shotgrid_shot_range(ctx["film"], ctx["shot"],
+                                                    self._roots()[0]) if ctx else None
+                except Exception:
+                    shot = None
+                first, last = anim.show_roll_range(*self._roll(), shot_range=shot)
+                self.status.show_message(
+                    "Timeline: %d-%d (shot %d-%d %s, plus preroll and post-roll)."
+                    % ((first, last) + (shot or anim.saved_shot_range())
+                       + ("from the ShotGrid edit" if shot else "from the timeline",)))
+            else:
+                shot = anim.show_shot_range()
+                if shot:
+                    self.status.show_message("Timeline: the shot, %d-%d." % shot)
+        except api.PublishError as e:
+            self.status.show_message(str(e), ok=False)
+        self._sync_roll_view()
+
+    def _sync_roll_view(self):
+        """The button follows the scene (a reopened scene may still show the
+        preroll range)."""
+        showing = anim.saved_shot_range() is not None
+        self.roll_view_btn.blockSignals(True)
+        self.roll_view_btn.setChecked(showing)
+        self.roll_view_btn.setText("Show Shot Range" if showing else "Show Preroll Range")
+        self.roll_view_btn.blockSignals(False)
+
+    _roll_shot = None       # the shot whose Animation roll was put in the boxes
+
+    def _roll_from_animation(self, ctx, cache_rows):
+        """FX (and Creature) rows start with Animation's preroll / post-roll
+        from the ShotGrid Shot, once per shot, so nobody types them again
+        (user, 2026-12-01). The artist can still change them."""
+        if not (ctx and ctx.get("kind") == "shot"):
+            return
+        if not any(row.get("publish_for") in anim.ROLL_DEPARTMENTS for row in cache_rows):
+            return
+        key = (ctx["film"], ctx["shot"])
+        if key == self._roll_shot:
+            return
+        self._roll_shot = key
+        try:
+            roll = anim.animation_roll(ctx["film"], ctx["shot"], self._roots()[0])
+        except Exception:
+            roll = None
+        if not roll:
+            return
+        for name, frames in zip(("pre", "post"), roll):
+            self.roll_chk[name].setChecked(bool(frames))
+            if frames:
+                self.roll_spin[name].setValue(frames)
+        self.status.show_message("Preroll %d / post-roll %d: Animation's for %s (from "
+                                 "ShotGrid)." % (roll + (ctx["shot"],)))
+
+    def _roll(self):
+        """(preroll, post-roll) frames ticked for the caches."""
+        return tuple(self.roll_spin[k].value() if self.roll_chk[k].isChecked() else 0
+                     for k in ("pre", "post"))
+
+    def _missing_caches(self):
+        """Ticked Animation rows with no cache format ticked on any of them
+        (they'd publish without caches)."""
+        rows = [row for row in self._rows if row["checked"] and _is_anim_cache_row(row)]
+        if rows and not any(row.get("outputs") for row in rows):
+            return rows
+        return []
+
+    def _ask_publish_without_caches(self):
+        """True to go on. User, 2026-12-01: forgot to pick a cache type and
+        got a publish without caches. Still allowed (iterative Animation
+        publishes go out without caches), but asked."""
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle("No cache format ticked")
+        box.setText("No cache format (ABC, USD or FBX) is ticked on the Animation rows, so "
+                    "this publish makes no caches for Lighting or FX.\n\n"
+                    "Tick a format on the rows (or Cache all as), or publish without caches.")
+        go = box.addButton("Publish Without Caches", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.setDefaultButton(QtWidgets.QMessageBox.Cancel)
+        box.exec()
+        return box.clickedButton() is go
+
+    def _tick_on_click(self, item):
+        """A click in a format cell away from its box: toggle it. A click on
+        the box has toggled it already: Qt reports that change (_changed)
+        just before the click, in the same mouse release."""
+        changed, self._changed = getattr(self, "_changed", None), None
+        if item.column() < OUTPUT_COLUMN or not item.flags() & QtCore.Qt.ItemIsUserCheckable:
+            return
+        if changed != (item.row(), item.column()):
+            item.setCheckState(QtCore.Qt.Unchecked if item.checkState() == QtCore.Qt.Checked
+                               else QtCore.Qt.Checked)
+
     def _on_item_changed(self, item):
         """A row's tick: only ticked rows are published. A format's tick:
         also publish that format."""
         if item.row() >= len(self._rows):
             return
+        # For _tick_on_click; forgotten once this event is done, so a tick
+        # set from code doesn't swallow the next click.
+        self._changed = (item.row(), item.column())
+        QtCore.QTimer.singleShot(0, lambda: setattr(self, "_changed", None))
         row = self._rows[item.row()]
         if item.column() >= OUTPUT_COLUMN:
             key = outputs.FORMAT_KEYS[item.column() - OUTPUT_COLUMN]
             wanted = set(row.get("outputs", []))
             (wanted.add if item.checkState() == QtCore.Qt.Checked else wanted.discard)(key)
             row["outputs"] = [k for k in outputs.FORMAT_KEYS if k in wanted]
+            if _is_anim_cache_row(row) or row["code"] == cam.CAM_CODE:  # "Publishes as" names them
+                QtCore.QTimer.singleShot(0, self._render_table)
             return
         if item.column() != 0:
             return
@@ -667,6 +958,21 @@ class PublishToolUI(QtWidgets.QDialog):
                  ["Nothing new to add." if not problems else ""])
         self.status.show_message("\n".join([l for l in lines if l] + problems),
                                  ok=not problems)
+
+    def _add_lighting(self, shot):
+        """Shot scene, Department Lighting: one row publishing the scene's
+        lights, render settings and AOVs (publishTool_lighting, user
+        2026-12-09). Nothing to select: it's the whole scene's lighting."""
+        if any(r["code"] == lighting.LIGHT_CODE for r in self._rows):
+            self.status.show_message("The lighting is already in the list.", ok=False)
+            return
+        self._rows.append({"asset_type": "shot", "asset": shot, "code": lighting.LIGHT_CODE,
+                           "objects": [], "uuids": [], "type_label": lighting.TYPE_LABEL,
+                           "checked": True})
+        self._render_table()
+        self.status.show_message(
+            "Added %s's lighting: every light, the render settings and AOVs. Publish "
+            "shares it; Build adds it to any shot." % shot)
 
     def _add_environment(self, asset):
         """Shot scene: a row publishing environment_SET to the picked
@@ -797,6 +1103,8 @@ class PublishToolUI(QtWidgets.QDialog):
                     "%s for %s is published from that shot's own scene: open one of its "
                     "scenes first." % (label, name), ok=False)
                 return
+            if code == lighting.LIGHT_CODE:
+                return self._add_lighting(ctx["shot"])
             return self._add_selected_in_shot(ctx["shot"], code)
         if self.picker.film() != ctx["film"]:
             self.status.show_message("This scene is in %s, so it publishes to %s's assets."
@@ -818,7 +1126,7 @@ class PublishToolUI(QtWidgets.QDialog):
         # Whatever is selected in Maya becomes this row's objects; nothing
         # selected = the whole scene. environment_SET decides an environment.
         selection = [] if code == env.ENV_CODE else cmds.ls(selection=True) or []
-        problem = self._check_objects(code, selection)
+        problem = self._check_objects(code, selection, group)
         if problem:
             self.status.show_message(problem, ok=False)
             return
@@ -836,7 +1144,7 @@ class PublishToolUI(QtWidgets.QDialog):
     def _remembered_outputs(self, asset_type, asset):
         """The formats this asset was last published with (on the H drive)."""
         h_root = self._roots()[0]
-        if not (h_root and os.path.isdir(h_root)):
+        if not (h_root and api.hfs.isdir(h_root)):
             return []
         return outputs.remembered(api.resolve_root(h_root), self.picker.film(),
                                   asset_type, asset)
@@ -848,7 +1156,7 @@ class PublishToolUI(QtWidgets.QDialog):
                    for n in cmds.ls(env.ENVIRONMENT_SET) or [])
 
     @staticmethod
-    def _check_objects(code, objects):
+    def _check_objects(code, objects, asset_type=None):
         """Cameras only go to their shot (spec "Cameras"): a Camera row
         takes exactly one camera, an asset row never takes one."""
         if code == cam.CAM_CODE:
@@ -889,7 +1197,7 @@ class PublishToolUI(QtWidgets.QDialog):
                 import publishTool_textures as tex
                 api.check_rig_selection(objects)
                 api.check_cache_set(objects)
-                api.check_control_sets(objects)
+                api.check_control_sets(objects, asset_type)
                 tex.collect(objects)        # missing textures
             except api.PublishError as e:
                 return str(e)
@@ -903,7 +1211,8 @@ class PublishToolUI(QtWidgets.QDialog):
                                      ok=False)
             return
         for r in rows:
-            problem = self._check_objects(self._rows[r]["code"], selection)
+            problem = self._check_objects(self._rows[r]["code"], selection,
+                                          self._rows[r]["asset_type"])
             if problem:
                 self.status.show_message(problem, ok=False)
                 return
@@ -964,29 +1273,65 @@ class PublishToolUI(QtWidgets.QDialog):
         self.refresh()
 
     def _publish(self):
+        # Signed in to ShotGrid as yourself, or nothing is published (and
+        # nothing reaches H) (user 2026-12-07).
+        try:
+            api.check_signed_in()
+        except api.PublishError as e:
+            self.status.show_message("Not published. " + str(e), ok=False)
+            if isinstance(e, api.NotSignedIn):
+                api.offer_sign_in(self, e)      # refuse with the fix (2026-12-09)
+            return
         mismatch = api.project_mismatch()
         if mismatch and not picker.confirm_mismatch(
                 self, api.mismatch_text(mismatch, "Publish"), "Publish"):
             self.status.show_message("Not published: the open scene isn't in your Maya "
                                      "project.", ok=False)
             return
+        if self._missing_caches() and not self._ask_publish_without_caches():
+            self.status.show_message("Not published: tick ABC, USD or FBX on the Animation "
+                                     "rows (or Cache all as) for caches.", ok=False)
+            return
+        # The shot is what the timeline shows: back from the preroll view.
+        back = anim.show_shot_range()
+        self._sync_roll_view()
+        if back:
+            print("Publish Tool: timeline put back on the shot's range, %d-%d, to publish."
+                  % back)
+        scene = cmds.file(query=True, sceneName=True)
         if cmds.file(query=True, modified=True):
+            # Changes: offer the next version, like renderSub (user,
+            # 2026-11-24); saving over stays as the artist's choice. An
+            # unchanged scene publishes as it is, with no new working file.
+            next_name = os.path.basename(api.version_up_path(scene)) if scene else None
             box = QtWidgets.QMessageBox(self)
             box.setIcon(QtWidgets.QMessageBox.Question)
             box.setWindowTitle("Unsaved changes")
             box.setText("Your scene has unsaved changes.\n"
-                        "Save it now and publish the saved version?")
-            save = box.addButton("Save and Publish", QtWidgets.QMessageBox.AcceptRole)
+                        + ("Save it as %s and publish that version?" % next_name if next_name
+                           else "Save it now and publish the saved version?"))
+            up = box.addButton("Version Up and Publish", QtWidgets.QMessageBox.AcceptRole) \
+                if next_name else None
+            save = box.addButton("Save Over and Publish" if next_name else "Save and Publish",
+                                 QtWidgets.QMessageBox.AcceptRole)
             box.addButton(QtWidgets.QMessageBox.Cancel)
-            box.setDefaultButton(save)
+            box.setDefaultButton(up or save)
             box.exec()
-            if box.clickedButton() != save:
+            clicked = box.clickedButton()
+            if clicked is None or clicked not in [b for b in (up, save) if b]:
                 # Never a silent no-op (user, 2026-10-26).
                 self.status.show_message("Not published: the scene has unsaved changes. "
-                                         "Save it, or press Publish and pick Save and Publish.",
+                                         "Save it, or press Publish and pick a save.",
                                          ok=False)
                 return
-            cmds.file(save=True)
+            if clicked is up:
+                try:
+                    api.save_version_up()
+                except (api.PublishError, RuntimeError) as e:
+                    self.status.show_message("Not published: %s" % e, ok=False)
+                    return
+            else:
+                cmds.file(save=True)
         try:
             self._publish_saved()
         finally:
@@ -1007,6 +1352,7 @@ class PublishToolUI(QtWidgets.QDialog):
         lines, ok, published, cancelled = [], True, False, False
         failures = []   # for the FailedDialog
         warnings = []   # published, but needs a look (FailedDialog, amber)
+        clash = None    # (failure text, uuids): a namespace clash, offered a fix
         _, ctx = self._scene_context()
         in_shot = bool(ctx) and ctx["kind"] == "shot"
         # Only the ticked rows. All the Animation items for one stage go out
@@ -1020,7 +1366,13 @@ class PublishToolUI(QtWidgets.QDialog):
             if items:
                 job = {"asset_type": "shot", "asset": ", ".join(r["asset"] for r in items),
                        "code": anim.ANIM_CODE, "publish_for": stage,
-                       "objects": [r["objects"][0] for r in items]}
+                       "objects": [r["objects"][0] for r in items],
+                       # The rows' cache ticks: one publish, so any row's
+                       # tick caches every item (2026-11-25: the job
+                       # dropped them, so no cache was ever written).
+                       "outputs": [k for k in outputs.FORMAT_KEYS
+                                   if any(k in (r.get("outputs") or ()) for r in items)],
+                       "roll": self._roll()}
                 # The shot camera for the same stage goes in the same publish:
                 # one movie, one ShotGrid Version (user, 2026-10-28).
                 camera = next((r for r in jobs if r["code"] == cam.CAM_CODE
@@ -1028,6 +1380,7 @@ class PublishToolUI(QtWidgets.QDialog):
                 if camera:
                     jobs.remove(camera)
                     job["camera"] = camera["objects"][0]
+                    job["camera_outputs"] = camera.get("outputs") or []
                     job["asset"] += " + camera"
                 jobs.append(job)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
@@ -1046,22 +1399,28 @@ class PublishToolUI(QtWidgets.QDialog):
                                        anim.PUBLISH_FOR_LABELS[row["publish_for"]])
                 review = self._review(label)
                 try:
-                    if row["code"] == cam.CAM_CODE:
+                    if row["code"] == lighting.LIGHT_CODE:
+                        plan = lighting.publish_lighting(scene, *self._roots(), notes=notes,
+                                                         review=review)
+                    elif row["code"] == cam.CAM_CODE:
                         plan = cam.publish_camera(scene, *self._roots(),
                                                   camera=row["objects"][0],
                                                   frame_count=frames, notes=notes,
                                                   publish_for=row["publish_for"],
-                                                  review=review)
+                                                  review=review, outputs=row.get("outputs"))
                     elif row["code"] == anim.ANIM_CODE:
                         plan = anim.publish_anim(scene, *self._roots(),
                                                  objects=row["objects"], notes=notes,
                                                  publish_for=row["publish_for"],
-                                                 review=review, camera=row.get("camera"))
-                        label += {
-                            anim.FINAL: " (Final approved: caches made)",
-                            anim.ANIMATION: " (no caches: they're made when the shot's last "
-                                            "publish is approved for Final)",
-                        }.get(plan["stage"], "")
+                                                 review=review, camera=row.get("camera"),
+                                                 caches=row.get("outputs"),
+                                                 camera_outputs=row.get("camera_outputs"),
+                                                 roll=row.get("roll") or (0, 0))
+                        if plan.get("caches"):
+                            label += " (Final: %s caches)" % " + ".join(
+                                f.upper() for f in plan.get("caches"))
+                        elif plan["stage"] == anim.ANIMATION:
+                            label += " (no caches: tick ABC or USD on the row for them)"
                     else:
                         plan = api.publish(scene, *self._roots(), code=row["code"],
                                            frame_count=frames, notes=notes,
@@ -1072,6 +1431,11 @@ class PublishToolUI(QtWidgets.QDialog):
                     lines.append("%s: cancelled after watching the movie, nothing published."
                                  % label)
                     cancelled = True
+                    continue
+                except api.NamespaceClash as e:
+                    lines.append("%s: FAILED — nothing published:\n  %s" % (label, e))
+                    clash = clash or ("%s — nothing published:\n%s" % (label, e), e.uuids)
+                    ok = False
                     continue
                 except Exception as e:
                     lines.append("%s: FAILED — nothing published:\n  %s" % (label, e))
@@ -1115,6 +1479,14 @@ class PublishToolUI(QtWidgets.QDialog):
         self.status.show_message("\n".join(lines), ok=ok)
         if failures or warnings:
             FailedDialog(failures, parent=self, warnings=warnings).exec()
+        if clash:
+            dialog = NamespaceFixDialog(clash[0], api.plan_namespace_fix(clash[1]), self)
+            dialog.exec()
+            if dialog.fixed:
+                self.status.show_message(
+                    "Namespace clashes fixed%s. Press Publish again (it saves first)."
+                    % (" (namespaces %s removed)" % ", ".join(dialog.removed)
+                       if dialog.removed else ""))
 
     def _review(self, label):
         """The publish's review step: watch the movie in RV, then Publish or
@@ -1136,6 +1508,9 @@ class PublishToolUI(QtWidgets.QDialog):
         undoes the publish; it's reported as a line."""
         try:
             h_root, scratch_root = (api.resolve_root(r) for r in self._roots())
+            if api.hfs.is_cloud(h_root):
+                # It replaces files on H; not on Google Drive yet (OPEN).
+                return "Studio Library not backed up (not on Google Drive yet)."
             _, rel = api.find_film_folder(scene)
             return slib.describe(slib.back_up(scratch_root, h_root, rel[0]),
                                  "backed up to the H drive")
@@ -1143,9 +1518,10 @@ class PublishToolUI(QtWidgets.QDialog):
             return "Studio Library not backed up: %s" % e
 
     def changeEvent(self, event):
-        # Re-check the open scene whenever the window is brought forward.
+        # Re-check the open scene whenever the window is brought forward
+        # (H only for a new scene: _on_activated).
         if event.type() == QtCore.QEvent.ActivationChange and self.isActiveWindow():
-            self.refresh()
+            self._on_activated()
         # QDialog directly, not super(PublishToolUI, ...): a window left open
         # through a reinstall is an instance of the old class, and the
         # reloaded module's PublishToolUI isn't its type (2026-10-30).

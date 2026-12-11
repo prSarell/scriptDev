@@ -55,9 +55,23 @@ _REQUIRED_KEYS = ("site_url", "script_name", "api_key")
 # student-identity file (see shotSub.py's ensure_student_identity()) --
 # NOT imported from shotSub.py directly to avoid a circular import
 # (shotSub.py imports this module), just the same filename by convention.
-_STUDENT_IDENTITY_FILENAME = "shotSub_student.json"
 _STUDENT_EMAIL_DOMAIN = "student.rmit.edu.au"
 _STUDENT_ID_DIGITS_RE = re.compile(r"^s?(\d+)$", re.IGNORECASE)
+# Who you are on ShotGrid: the pipe's login (e131988, s1234567) matched to
+# the HumanUser whose sg_rmit_id it is (login_for(), 2026-12-01).
+RMIT_ID_FIELD = "sg_rmit_id"
+_staff_logins = {}
+
+
+def signed_in():
+    """The pipe's ShotGrid sign-in (sg_signin, made by pipingHot's Sign in
+    button, user 2026-12-07), or None: none saved, or no pipe here (the
+    student toolset's shotSub then works as before, on the shared key)."""
+    try:
+        import sg_signin
+    except ImportError:
+        return None
+    return sg_signin.load()
 
 # Cached after the first successful load -- see jiffySG.py's identical
 # cache for why this matters (cmds.internalVar is main-thread-only), kept
@@ -103,95 +117,92 @@ def _load_config():
     return config
 
 
-def _student_login_from_identity_file():
-    """Best-effort derivation of a ShotGrid login from shotSub's own
-    student-identity file (<Maya userPrefDir>/shotSub_student.json's
-    "student_id", written by shotSub.py's ensure_student_identity() or its
-    inline "Student # / Staff Email" field). Two forms are recognized:
+def _staff_login(rmit_id):
+    """The ShotGrid login of the person whose sg_rmit_id is rmit_id (e.g.
+    e131988), asked once per session with the script's own key, or None."""
+    if rmit_id not in _staff_logins:
+        try:
+            config = _load_config()
+            sg = shotgun_api3.Shotgun(config["site_url"], script_name=config["script_name"],
+                                      api_key=config["api_key"])
+            user = sg.find_one("HumanUser", [[RMIT_ID_FIELD, "is", rmit_id]], ["login"])
+            _staff_logins[rmit_id] = (user or {}).get("login") or None
+        except Exception:
+            return None         # not cached: try again next time
+    return _staff_logins[rmit_id]
 
-    - A bare student number (e.g. "S4177501") is converted to the RMIT
-      student email format (s<digits>@student.rmit.edu.au) that matches
-      every real student login on this site, e.g.
-      "S4177501" -> "s4177501@student.rmit.edu.au". This is what lets a
-      shared, no-personal-login config file (the one distributed to the
-      whole class) still resolve to each student's own identity, with no
-      manual JSON editing on their end.
-    - A full email address (anything containing "@") is used as-is --
-      lets a staff/mentor type their real ShotGrid login (e.g.
-      "patrick.sarell2@rmit.edu.au") directly into the same field instead
-      of needing a config-file sudo_as_login override.
 
-    Returns None if the file doesn't exist yet, or its student_id is
-    neither of the above (current_login() falls through to an explicit
-    sudo_as_login/getpass.getuser() in that case, same as before this
-    existed)."""
+def pipe_login():
+    """Who the pipe says you are (publishTool_api.who(): the login every
+    publish is named with, e.g. e131988 or s1234567), or None without the
+    pipe."""
     try:
-        prefs = cmds.internalVar(userPrefDir=True)
+        import publishTool_api
+        return publishTool_api.who()
     except Exception:
         return None
-    path = os.path.join(prefs, _STUDENT_IDENTITY_FILENAME).replace("\\", "/")
-    if not os.path.isfile(path):
-        return None
-    try:
-        with open(path, "r") as f:
-            data = json.load(f)
-    except (ValueError, OSError):
-        return None
-    value = (data.get("student_id") or "").strip()
+
+
+def login_for(rmit_id):
+    """The ShotGrid login of an RMIT id (e131988, s1234567): the HumanUser
+    whose sg_rmit_id it is, else for a student number the RMIT student
+    email (s<digits>@student.rmit.edu.au). An email is used as it is.
+    None if it can't be told."""
+    value = (rmit_id or "").strip()
     if not value:
         return None
     if "@" in value:
         return value
+    found = _staff_login(value.lower())
+    if found:
+        return found
     match = _STUDENT_ID_DIGITS_RE.search(value)
-    if not match:
-        return None
-    return "s{0}@{1}".format(match.group(1), _STUDENT_EMAIL_DOMAIN)
+    if match:
+        return "s{0}@{1}".format(match.group(1), _STUDENT_EMAIL_DOMAIN)
+    return None
 
 
 def current_login():
-    """The identity to sudo_as_login as, in priority order:
-    (1) an explicit "sudo_as_login" in the local ShotGrid config file --
-        for staff/instructor use, or any one-off manual override;
-    (2) derived from shotSub's own student-identity file (see
-        _student_login_from_identity_file() above) -- the normal case for
-        a real student, who never has to hand-edit any JSON for this;
-    (3) getpass.getuser() as an absolute last resort. OS-username
-        auto-detect does NOT match real ShotGrid logins on this site
-        (they're full email addresses) -- this only avoids a hard crash,
-        it does not actually authenticate correctly."""
+    """The ShotGrid login to sudo_as_login as (user, 2026-12-01: "I don't
+    want shot sub to define how I get to shotgrid like it use to. It
+    wasn't a great work flow for the students"), in priority order:
+    (1) an explicit "sudo_as_login" in the ShotGrid config file (a staff
+        override);
+    (2) the pipe's own login (pipe_login()) matched to a ShotGrid person
+        (login_for(): sg_rmit_id, or a student number's RMIT email);
+    (3) getpass.getuser() as a last resort, which ShotGrid won't accept
+        (has_known_identity() is False then)."""
+    found = _known_login()
+    return found or getpass.getuser()
+
+
+def _known_login():
+    session = signed_in()
+    if session:
+        return session["login"]
     try:
         config = _load_config()
     except RuntimeError:
         config = {}
     if config.get("sudo_as_login"):
         return config["sudo_as_login"]
-    derived = _student_login_from_identity_file()
-    if derived:
-        return derived
-    return getpass.getuser()
+    return login_for(pipe_login())
 
 
 def has_known_identity():
-    """True if current_login() would resolve to a real identity (explicit
-    sudo_as_login override, or a derived student login) rather than
-    falling through to the getpass.getuser() last resort -- which looks
-    like a plausible login on RMIT lab machines (OS username is often the
-    student ID) but is never actually valid on this site, since real
-    logins are full email addresses. Lets a caller ask for identity
-    *before* attempting a connection that's certain to fail with
-    AuthenticationFault, instead of only reacting after the fact."""
-    try:
-        config = _load_config()
-    except RuntimeError:
-        config = {}
-    if config.get("sudo_as_login"):
-        return True
-    return _student_login_from_identity_file() is not None
+    """True if current_login() is a real ShotGrid person, not the
+    getpass.getuser() last resort."""
+    return _known_login() is not None
 
 
 def get_connection(as_login=None):
     """Return an authenticated shotgun_api3.Shotgun connection, impersonating
-    as_login (defaults to current_login()) via sudo_as_login."""
+    as_login (defaults to current_login()) via sudo_as_login. Signed in
+    (signed_in()): as that person, on the site they signed in to, whatever
+    the settings file says (it can name an old site)."""
+    session = signed_in()
+    if session:
+        return shotgun_api3.Shotgun(session["site"], session_token=session["session_token"])
     config = _load_config()
     return shotgun_api3.Shotgun(
         config["site_url"],
@@ -434,7 +445,7 @@ def _encode_to_mp4(version_folder, fps, rvio_path, audio_path=None, audio_offset
 def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=None, fps=None,
                       rvio_path=None, as_login=None, machine_diagnostic=None,
                       movie_path=None, thumbnail_path=None, audio_path=None,
-                      audio_offset_seconds=0.0, task_id=None):
+                      audio_offset_seconds=0.0, task_id=None, code=None):
     """Hand-off target for shotSub's "Publish Selected Version" button (see
     shotSub.py publish_version()). shotSub resolves entity_type/entity_id
     itself, from an explicit ShotGrid Shot id stored in a local
@@ -452,8 +463,8 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
     the thumbnail. movie_path/thumbnail_path are the mp4 + still shotSub
     already encoded at playblast time (it no longer keeps the JPEG frames);
     only a version with no movie but frames on disk is encoded here via
-    rvio (see _encode_to_mp4). Also stores
-    Version.sg_path_to_frames (the local version_folder), and creates a
+    rvio (see _encode_to_mp4). Stores no local path on the Version (RV
+    streams the upload, 2026-12-09). Creates a
     ShotGrid Note per publish (see _create_note above) if notes are given.
 
     machine_diagnostic (str or None): passed straight through from
@@ -487,7 +498,10 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
 
     version_folder_norm = os.path.normpath(version_folder).replace("\\", "/")
     version_name = os.path.basename(version_folder_norm)
-    code = "{0}_{1}".format(entity["code"], version_name)
+    # code: the Version's name. shotSub gives <shot>_<login>_<dept>_sub_v###
+    # (2026-12-01): <shot>_v### alone let two people's (or departments')
+    # v003 land on the same Version.
+    code = code or "{0}_{1}".format(entity["code"], version_name)
 
     # Which Task this Version is for (Layout / Blocking / Final): what
     # "approved" means depends on it (spec item 6a, the cache rule).
@@ -498,12 +512,15 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
         print("shotSub: Version '{0}' already exists on {1} '{2}' (id {3}) — not re-creating".format(
             code, entity_type, entity["code"], existing["id"]))
         version = existing
-        sg.update("Version", version["id"], dict(
-            {"sg_path_to_frames": version_folder_norm}, **task_field))
+        # Older publishes wrote a local folder here; clear it (see below).
+        sg.update("Version", version["id"], dict({"sg_path_to_frames": None}, **task_field))
     else:
+        # No local path on the Version (2026-12-09): a scratch or H path
+        # only exists on one machine (Google Drive H on none), and RV tries
+        # it before ShotGrid's own movie, so a cut wouldn't play. RV plays
+        # the uploaded movie (its ShotGrid media setting: Streaming).
         version = sg.create("Version", dict({
             "project": project, "code": code, "entity": entity,
-            "sg_path_to_frames": version_folder_norm,
         }, **task_field))
         print("shotSub: created Version '{0}' on {1} '{2}' (id {3})".format(
             code, entity_type, entity["code"], version["id"]))

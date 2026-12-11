@@ -2,9 +2,11 @@
 mpPipe Uninstaller (staff testing)
 ==================================
 Drag and drop this file onto the Maya viewport to remove the files and
-the mpPipe, mpLayout and mpModel shelves that install.py put in place.
+the mpPipe, mpLayout, mpModel and mpLighting shelves that install.py put in place.
 
-Also takes the mpPipe startup block (PIPE_SCRATCH) out of userSetup.py.
+Also takes the mpPipe startup block (PIPE_SCRATCH) out of userSetup.py, and
+removes pipingHot (Documents\\maya\\pipingHot and its desktop icon). The
+Gaffer desktop icon goes with Gaffer (gaffer/uninstall.py).
 Left alone: the drive settings (pipeline_config.json in Maya prefs),
 mpToolSet and its ShotGrid connection, and anything on the scratch and
 H drives.
@@ -73,6 +75,18 @@ def _uninstall():
                 for name in os.listdir(cache):
                     if name.startswith(stem):
                         os.remove(os.path.join(cache, name))
+        elif kind == "dir" and os.path.isdir(value):       # pipingHot's folder
+            import shutil
+            shutil.rmtree(value, ignore_errors=True)
+            removed += 1
+        elif kind == "link":                                # its desktop icon
+            if os.path.isfile(value):
+                os.remove(value)
+                removed += 1
+            elif os.path.isdir(value):                      # macOS .app
+                import shutil
+                shutil.rmtree(value, ignore_errors=True)
+                removed += 1
         elif kind == "usersetup":
             _strip_usersetup(value)
         elif kind == "shelf":
