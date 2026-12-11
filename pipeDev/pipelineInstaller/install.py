@@ -427,6 +427,7 @@ def _install(root):
     for icons_dir in icons_dirs:
         icons += _copy_all(icons_dir, _icons_dir(), ".png")
     shelves = [_build_shelf(config) for config in shelf_configs]
+    _reload_pipe(shelf_configs)
     _order_shelves()
     shelf = ", ".join("%s (%d buttons)" % s for s in shelves)
     buttons = sum(n for _, n in shelves)
@@ -464,6 +465,30 @@ def _install(root):
     cmds.confirmDialog(title=_TITLE, message=summary, button=["OK"])
 
 
+def _reload_pipe(shelf_configs):
+    """Reload the pipe modules this Maya already has, all of them and in the
+    mpPipe shelf's order (its RELOAD_ORDER), as its buttons do. Reloading
+    only publishTool_api (as this did until 2026-12-11) left Build holding
+    the old PublishError, so its "except" missed the new one: "scoutrig_usd
+    Anim Cache: Not inside a scenes folder" for every USD cache."""
+    import importlib
+    order = ()
+    for config in shelf_configs:
+        ns = {}
+        try:
+            with open(config, encoding="utf-8") as f:
+                exec(f.read(), ns)
+        except Exception:       # noqa: BLE001
+            continue
+        order = order or tuple(ns.get("RELOAD_ORDER") or ())
+    for name in order:
+        if name in sys.modules:
+            try:
+                importlib.reload(sys.modules[name])
+            except Exception as e:      # noqa: BLE001 (restarting Maya fixes it too)
+                print("mpPipe: couldn't reload %s (restart Maya): %s" % (name, e))
+
+
 def _cloud_setup(root):
     """The Google Drive H build (build_zip --cloud, 2026-12-03): put the
     Google sign-in file in Maya's prefs, and ask whether H is the Google
@@ -478,9 +503,7 @@ def _cloud_setup(root):
         return "Google Drive sign-in file installed."
     with open(link_file, encoding="utf-8") as f:
         link = f.read().strip()
-    import importlib
-    import publishTool_api as pub
-    importlib.reload(pub)
+    import publishTool_api as pub      # the new one: _reload_pipe ran first
     current = pub.get_root(pub.H_DRIVE)
     if pub.hfs.is_cloud(current) and pub.hfs.normal_root(link) == current:
         return "H: Google Drive (already set)."
