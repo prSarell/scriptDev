@@ -75,6 +75,11 @@ def _test_signin():
 
 
 TEST_ENV["MPPIPE_SIGNIN_FILE"] = _test_signin()
+# Every publish keeps live progress in Scout's folder (hfs.uploads_dir), so
+# tests get a throwaway one: their uploads never show in this machine's Scout.
+if "SCOUT_HOME" not in TEST_ENV:
+    import tempfile
+    TEST_ENV["SCOUT_HOME"] = tempfile.mkdtemp(prefix="pipeTests_scout_")
 
 
 def run(mayapy, path):

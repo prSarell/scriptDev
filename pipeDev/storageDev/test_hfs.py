@@ -18,6 +18,7 @@ def check(label, cond):
 
 
 tmp = tempfile.mkdtemp(prefix="hfs_")
+os.environ["SCOUT_HOME"] = os.path.join(tmp, "scout")    # live upload progress goes here
 scratch = os.path.join(tmp, "scratch")
 os.makedirs(scratch)
 
@@ -160,7 +161,22 @@ recs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(hroot, "_pipeSta
 check("stats: a failed publish is recorded too, with its error",
       len(recs) == 2 and any(not json.load(open(r))["ok"] and json.load(open(r))["error"]
                              for r in recs))
-hfs.Record({"root": hroot}, [(cam, os.path.join(hroot, "x"))])
+lives = [json.load(open(os.path.join(hfs.uploads_dir(), n))) for n in sorted(os.listdir(hfs.uploads_dir()))
+         if n.endswith(".json")]
+first = [l for l in lives if l["about"].get("version") == 1]
+check("live progress for Scout: one file per send with stats, in Scout's folder",
+      len(lives) == 2 and hfs.uploads_dir().startswith(os.environ["SCOUT_HOME"]))
+check("... done: files and bytes counted, status, film, the process, no file names",
+      first and first[0]["status"] == hfs.DONE and first[0]["files_done"] == 2
+      and first[0]["files_total"] == 2 and first[0]["bytes_done"] == first[0]["bytes_total"] > 0
+      and first[0]["film"] == "NWF_SHF" and first[0]["pid"] == os.getpid()
+      and len(first[0]["recent"]) == 2 and "cam_v001" not in json.dumps(first[0]))
+check("... a failed send says so, with its error",
+      any(l["status"] == hfs.FAILED and l["error"] for l in lives))
+rec = hfs.Record({"root": hroot}, [(cam, os.path.join(hroot, "NWF_SHF", "x.ma"))])
+live = json.load(open(rec.live_path))
+check("... written as the send starts: uploading, nothing sent yet",
+      live["status"] == hfs.UPLOADING and live["files_done"] == 0 and live["files_total"] == 1)
 hfs._count_request("GET", 0.5, 200)
 hfs._count_request("GET", 0.25, 503)
 check("stats: Drive requests counted by kind into the open record",

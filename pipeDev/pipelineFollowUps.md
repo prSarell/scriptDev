@@ -121,6 +121,17 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Not yet: Build (downloads), tool load times, the viewer app. **No
       server comparison until RMIT gives us a test server; the T7 isn't
       one** (user, 2026-12-11). Hand test: publish anything, see the record.
+- [ ] **Scout lists uploads with the renders (user, 2026-12-11): built, hand test.**
+      "tracks publish uploads the same as it tracks renders. I am flying
+      blind". Every hfs.send with stats (Publish in Maya, render
+      publishes) keeps a live progress file in `%LOCALAPPDATA%\scout\
+      uploads\`; Scout shows it in the same list (user: "as long as I can
+      clear them like we can with the renders"): uploading / uploaded /
+      upload failed / upload stopped (its process gone), files and GB,
+      time left from the newest files (per-file time + upload speed).
+      Clear and Delete work as for renders (Delete only drops the row).
+      This machine only; no cancel (it would take back everything sent).
+      Hand test: Publish something in Maya with Scout open on its project.
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
       Parallel uploads + no re-listing per file (about 6 s per file now);
       render.json last (it landed 90 min before the variance frames);

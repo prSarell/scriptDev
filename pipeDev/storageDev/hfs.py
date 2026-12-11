@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import time
 
 CLOUD_PREFIX = "gdrive:"
@@ -536,6 +537,23 @@ def _send(pairs, rec):
 # ---------------------------------------------------------------------------
 
 STATS_FOLDER = "_pipeStats"
+UPLOADING, DONE, FAILED = "uploading", "uploaded", "upload failed"
+LIVE_RECENT = 20        # files the live progress keeps, for Scout's time left
+
+
+def uploads_dir():
+    """Where each send's live progress goes: Scout's folder (scout_api.home)
+    \\uploads, so Scout lists uploads beside renders."""
+    root = os.environ.get("SCOUT_HOME")
+    if not root:
+        if os.environ.get("LOCALAPPDATA"):
+            base = os.environ["LOCALAPPDATA"]
+        elif sys.platform == "darwin":
+            base = os.path.expanduser("~/Library/Application Support")
+        else:
+            base = os.path.expanduser("~/.local/share")
+        root = os.path.join(base, "scout")
+    return os.path.join(root, "uploads")
 _RECORDING = []         # the records being filled now (Drive requests go to each)
 
 
@@ -597,16 +615,62 @@ class Record(object):
                      "machine": _safe(os.environ.get("COMPUTERNAME") or ""),
                      "network": _network()}
         _RECORDING.append(self)
+        # Live progress for Scout (user 2026-12-11: "tracks publish uploads
+        # the same as it tracks renders. I am flying blind"): this machine
+        # only, beside Scout's own files; nothing extra goes to H.
+        self.upload_id = "U%s-%s" % (time.strftime("%Y%m%d-%H%M%S", time.localtime(self.started)),
+                                     os.urandom(2).hex())
+        self.live_path = os.path.join(uploads_dir(), self.upload_id + ".json")
+        sizes = []
+        for src, _ in pairs:
+            try:
+                sizes.append(os.path.getsize(src))
+            except OSError:
+                sizes.append(0)
+        self.live = {"upload_id": self.upload_id, "kind": self.kind, "about": about,
+                     "where": where, "film": (where.split(os.sep) + [""])[0],
+                     "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.started)),
+                     "pid": os.getpid(), "machine": self.data["machine"],
+                     "storage": self.data["storage"], "status": UPLOADING,
+                     "files_total": len(pairs), "bytes_total": sum(sizes),
+                     "files_done": 0, "bytes_done": 0, "recent": [], "error": ""}
+        self._live_at = 0.0
+        self._write_live(force=True)
 
     def checked(self):
         self.check_seconds = time.time() - self.started
 
     def file(self, size, seconds):
         self.files.append([size, round(seconds, 2)])
+        self.live["files_done"] += 1
+        self.live["bytes_done"] += size
+        self.live["recent"] = (self.live["recent"] + [[size, round(seconds, 2)]])[-LIVE_RECENT:]
+        self._write_live()
+
+    def _write_live(self, force=False):
+        """The progress file, at most once a second (and at the end)."""
+        now = time.time()
+        if not force and now - self._live_at < 1.0:
+            return
+        self._live_at = now
+        self.live["updated"] = now
+        try:
+            folder = os.path.dirname(self.live_path)
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            tmp = "%s.%d.tmp" % (self.live_path, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.live, f)
+            os.replace(tmp, self.live_path)
+        except Exception:       # noqa: BLE001 (progress never breaks a publish)
+            pass
 
     def write(self, error):
         if self in _RECORDING:
             _RECORDING.remove(self)
+        self.live.update(status=FAILED if error else DONE, error=str(error)[:500] if error else "",
+                         seconds=round(time.time() - self.started, 1))
+        self._write_live(force=True)
         self.data.update({
             "ok": error is None, "error": str(error)[:500] if error else "",
             "seconds": round(time.time() - self.started, 1),

@@ -466,12 +466,147 @@ def project_renders(film_folder):
 
 
 # ---------------------------------------------------------------------------
+# Uploads to H (user, 2026-12-11: "tracks publish uploads the same as it
+# tracks renders. I am flying blind a bit"). Every hfs.send with stats
+# (Publish in Maya, render publishes) keeps a live progress file in
+# hfs.uploads_dir(); they're listed with the renders, this machine only.
+# ---------------------------------------------------------------------------
+
+UPLOAD = "upload"
+UPLOAD_STOPPED = "upload stopped"
+BIG = 1024 * 1024       # files at least this big tell the upload speed
+
+
+def _upload_names(live):
+    """(shot or asset, version) of an upload, from what Publish said and
+    where on H it went (NWF_SHF\\maya\\sequences\\SEQ010\\SEQ010_010...)."""
+    about = live.get("about") or {}
+    parts = (live.get("where") or "").replace("/", "\\").split("\\")
+    name = about.get("shot") or ""
+    for top in ("sequences", "assets"):
+        if not name and top in parts and len(parts) > parts.index(top) + 2:
+            name = parts[parts.index(top) + 2]
+    version = about.get("version")
+    if isinstance(version, int):
+        version = "%s v%03d" % (about.get("code") or live.get("kind") or "", version)
+    return name, version or live.get("kind") or ""
+
+
+def project_uploads(film_folder):
+    """This machine's uploads to H for a project (by the film folder's name),
+    as rows like project_renders' ("kind": "upload")."""
+    film = os.path.basename(os.path.normpath(film_folder or "")).lower()
+    rows = []
+    for path in glob.glob(os.path.join(glob.escape(rs.hfs.uploads_dir()), "U*.json")):
+        live = _read_json(path)
+        if not live or not live.get("upload_id") or (live.get("film") or "").lower() != film:
+            continue
+        status = live.get("status") or "?"
+        if status == rs.hfs.UPLOADING and not alive(live.get("pid")):
+            status = UPLOAD_STOPPED         # Maya or the worker closed while sending
+        about = live.get("about") or {}
+        name, version = _upload_names(live)
+        rows.append({"kind": UPLOAD, "render_id": live["upload_id"], "upload": live,
+                     "path": path, "status": status, "shot": name, "version": version,
+                     "login": about.get("login") or "", "department": about.get("code") or "",
+                     "how": UPLOAD, "started": live.get("started") or "",
+                     "where": {"machine": live.get("machine") or ""}, "info": {},
+                     "exists": True, "folder": "", "frames_done": live.get("files_done") or 0,
+                     "total": live.get("files_total") or 0, "actions": []})
+    return rows
+
+
+def project_jobs(film_folder):
+    """Renders and uploads together, newest first (by when they started)."""
+    rows = project_renders(film_folder) + project_uploads(film_folder)
+
+    def started(row):
+        return (row.get("info") or {}).get("started") or row.get("started") or ""
+    return sorted(rows, key=started, reverse=True)
+
+
+def upload_speed(live):
+    """Bytes a second over the newest files (their bookkeeping included)."""
+    recent = live.get("recent") or []
+    seconds = sum(s for _, s in recent)
+    return sum(b for b, _ in recent) / seconds if seconds > 0 else None
+
+
+def upload_time_left(live):
+    """Seconds left, from the newest files: each file costs about the same
+    fixed time on Drive whatever its size (2026-12-11: about 6 s) plus its
+    bytes at the upload speed. None until it can tell."""
+    recent = live.get("recent") or []
+    files_left = (live.get("files_total") or 0) - (live.get("files_done") or 0)
+    bytes_left = max(0, (live.get("bytes_total") or 0) - (live.get("bytes_done") or 0))
+    if not recent or files_left <= 0:
+        return None
+    per_file = min(s for _, s in recent)
+    big = [(b, s) for b, s in recent if b >= BIG]
+    if big:
+        speed = sum(b for b, _ in big) / max(sum(s - per_file for _, s in big), 0.1)
+        return files_left * per_file + bytes_left / speed
+    if bytes_left < BIG * files_left:   # only small files left
+        return files_left * sum(s for _, s in recent) / len(recent)
+    return None
+
+
+def _gb(n):
+    return "%.1f GB" % (n / 1e9) if n >= 1e8 else "%.0f MB" % (n / 1e6)
+
+
+def describe_upload(row):
+    live, status = row["upload"], row["status"]
+    done, total = live.get("files_done") or 0, live.get("files_total") or 0
+    if status == rs.hfs.UPLOADING:
+        text = "uploading, %d of %d file(s), %s of %s" % (
+            done, total, _gb(live.get("bytes_done") or 0), _gb(live.get("bytes_total") or 0))
+        left = upload_time_left(live)
+        if left is not None:
+            text += ", about %s left" % rs.duration(left)
+        return text
+    if status == rs.hfs.DONE:
+        return "uploaded, %s in %s" % (_gb(live.get("bytes_total") or 0),
+                                       rs.duration(live.get("seconds") or 0))
+    if status == UPLOAD_STOPPED:
+        return "upload stopped, %d of %d file(s)" % (done, total)
+    return status
+
+
+def upload_details(row):
+    """The upload's lines for the window's details box."""
+    live = row["upload"]
+    lines = ["%s %s: %s" % (row["shot"], row["version"], describe_upload(row)),
+             "Kind: %s, by %s, to %s on %s" % (live.get("kind"), row["login"] or "?",
+                                              live.get("where") or "H", live.get("storage")),
+             "Started %s on %s" % ((live.get("started") or "").replace("T", " "),
+                                   live.get("machine") or "this machine")]
+    speed = upload_speed(live)
+    if speed:
+        lines.append("Speed (newest files, Drive's per-file time included): %.1f Mbit/s"
+                     % (speed * 8 / 1e6))
+    if live.get("updated") and row["status"] == rs.hfs.UPLOADING:
+        lines.append("Last file arrived %s ago" % rs.duration(max(0, time.time() - live["updated"])))
+    if live.get("error"):
+        lines.append("Error: %s" % live["error"])
+    if row["status"] == UPLOAD_STOPPED:
+        lines.append("Maya or Scout closed while it was sending: the files it had sent may "
+                     "be on H. Publish again (a new version).")
+    lines.append("Upload ID %s. This computer's uploads only; every publish's timing is also "
+                 "kept on H in _pipeStats." % live.get("upload_id"))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # Removing unwanted renders (user, 2026-11-20)
 # ---------------------------------------------------------------------------
 
 def why_not_delete(row):
     """None when the render can go, else why not (it's still rendering,
     waiting, paused, or its frames are still coming back from the cloud)."""
+    if row.get("kind") == UPLOAD:
+        return ("%s %s is still uploading." % (row["shot"], row["version"])
+                if row["status"] == rs.hfs.UPLOADING else None)
     info = row.get("info") or {}
     if not row.get("exists"):
         return None
@@ -500,8 +635,14 @@ def delete_render(film_folder, row):
 
 
 def forget(film_folder, row):
-    """Take a render off the list (its ledger entry), leaving any files."""
-    if row.get("render_id"):
+    """Take a render off the list (its ledger entry), leaving any files.
+    An upload: its progress file (what's on H stays)."""
+    if row.get("kind") == UPLOAD:
+        try:
+            os.remove(row["path"])
+        except OSError:
+            pass
+    elif row.get("render_id"):
         try:
             os.remove(os.path.join(ledger_of(film_folder), row["render_id"] + ".json"))
         except OSError:
@@ -555,7 +696,9 @@ def actions(info):
 
 
 def describe(row):
-    """A render's state in a few words, for the window."""
+    """A render's (or upload's) state in a few words, for the window."""
+    if row.get("kind") == UPLOAD:
+        return describe_upload(row)
     info, status = row.get("info") or {}, row["status"]
     done, total = row["frames_done"], row["total"]
     if not row["exists"]:

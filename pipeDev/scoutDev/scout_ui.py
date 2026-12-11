@@ -29,10 +29,14 @@ FILTERS = (("active", "Running and waiting"), ("today", "Today"), ("week", "Last
            ("all", "Everything"), ("cleared", "Cleared"))
 COLUMNS = ("Status", "Shot", "Version", "Artist", "Department", "How", "Frames", "Started",
            "Machine", "Render ID")
-HOW_LABELS = {rs.BATCH: "background", rs.SEQUENCE: "in Maya", rs.FLOW: "cloud"}
+HOW_LABELS = {rs.BATCH: "background", rs.SEQUENCE: "in Maya", rs.FLOW: "cloud",
+              api.UPLOAD: "upload to H"}
 STATUS_COLOURS = {rs.RENDERING: "#5fa8ff", rs.QUEUED: "#b0b0b0", rs.PAUSED: "#f0b040",
                   rs.DONE: "#62c370", rs.FAILED: "#ff6b6b", rs.CANCELLED: "#c08080",
-                  rs.INTERRUPTED: "#e08a50"}
+                  rs.INTERRUPTED: "#e08a50", rs.hfs.UPLOADING: "#5fa8ff",
+                  rs.hfs.DONE: "#62c370", rs.hfs.FAILED: "#ff6b6b", api.UPLOAD_STOPPED: "#e08a50"}
+# Still going: Clear leaves these, Show > Running and waiting lists them.
+BUSY = rs.ACTIVE + (rs.hfs.UPLOADING,)
 BUTTONS = ((api.PAUSE, "Pause", "Suspend the render's Render.exe; Resume carries on where it stopped."),
            (api.RESUME, "Resume", "Carry on with a paused render."),
            (api.KILL, "Kill", "Stop the render (or take it out of the queue). The frames that "
@@ -208,7 +212,7 @@ class ScoutWindow(QtWidgets.QMainWindow):
 
     def refresh(self):
         project = self.project.currentData()
-        self.rows = api.project_renders(project) if project else []
+        self.rows = api.project_jobs(project) if project else []
         self._settle_stale()
         self.show_rows()
         states = api.services()
@@ -253,7 +257,7 @@ class ScoutWindow(QtWidgets.QMainWindow):
         key = self.filter.currentData()
         if (key == "cleared") != (row.get("render_id") in self._cleared_ids()):
             return False
-        if key == "active" and row["status"] not in rs.ACTIVE:
+        if key == "active" and row["status"] not in BUSY:
             return False
         if key == "today" and _age_days(row) > 1:
             return False
@@ -275,7 +279,9 @@ class ScoutWindow(QtWidgets.QMainWindow):
             values = (api.describe(row), row.get("shot"), row.get("version"), row.get("login"),
                       rs.department_label(row.get("department")) if row.get("department") else "",
                       HOW_LABELS.get(row.get("how"), row.get("how") or ""),
-                      "%d / %d" % (row["frames_done"], row["total"]), _started(row),
+                      "%d / %d%s" % (row["frames_done"], row["total"],
+                                     " files" if row.get("kind") == api.UPLOAD else ""),
+                      _started(row),
                       (row.get("where") or {}).get("machine", ""), row.get("render_id"))
             for c, value in enumerate(values):
                 item = QtWidgets.QTableWidgetItem(str(value or ""))
@@ -312,8 +318,9 @@ class ScoutWindow(QtWidgets.QMainWindow):
         allowed = row["actions"] if row else []
         for action, _, _ in BUTTONS:
             self.buttons[action].setEnabled(action in allowed)
+        upload = bool(row) and row.get("kind") == api.UPLOAD
         for label in ("Open Folder", "Copy Render ID", "Show Log"):
-            self.buttons[label].setEnabled(bool(row))
+            self.buttons[label].setEnabled(bool(row) and (label == "Copy Render ID" or not upload))
         self.buttons["Delete..."].setEnabled(bool(self.selected_rows()))
         self.buttons["Clear"].setEnabled(bool(self._clearable()))
         if not row:
@@ -322,6 +329,11 @@ class ScoutWindow(QtWidgets.QMainWindow):
         if row.get("render_id") == getattr(self, "_log_id", None):
             return                  # Show Log's text stays until another render is picked
         self._log_id = None
+        if upload:
+            lines = api.upload_details(row)
+            if self.details.toPlainText() != lines:
+                self.details.setPlainText(lines)
+            return
         lines = rs.describe_render(dict(row, frames_found=row["frames_done"]))
         if isinstance(lines, (list, tuple)):
             lines = "\n".join(lines)
@@ -439,13 +451,14 @@ class ScoutWindow(QtWidgets.QMainWindow):
             return QtWidgets.QMessageBox.warning(self, TITLE, "\n".join(refused))
         names = ["%s %s" % (r.get("shot"), r.get("version")) for r in can]
         lost = [r for r in can if r["exists"] and r["frames_done"] and not r.get("published")
+                and r.get("kind") != api.UPLOAD
                 and not (r.get("info") or {}).get("published")]
-        text = "Delete %d render(s) from scratch?\n\n%s" % (
+        text = "Delete %d job(s) from scratch?\n\n%s" % (
             len(can), "\n".join(names[:12]) + ("\n...and %d more" % (len(names) - 12)
                                                if len(names) > 12 else ""))
         if lost:
             text += "\n\n%d of them were never published: their frames will be gone." % len(lost)
-        text += "\n\nAnything published stays on the H drive and ShotGrid."
+        text += "\n\nAnything published stays on the H drive and ShotGrid (an upload only leaves the list)."
         if refused:
             text += "\n\nLeft alone:\n" + "\n".join(refused)
         if ask and QtWidgets.QMessageBox.question(self, TITLE, text) != QtWidgets.QMessageBox.Yes:
@@ -472,7 +485,7 @@ class ScoutWindow(QtWidgets.QMainWindow):
         cleared = self._cleared_ids()
         return [r for r in self.selected_rows()
                 if r.get("render_id") not in cleared
-                and (not r["exists"] or r["status"] not in rs.ACTIVE + ("checking",))]
+                and (not r["exists"] or r["status"] not in BUSY + ("checking",))]
 
     def clear_finished(self, ask=True):
         """Take the picked finished jobs off the list. Ones already deleted from scratch
