@@ -162,7 +162,8 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Publish dialog has renderSub's Movie only box (off every time), so a test
       render goes to ShotGrid as the movie alone without opening its scene.
       Hand test: Scout > a finished render > Publish, tick Movie only.
-- [ ] **Thumbnail borders that stay (2026-12-13): built, hand test.** ShotGrid
+- [x] **Thumbnail borders that stay (2026-12-13): HAND-TESTED 2026-12-13** (user: a
+      publish's thumbnail kept its border on ShotGrid). Still open below. ShotGrid
       overwrote every border once it processed the movie; the background
       worker now waits, then puts it back (spec, "Publish thumbnail
       borders"). Hand test: a Publish window publish and a renderSub
