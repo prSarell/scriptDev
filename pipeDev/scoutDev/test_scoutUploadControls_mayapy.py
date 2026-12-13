@@ -186,5 +186,44 @@ check("a Publish window upload: Kill takes it back whatever (half a version is n
 
 shutil.copy2 = real_copy
 shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(os.environ["SCOUT_HOME"], ignore_errors=True)
+# --- Scout's Publish: notes and the Movie only box (2026-12-13) --------------------------
+from PySide6 import QtWidgets
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+import scout_ui
+dlg = scout_ui.PublishDialog(None, "Publish SEQ010_010 v001 to the H drive and ShotGrid")
+check("Publish dialog: Movie only starts off", not dlg.movie_only.isChecked()
+      and dlg.answer() == ("", False))
+dlg.notes.setPlainText("too dark")
+dlg.movie_only.setChecked(True)
+check("... ticked: it says ShotGrid as a movie only, and answers (notes, True)",
+      "as a movie only" in dlg.heading.text() and dlg.answer() == ("too dark", True))
+dlg.movie_only.setChecked(False)
+check("... unticked again: back to H and ShotGrid", "H drive and ShotGrid" in dlg.heading.text())
+
+
+class Win(object):
+    workers = []
+    status = type("S", (), {"showMessage": lambda self, *a: None})()
+
+
+calls = []
+api.start_worker = lambda *a, **k: calls.append((a, k)) or ("proc", "result")
+real_ask = scout_ui.PublishDialog.ask
+info = {"shot": "SEQ010_010", "version": "e1_render_v001", "folder": render, "maya": "2027",
+        "frames": [1], "status": "done"}
+scout_ui.rs.finished_frames = lambda i: [1]
+for answer, want in ((("note", True), True), (("note", False), False)):
+    scout_ui.PublishDialog.ask = classmethod(lambda cls, parent, heading, a=answer: a)
+    scout_ui.ScoutWindow._publish(Win(), info)
+    check("Scout's Publish hands movie_only=%s to the worker" % want,
+          calls[-1][0][:4] == ("2027", api.PUBLISH, render, "note")
+          and calls[-1][1].get("movie_only") is want)
+scout_ui.PublishDialog.ask = classmethod(lambda cls, parent, heading: None)
+n = len(calls)
+scout_ui.ScoutWindow._publish(Win(), info)
+check("... cancelled: nothing starts", len(calls) == n)
+scout_ui.PublishDialog.ask = real_ask
+api.start_worker = real_start
+
 print("%d/%d passed" % (sum(ok), len(ok)))
 sys.exit(0 if all(ok) else 1)

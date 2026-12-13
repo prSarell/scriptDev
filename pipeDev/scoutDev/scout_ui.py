@@ -46,7 +46,8 @@ BUTTONS = ((api.PAUSE, "Pause", "Suspend the render's Render.exe, or hold an upl
            (api.RESTART, "Restart", "Render the frames still missing from a stopped render, "
                                     "into the same version; or carry on a stopped render upload."),
            (api.RV, "Load in RV", "Show the finished frames in RV."),
-           (api.PUBLISH, "Publish...", "Publish to the H drive and ShotGrid, with notes."))
+           (api.PUBLISH, "Publish...", "Publish to the H drive and ShotGrid, with notes "
+                                          "(or a test render as a movie only)."))
 
 
 def _started(row):
@@ -448,17 +449,19 @@ class ScoutWindow(QtWidgets.QMainWindow):
         done = rs.finished_frames(info)
         part = "" if len(done) == len(info["frames"]) else \
             "\n(%s: the %d of %d frame(s) that finished)" % (info["status"], len(done), len(info["frames"]))
-        notes, ok = QtWidgets.QInputDialog.getMultiLineText(
-            self, TITLE, "Publish %s %s to the H drive and ShotGrid%s\n\nNotes:" % (
-                info["shot"], info["version"], part))
-        if not ok:
+        answer = PublishDialog.ask(self, "Publish %s %s to the H drive and ShotGrid%s" % (
+            info["shot"], info["version"], part))
+        if not answer:
             return
+        notes, movie_only = answer
         try:
-            proc, result = api.start_worker(info.get("maya"), api.PUBLISH, info["folder"], notes)
+            proc, result = api.start_worker(info.get("maya"), api.PUBLISH, info["folder"], notes,
+                                            movie_only=movie_only)
         except api.ScoutError as e:
             return QtWidgets.QMessageBox.warning(self, TITLE, str(e))
         self.workers.append((proc, result, info["version"]))
-        self.status.showMessage("Publishing %s (loading Maya in the background)..." % info["version"])
+        self.status.showMessage("Publishing %s%s (loading Maya in the background)..." % (
+            info["version"], " as a movie only" if movie_only else ""))
 
     def _check_workers(self):
         for work in list(self.workers):
@@ -570,6 +573,45 @@ class ScoutWindow(QtWidgets.QMainWindow):
         tail = rs.log_tail(row["info"], lines=40)
         self._log_id = row.get("render_id")
         self.details.setPlainText(tail or "No render log (in-Maya and cloud renders don't write one).")
+
+
+class PublishDialog(QtWidgets.QDialog):
+    """Publish's notes, and renderSub's Movie only box: a test render goes
+    to ShotGrid as the movie alone and its frames are deleted from scratch
+    once ShotGrid has it (user, 2026-12-13). Off every time."""
+
+    MOVIE_ONLY = "Movie only (test render): ShotGrid gets the movie, the frames are deleted"
+
+    def __init__(self, parent, heading):
+        super(PublishDialog, self).__init__(parent)
+        self.setWindowTitle(TITLE)
+        lay = QtWidgets.QVBoxLayout(self)
+        self.heading = QtWidgets.QLabel(heading + "\n\nNotes:")
+        self.notes = QtWidgets.QPlainTextEdit()
+        self.movie_only = QtWidgets.QCheckBox(self.MOVIE_ONLY)
+        self.movie_only.toggled.connect(self._toggled)
+        self._base = heading
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                             | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        for w in (self.heading, self.notes, self.movie_only, buttons):
+            lay.addWidget(w)
+        self.resize(480, 260)
+
+    def _toggled(self, on):
+        text = self._base.replace("to the H drive and ShotGrid", "to ShotGrid as a movie only") \
+            if on else self._base
+        self.heading.setText(text + "\n\nNotes:")
+
+    def answer(self):
+        return self.notes.toPlainText(), self.movie_only.isChecked()
+
+    @classmethod
+    def ask(cls, parent, heading):
+        """(notes, movie_only), or None when cancelled."""
+        dialog = cls(parent, heading)
+        return dialog.answer() if dialog.exec() == QtWidgets.QDialog.Accepted else None
 
 
 def main():

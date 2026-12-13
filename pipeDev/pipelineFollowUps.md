@@ -158,6 +158,10 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       stops between files. 2026-12-13: the killed SEQ010_010
       e131988_render_v001 upload's 86 N_noice frames deleted from the Drive
       H at the user's OK (whole render still on scratch: send it Movie only).
+- [ ] **Scout Publish: Movie only box (2026-12-13): built, hand test.** Scout's
+      Publish dialog has renderSub's Movie only box (off every time), so a test
+      render goes to ShotGrid as the movie alone without opening its scene.
+      Hand test: Scout > a finished render > Publish, tick Movie only.
 - [ ] **Thumbnail borders that stay (2026-12-13): built, hand test.** ShotGrid
       overwrote every border once it processed the movie; the background
       worker now waits, then puts it back (spec, "Publish thumbnail
