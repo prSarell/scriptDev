@@ -31,6 +31,7 @@ import json
 import stat
 import shutil
 import tempfile
+import time
 from datetime import datetime
 
 # H as files or Google Drive (storageDev). From the dev folders, always
@@ -2645,9 +2646,38 @@ def upload_with_audio(sg, plan, audio_path, audio_offset, *args, **kwargs):
 # Publish thumbnail borders (user, 2026-10-28): a pipe publish's ShotGrid
 # thumbnail gets a dark blue border when it's iterative and a bright green
 # one when it's Final, so they stand out from plain shotSub Versions (no
-# border). Only the thumbnail: the movie stays as it is.
+# border). Only the thumbnail: the movie stays as it is (2026-12-13: a
+# bordered movie would end up in the edits).
+#
+# ShotGrid replaces the thumbnail with a frame of the movie once it has
+# processed it, about 40 s after the upload (event log, 2026-12-13: no
+# border had ever stayed). So a background worker waits for that, then
+# puts the bordered one back; nothing changes the thumbnail after it.
 BORDER_ITERATIVE = (25, 45, 120)
 BORDER_FINAL = (40, 230, 70)
+MOVIE_WAIT_S = 600          # give up waiting for ShotGrid's movie after this
+MOVIE_POLL_S = 5
+
+
+def wait_for_movie(sg, version_id, wait=MOVIE_WAIT_S, step=MOVIE_POLL_S, sleep=time.sleep):
+    """Wait until ShotGrid has processed the Version's movie (its status
+    is no longer 0, "processing": 1 is done, below 0 failed). True when it
+    has, or there's no movie or no telling; False if it took longer than
+    wait seconds. A status not set yet gets 30 s to appear."""
+    started = time.time()
+    while True:
+        try:
+            v = sg.find_one("Version", [["id", "is", version_id]],
+                            ["sg_uploaded_movie", "sg_uploaded_movie_transcoding_status"])
+        except Exception:       # noqa: BLE001 (can't tell: don't wait)
+            return True
+        status = (v or {}).get("sg_uploaded_movie_transcoding_status")
+        if not (v and v.get("sg_uploaded_movie")) or status not in (0, None) \
+                or (status is None and time.time() - started >= 30):
+            return True
+        if time.time() - started >= wait:
+            return False
+        sleep(step)
 
 
 def bordered_thumbnail(path, final):
@@ -2673,16 +2703,22 @@ def bordered_thumbnail(path, final):
 
 def upload_bordered_thumbnail(sgc, plan, version, entity_type, entity_id, files):
     """Replace the thumbnail upload_playblast just set (its middle frame, on
-    the Version and its Shot/Asset) with the same frame bordered. Uploaded
-    after the movie, so ShotGrid's own thumbnail from the movie doesn't come
-    later. Publishes without plan['final'] (shotSub never has one) are left
-    alone; a failure is a warning, never a failed publish."""
+    the Version and its Shot/Asset) with the same frame bordered. In a
+    background worker it first waits for ShotGrid to process the movie,
+    which would otherwise put its own thumbnail back over the border
+    (wait_for_movie); in Maya it doesn't wait. Publishes without
+    plan['final'] (shotSub never has one) are left alone; a failure is a
+    warning, never a failed publish."""
     if "final" not in plan or not (version and files):
         return
     try:
         thumb = bordered_thumbnail(files[len(files) // 2], plan["final"])
         try:
             sg = sgc.get_connection()
+            if handoff.in_worker() and not wait_for_movie(sg, version["id"]):
+                plan.setdefault("warnings", []).append(
+                    "ShotGrid hadn't finished the movie after %d minutes, so it may still "
+                    "replace the bordered thumbnail." % (MOVIE_WAIT_S // 60))
             sg.upload_thumbnail("Version", version["id"], thumb)
             sg.upload_thumbnail(entity_type, entity_id, thumb)
         finally:

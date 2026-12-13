@@ -2932,6 +2932,15 @@ The tools are developed side by side:
                  thumbnail shows whatever was uploaded last, so a later
                  shotSub replaces the green (user: "go with your
                  recommendation for now").
+                 **FIXED 2026-12-13:** no border had ever stayed. ShotGrid
+                 puts a frame of the movie back as the thumbnail once it
+                 has processed the movie (~40 s after upload; event log).
+                 A background worker now waits for that
+                 (`wait_for_movie`: up to 10 min) and then uploads the
+                 border. renderSub publishes are bordered too; a Movie only
+                 test render stays plain. Movies stay unbordered: they go
+                 into the edits (user). Department colours instead of
+                 blue/green: OPEN ("blue and green for now").
                  - **What's Final, per publish:** the newest Version on
                    the task the publish goes on is Approved
                    (`newest_approved`). Animation: Final task (caches).

@@ -103,6 +103,56 @@ check("asset_tasks: names match publishTool_api.ASSET_TASKS",
       set(n for names in asset_tasks.TASKS_BY_TYPE.values() for n in names)
       == set(api.ASSET_TASKS.values()))
 check("asset_tasks: every task has a Step", all(n in asset_tasks.STEP_OF for n in api.ASSET_TASKS.values()))
+# -- ShotGrid puts its own thumbnail back once it has processed the movie
+# (2026-12-13: no border ever stayed), so a background worker waits first.
+import publishTool_handoff as handoff
+
+
+class Movie(object):
+    """find_one answers: the movie's processing status, one per call."""
+    def __init__(self, statuses, movie=True):
+        self.statuses, self.movie, self.asked, self.log = list(statuses), movie, 0, []
+
+    def find_one(self, *a):
+        self.asked += 1
+        status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        self.log.append(("status", status))
+        if isinstance(status, Exception):
+            raise status
+        return {"sg_uploaded_movie": {"name": "m.mp4"} if self.movie else None,
+                "sg_uploaded_movie_transcoding_status": status}
+
+    def upload_thumbnail(self, entity_type, entity_id, path):
+        self.log.append(("thumb", entity_type))
+
+
+nap = lambda s: None
+m = Movie([0, 0, 1])
+check("wait_for_movie: waits while it's processing, done at 1",
+      api.wait_for_movie(m, 99, step=0, sleep=nap) and m.asked == 3)
+check("... a failed processing (below 0): no wait", api.wait_for_movie(Movie([-1]), 99, sleep=nap))
+check("... no movie: no wait", api.wait_for_movie(Movie([0], movie=False), 99, sleep=nap))
+check("... can't ask ShotGrid: no wait", api.wait_for_movie(Movie([RuntimeError("x")]), 99, sleep=nap))
+m = Movie([None, None, 1])
+check("... a status not set yet is waited for (a short while)",
+      api.wait_for_movie(m, 99, step=0, sleep=nap) and m.asked == 3)
+check("... still processing when time's up: False",
+      api.wait_for_movie(Movie([0]), 99, wait=0.2, step=0.05) is False)
+
+m = Movie([0, 0, 1])
+plan = {"final": False}
+api.upload_bordered_thumbnail(type("C", (), {"get_connection": staticmethod(lambda: m)})(),
+                              plan, {"id": 99}, "Shot", 1736, frames)
+check("in Maya: the border goes up straight away (no waiting)",
+      m.log and m.log[0] == ("thumb", "Version") and m.asked == 0)
+handoff.mark_worker()
+m = Movie([0, 0, 1])
+api.upload_bordered_thumbnail(type("C", (), {"get_connection": staticmethod(lambda: m)})(),
+                              plan, {"id": 99}, "Shot", 1736, frames)
+check("in a background worker: the border goes up after ShotGrid has processed the movie",
+      m.log == [("status", 0), ("status", 0), ("status", 1), ("thumb", "Version"), ("thumb", "Shot")])
+handoff._STATE["worker"] = False
+
 print("%d/%d passed" % (sum(ok), len(ok)))
 sys.stdout.flush()
 os._exit(0 if all(ok) else 1)

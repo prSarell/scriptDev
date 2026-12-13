@@ -260,9 +260,15 @@ rs.delete_version(stopped["folder"])
 # --- publish -------------------------------------------------------------------
 class FakeSG(object):
     calls = []
+    thumbs = []
     def upload_playblast(self, *args, **kwargs):
         self.calls.append((args, kwargs))
         return {"id": 99}
+    def get_connection(self):
+        return self
+    def upload_thumbnail(self, entity_type, entity_id, path):
+        self.thumbs.append((entity_type, entity_id, os.path.isfile(path)))
+rs.pub.newest_approved = lambda shot, task: False       # iterative: blue
 sg = FakeSG()
 lookup = lambda c: ({"type": "Shot", "id": 7, "code": "SEQ010_010"}, {"type": "Task", "id": 3})
 
@@ -340,7 +346,10 @@ if has_rvio:
 rs.delete_version(cut["folder"])
 
 if has_rvio:
+    FakeSG.thumbs[:] = []
     result = rs.publish(ctx, info["folder"], "first light", lookup=lookup, shotgrid=sg)
+    check("a render publish gets the pipe's bordered thumbnail, on the Version and the Shot",
+          FakeSG.thumbs == [("Version", 99, True), ("Shot", 7, True)])
     dest = os.path.join(ctx["h"], "tester_render_v001")
     check("frames, movie, thumbnail and render.json copied to H",
           result["dest"] == dest and all(os.path.isfile(os.path.join(dest, n)) for n in (
@@ -482,7 +491,9 @@ if has_rvio:
                                                               folder=mo["folder"]))) == 2
           and not rs.read_info(mo["folder"]).get("published"))
     FakeSG.calls[:] = []
+    FakeSG.thumbs[:] = []
     mo_pub = rs.publish(ctx, mo["folder"], "too dark", lookup=lookup, shotgrid=sg, movie_only=True)
+    check("movie only: no border (a test render stays plain, like shotSub)", FakeSG.thumbs == [])
     args, kwargs = FakeSG.calls[-1]
     check("movie only: nothing goes to H",
           mo_pub["dest"] is None and not os.path.exists(os.path.join(ctx["h"], mo["version"])))

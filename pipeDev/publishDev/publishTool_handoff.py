@@ -45,7 +45,7 @@ import traceback
 import subprocess
 
 JOBS = "publishJobs"            # beside Scout's renders and uploads
-_STATE = {"enabled": False}
+_STATE = {"enabled": False, "worker": False}
 QUEUED, SENDING, DONE, FAILED = "queued", "sending", "done", "failed"
 
 
@@ -64,6 +64,16 @@ class enabled(object):
 
 def is_enabled():
     return _STATE["enabled"]
+
+
+def mark_worker():
+    """This process is a background worker (this one, or Scout's): it may
+    wait on ShotGrid without holding anyone up."""
+    _STATE["worker"] = True
+
+
+def in_worker():
+    return _STATE["worker"]
 
 
 def jobs_dir():
@@ -436,6 +446,7 @@ def forget(job_id):
 # ---------------------------------------------------------------------------
 
 def run_job(pkl):
+    mark_worker()
     base = pkl[:-len(".pkl")]
     manifest = _read_json(base + ".job.json") or {}
     manifest.update(pid=os.getpid(), status=SENDING, updated=time.time())

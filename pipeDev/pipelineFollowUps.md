@@ -158,6 +158,14 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       stops between files. 2026-12-13: the killed SEQ010_010
       e131988_render_v001 upload's 86 N_noice frames deleted from the Drive
       H at the user's OK (whole render still on scratch: send it Movie only).
+- [ ] **Thumbnail borders that stay (2026-12-13): built, hand test.** ShotGrid
+      overwrote every border once it processed the movie; the background
+      worker now waits, then puts it back (spec, "Publish thumbnail
+      borders"). Hand test: a Publish window publish and a renderSub
+      publish, look at the Version thumbnails a minute later. OPEN: department
+      colours (pipe-owned 8 colours, pipingHot sets Step colours to match;
+      Final shown another way) vs blue/green; renderSub deleting frames from
+      scratch once fully on H (about 97 GB on Patrick's scratch already on H).
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
       Parallel uploads + no re-listing per file (about 6 s per file now);
       render.json last (it landed 90 min before the variance frames);

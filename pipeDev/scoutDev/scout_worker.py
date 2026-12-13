@@ -74,6 +74,8 @@ def main(path):
     try:
         import maya.standalone
         maya.standalone.initialize()
+        import publishTool_handoff
+        publishTool_handoff.mark_worker()       # may wait on ShotGrid (thumbnail border)
         if request.get("action") == "publish":
             out = publish(request)
         elif request.get("action") == "delete_sent":

@@ -1782,6 +1782,15 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
                                  "movie_only": True, "frames": frames}
         info["published"]["sg_version_id"] = (version or {}).get("id")
         write_info(folder, info)
+        if not movie_only:
+            # The pipe's blue (iterative) / green (Final) thumbnail border,
+            # as the Publish window's; a movie-only test render stays plain.
+            try:
+                final = pub.newest_approved(shot, task)
+            except Exception:       # noqa: BLE001 (can't tell: iterative)
+                final = False
+            pub.upload_bordered_thumbnail(sgc, {"final": final, "warnings": result["warnings"]},
+                                          version, "Shot", shot["id"], [thumbnail_path(info)])
         if movie_only:
             result["frames_deleted"] = delete_frames(info)
     return result
