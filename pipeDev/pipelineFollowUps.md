@@ -146,6 +146,9 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       test render's movie to ShotGrid, nothing to H, frames deleted from
       scratch once ShotGrid has it. Hand test: tick it, publish, check
       ShotGrid + Local Versions (movie stays, frames gone).
+      shotSub's ShotGrid upload and the Studio Library backup run in the
+      background too (queue_call); hand test: shotSub Publish Selected,
+      keep working, Maya's message, Local Versions marks it published.
       NEXT (user 2026-12-13: "we need to be able to"): Scout Kill / Pause /
       Restart for uploads (none yet; renders have them).
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**

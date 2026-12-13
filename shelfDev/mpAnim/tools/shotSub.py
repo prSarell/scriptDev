@@ -104,8 +104,17 @@ class ShotSub(object):
     # UI
     # --------------------------------------------------------
     def show(self):
+        global _TOOL
+        _TOOL = self
         if cmds.window(self.WINDOW_NAME, exists=True):
             cmds.deleteUI(self.WINDOW_NAME)
+        # Uploads that finished while Maya was closed (or still going).
+        try:
+            import publishTool_handoff as handoff
+            for job_id, label in handoff.unreported(JOB_KIND):
+                _watch(job_id, label)
+        except Exception as exc:
+            print("shotSub: couldn't look for background uploads: {0}".format(exc))
 
         cmds.window(
             self.WINDOW_NAME,
@@ -694,20 +703,7 @@ class ShotSub(object):
             json.dump(log, f, indent=2)
 
     def mark_version_published(self, version_name, sg_version_id=None):
-        linked_by = ""
-        try:
-            import shotgridConnect
-            linked_by = shotgridConnect.current_login()
-        except Exception:
-            pass
-
-        log = self.read_publish_log()
-        log[version_name] = {
-            "published_at": datetime.now().isoformat(timespec="seconds"),
-            "published_by": linked_by,
-            "sg_version_id": sg_version_id,
-        }
-        self.write_publish_log(log)
+        record_published(self.get_publish_log_path(), version_name, sg_version_id)
 
     def is_version_published(self, version_name):
         return version_name in self.read_publish_log()
@@ -1574,11 +1570,18 @@ class ShotSub(object):
                 "with this machine's details has been attached to the Shot in ShotGrid."
             )
 
-        try:
-            result = shotgridConnect.upload_playblast(
-                entity["type"],
-                entity["id"],
-                version_folder,
+        version_name = os.path.basename(version_folder)
+        if version_name in _JOBS.values():
+            cmds.warning("shotSub: {0} is already on its way to ShotGrid.".format(version_name))
+            return
+        job = dict(
+            log_path=self.get_publish_log_path(),
+            version_name=version_name,
+            task_label=task["content"] if task else "",
+            upload=dict(
+                entity_type=entity["type"],
+                entity_id=entity["id"],
+                version_folder=version_folder,
                 files=files,
                 movie_path=movie_path,
                 thumbnail_path=thumbnail_path,
@@ -1590,29 +1593,29 @@ class ShotSub(object):
                 audio_offset_seconds=audio_offset_seconds,
                 task_id=task["id"] if task else None,
                 code=self.version_code(entity, version_folder),
-            )
-        except NotImplementedError as exc:
-            cmds.warning("ShotGrid publish isn't built yet: {0}".format(exc))
-            return
+            ),
+        )
+        # The upload runs in the background so Maya stays free (user,
+        # 2026-12-13: "any publish process that can be better handled by a
+        # background process ... will be worth fixing, in shotsub"). It
+        # records the version as published itself, so Local Versions is
+        # right even if Maya closes first.
+        try:
+            import publishTool_handoff as handoff
+            job_id = handoff.queue_call("shotSub " + version_name, "shotSub.upload_version",
+                                        job, kind=JOB_KIND)
         except Exception as exc:
-            cmds.warning("Failed to send playblast to ShotGrid: {0}".format(exc))
+            cmds.warning("shotSub: couldn't upload in the background ({0}), so Maya waits "
+                         "for it.".format(exc))
+            _report(upload_version(**job))
             return
-
-        sg_version_id = result.get("id") if isinstance(result, dict) else None
-        version_name = os.path.basename(version_folder)
-        movie_problem = result.get("movie_problem") if isinstance(result, dict) else None
-        if movie_problem:
-            cmds.confirmDialog(title="shotSub — published without a movie", button=["OK"], message=(
-                "{0} went to ShotGrid with a thumbnail only.\n\n{1}".format(version_name, movie_problem)))
-        self.mark_version_published(version_name, sg_version_id=sg_version_id)
+        _watch(job_id, version_name)
         cmds.scrollField(self.widgets["publish_notes"], e=True, text="")
         self.refresh_ui_state()
         cmds.inViewMessage(
-            amg='Published <hl>{0}</hl> to ShotGrid{1}.'.format(
-                version_name, " for <hl>{0}</hl>".format(task["content"]) if task else ""),
-            pos='midCenter',
-            fade=True
-        )
+            amg="<hl>{0}</hl> is on its way to ShotGrid in the background: keep working.".format(
+                version_name),
+            pos="midCenter", fade=True)
 
     def publish_selected_version(self):
         version_folder = self.get_selected_version_folder()
@@ -1642,6 +1645,117 @@ def _rvio_source_args(sequence, audio_path=None, audio_offset_seconds=0.0):
     if audio_offset_seconds:
         args += ["-ao", str(audio_offset_seconds)]
     return args + ["]"]
+
+
+# ---------------------------------------------------------------------------
+# Background uploads (publishTool_handoff.queue_call runs upload_version in
+# its own mayapy; Maya watches for the result)
+# ---------------------------------------------------------------------------
+
+JOB_KIND = "shotSub"
+_TOOL = globals().get("_TOOL")
+_JOBS = globals().get("_JOBS") or {}         # job id -> version name
+_TIMER = globals().get("_TIMER")
+
+
+def record_published(log_path, version_name, sg_version_id=None):
+    """Mark the version published in the shot's publish log."""
+    linked_by = ""
+    try:
+        import shotgridConnect
+        linked_by = shotgridConnect.current_login()
+    except Exception:
+        pass
+    log = {}
+    if os.path.isfile(log_path):
+        try:
+            with open(log_path, "r") as f:
+                log = json.load(f)
+        except (ValueError, OSError):
+            log = {}
+    log[version_name] = {
+        "published_at": datetime.now().isoformat(timespec="seconds"),
+        "published_by": linked_by,
+        "sg_version_id": sg_version_id,
+    }
+    with open(log_path, "w") as f:
+        json.dump(log, f, indent=2)
+
+
+def upload_version(log_path, version_name, upload, task_label=""):
+    """The ShotGrid upload (shotgridConnect.upload_playblast(**upload)),
+    then the publish log. Runs in the background; returns the result dict
+    Maya shows."""
+    try:
+        import shotgridConnect
+        result = shotgridConnect.upload_playblast(**upload)
+    except NotImplementedError as exc:
+        text = "ShotGrid publish isn't built yet: {0}".format(exc)
+        return {"ok": False, "version_name": version_name, "lines": [text], "failures": [text]}
+    except Exception as exc:
+        text = "{0}: failed to send it to ShotGrid: {1}".format(version_name, exc)
+        return {"ok": False, "version_name": version_name, "lines": [text], "failures": [text]}
+    sg_version_id = result.get("id") if isinstance(result, dict) else None
+    warnings = []
+    movie_problem = result.get("movie_problem") if isinstance(result, dict) else None
+    if movie_problem:
+        warnings.append("{0} went to ShotGrid with a thumbnail only.\n\n{1}".format(
+            version_name, movie_problem))
+    record_published(log_path, version_name, sg_version_id)
+    return {"ok": True, "version_name": version_name, "sg_version_id": sg_version_id,
+            "warnings": warnings, "failures": [],
+            "lines": ["{0} published to ShotGrid{1}.".format(
+                version_name, " for {0}".format(task_label) if task_label else "")]}
+
+
+def _watch(job_id, version_name):
+    global _TIMER
+    _JOBS[job_id] = version_name
+    if _TIMER is None:
+        _TIMER = QtCore.QTimer()
+        _TIMER.timeout.connect(_tick)
+    if not _TIMER.isActive():
+        _TIMER.start(3000)
+
+
+def _tick():
+    """The timer's slot: looks _check_jobs up each time (a reload's code)."""
+    _check_jobs()
+
+
+def _check_jobs():
+    import publishTool_handoff as handoff
+    for job_id in list(_JOBS):
+        try:
+            done = handoff.result(job_id)
+        except Exception as exc:
+            print("shotSub: couldn't read an upload's result: {0}".format(exc))
+            continue
+        if done is None:
+            continue
+        del _JOBS[job_id]
+        if not done.get("gone"):
+            _report(done)
+        handoff.forget(job_id)
+    if not _JOBS and _TIMER is not None:
+        _TIMER.stop()
+
+
+def _report(done):
+    """Say how an upload went: a message when it's clean, a dialog if not."""
+    lines = (done.get("lines") or []) + (done.get("warnings") or [])
+    print("shotSub: " + "\n".join(lines))
+    if done.get("ok") and not done.get("warnings"):
+        cmds.inViewMessage(amg="shotSub: " + "<br>".join(done.get("lines") or []),
+                           pos="topCenter", fade=True)
+    else:
+        cmds.confirmDialog(title="shotSub", button=["OK"],
+                           message="\n\n".join(lines) or "The upload stopped without saying why.")
+    if _TOOL is not None and cmds.window(ShotSub.WINDOW_NAME, exists=True):
+        try:
+            _TOOL.refresh_ui_state()
+        except Exception:
+            pass
 
 
 def show_shotSub():

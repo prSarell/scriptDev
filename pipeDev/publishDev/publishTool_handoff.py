@@ -27,6 +27,12 @@ Until a handed-off publish is on H, its version number is taken
 
 Headless callers and tests publish as before (inline): only the Publish
 window turns the hand-off on (enabled()).
+
+Other tools hand off the same way with queue_call (2026-12-13, shotSub's
+ShotGrid upload: "any publish process that can be better handled by a
+background process ... will be worth fixing"): a "module.function" and its
+keyword arguments, run in the background; it returns the result dict
+({"ok", "lines", "failures", "warnings", ...}).
 """
 
 import os
@@ -296,6 +302,47 @@ def queue(plan, tail, staged):
     return job_id
 
 
+def queue_call(label, call, kwargs, kind="call"):
+    """Run call ("module.function") with kwargs in the background, as a
+    publish is. kind names the tool (its window reports its own jobs:
+    unreported(kind)). Returns the job's id."""
+    mayapy = find_mayapy()
+    if not mayapy:
+        raise RuntimeError("mayapy wasn't found beside Maya")
+    folder = jobs_dir()
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
+    job_id = "C%s-%s" % (time.strftime("%Y%m%d-%H%M%S"), os.urandom(2).hex())
+    base = os.path.join(folder, job_id)
+    data = pickle.dumps({"call": call, "kwargs": kwargs, "sys_path": list(sys.path),
+                         "env": _worker_env()}, protocol=pickle.HIGHEST_PROTOCOL)
+    with open(base + ".pkl", "wb") as f:
+        f.write(data)
+    manifest = {"id": job_id, "label": label, "kind": kind, "status": QUEUED, "h_paths": [],
+                "pid": None, "updated": time.time(),
+                "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    _write_json(base + ".job.json", manifest)
+    try:
+        manifest["pid"] = _spawn(mayapy, base)
+    except Exception:
+        for ext in (".pkl", ".job.json"):
+            try:
+                os.remove(base + ext)
+            except OSError:
+                pass
+        raise
+    manifest["updated"] = time.time()
+    _write_json(base + ".job.json", manifest)
+    return job_id
+
+
+def call(name, kwargs):
+    """Run "module.function"(**kwargs): the job queue_call saved."""
+    module, func = name.rsplit(".", 1)
+    __import__(module)
+    return getattr(sys.modules[module], func)(**kwargs)
+
+
 def _worker_env():
     """What the process needs from this Maya: where the Google Drive
     sign-in is (Maya's prefs, which mayapy can't ask for)."""
@@ -359,8 +406,9 @@ def result(job_id):
                                   "warnings": [], "gone": True}
 
 
-def unreported():
-    """[(job id, label)] of every job on this machine Maya hasn't shown yet."""
+def unreported(kind="publish"):
+    """[(job id, label)] of this kind of job on this machine that Maya
+    hasn't shown yet (the Publish window's: kind "publish")."""
     folder = jobs_dir()
     if not os.path.isdir(folder):
         return []
@@ -368,7 +416,8 @@ def unreported():
     for name in sorted(os.listdir(folder)):
         if name.endswith(".job.json"):
             data = _read_json(os.path.join(folder, name)) or {}
-            found.append((name[:-len(".job.json")], data.get("label", "")))
+            if data.get("kind", "publish") == kind:
+                found.append((name[:-len(".job.json")], data.get("label", "")))
     return found
 
 
@@ -396,17 +445,11 @@ def run_job(pkl):
     try:
         with open(pkl, "rb") as f:
             payload = pickle.load(f)
-        plan, tail, staged = payload["plan"], payload["tail"], payload["staged"]
-        try:
-            send_staged(plan, staged, tail.get("project"))
-        except Exception as e:
-            text = "%s: FAILED — nothing published:\n  %s" % (label, e)
-            outcome.update(ok=False, lines=[text], failures=[
-                "%s — nothing published:\n%s" % (label, e)], warnings=[])
+        if payload.get("call"):
+            outcome.update(ok=False, lines=[], failures=[], warnings=[])
+            outcome.update(call(payload["call"], payload.get("kwargs") or {}) or {})
         else:
-            run_tail(plan, tail)
-            lines, failures, warnings, ok = describe(plan, label)
-            outcome.update(ok=ok, lines=lines, failures=failures, warnings=warnings)
+            outcome.update(_publish(payload, label))
     except Exception:       # noqa: BLE001 (always leave a result for Maya)
         text = "%s: the background publish failed:\n%s" % (label, traceback.format_exc())
         outcome.update(ok=False, lines=[text], failures=[text], warnings=[])
@@ -420,6 +463,20 @@ def run_job(pkl):
         pass
     print("\n".join(outcome.get("lines") or []))
     return outcome
+
+
+def _publish(payload, label):
+    """A Publish window job: send to H, then ShotGrid."""
+    plan, tail, staged = payload["plan"], payload["tail"], payload["staged"]
+    try:
+        send_staged(plan, staged, tail.get("project"))
+    except Exception as e:
+        text = "%s: FAILED — nothing published:\n  %s" % (label, e)
+        return dict(ok=False, lines=[text], warnings=[],
+                    failures=["%s — nothing published:\n%s" % (label, e)])
+    run_tail(plan, tail)
+    lines, failures, warnings, ok = describe(plan, label)
+    return dict(ok=ok, lines=lines, failures=failures, warnings=warnings)
 
 
 def _main(pkl):

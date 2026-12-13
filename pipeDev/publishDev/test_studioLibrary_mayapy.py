@@ -105,6 +105,15 @@ check("backup: Studio Library's cache never copied",
 check("backup: times kept, so a second backup copies nothing",
       not slib.back_up(SC, H, film)["copied"])
 check("describe says how many", "backed up" in slib.describe(result, "backed up to the H drive"))
+job = slib.back_up_job(SC, H, film)
+check("background job: nothing new, so it stays quiet", job["ok"] and job.get("quiet"))
+write(os.path.join(mine, "blocking", "run.pose", "pose.json"), '{"by": "scout"}')
+job = slib.back_up_job(SC, H, film)
+check("background job: says what it backed up", job["ok"] and "backed up" in job["lines"][0]
+      and not job.get("quiet"))
+job = slib.back_up_job(SC, os.path.join(base, "no_such", "H\x00"), film)
+check("background job: a failure is a warning, never a failed publish",
+      not job["ok"] and job["warnings"] and not job["failures"])
 
 # -- Newer wins, nothing deleted ----------------------------------------------
 now = time.time()

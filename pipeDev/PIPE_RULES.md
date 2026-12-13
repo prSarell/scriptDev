@@ -120,7 +120,9 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     hours on Drive: "Students cant work like this and even if we move to
     a local server model it won't be as fast as using the T7"): it hands
     the version to Scout's worker (`scout_worker.py`), which outlives Maya.
-    **Nothing that sends to H runs in Maya's main thread.**
+    shotSub's ShotGrid upload and Publish's Studio Library backup too
+    (`publishTool_handoff.queue_call`, 2026-12-13). **Nothing that sends to
+    H or uploads to ShotGrid runs in Maya's main thread.**
 
 ## Storage targets
 

@@ -1469,7 +1469,7 @@ class PublishToolUI(QtWidgets.QDialog):
                 warnings += more[2]
                 ok = ok and more[3]
             if published:
-                line = self._back_up_studio_library(scene)
+                line = self._back_up_studio_library(scene, queued)
                 if line:
                     lines.append(line)
         finally:
@@ -1508,18 +1508,26 @@ class PublishToolUI(QtWidgets.QDialog):
                 QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         return review
 
-    def _back_up_studio_library(self, scene):
+    def _back_up_studio_library(self, scene, queued):
         """Every publish, iterative or final, backs up the film's Studio
-        Library folders to the H drive (spec §4b). A problem here never
-        undoes the publish; it's reported as a line."""
+        Library folders to the H drive (spec §4b), in the background like
+        the publish (pipeDev/CLAUDE.md 3: sending to H never holds the
+        artist up); the job goes on queued. A problem here never undoes the
+        publish; it's reported as a line."""
         try:
             h_root, scratch_root = (api.resolve_root(r) for r in self._roots())
             if api.hfs.is_cloud(h_root):
                 # It replaces files on H; not on Google Drive yet (OPEN).
                 return "Studio Library not backed up (not on Google Drive yet)."
             _, rel = api.find_film_folder(scene)
-            return slib.describe(slib.back_up(scratch_root, h_root, rel[0]),
-                                 "backed up to the H drive")
+            args = dict(scratch_root=scratch_root, h_root=h_root, film=rel[0])
+            try:
+                queued.append((handoff.queue_call("Studio Library backup",
+                                                  "pipeStudioLibrary.back_up_job", args),
+                               "Studio Library backup"))
+                return ""
+            except Exception:       # noqa: BLE001 (no background: here, as before)
+                return "\n".join(slib.back_up_job(**args)["lines"])
         except Exception as e:
             return "Studio Library not backed up: %s" % e
 
@@ -1587,11 +1595,13 @@ def _show_result(done, label):
     text = "\n".join(done.get("lines") or [])
     print("Publish (background): " + text)
     ok = done.get("ok")
+    if done.get("quiet") and ok:
+        return          # nothing to say (a backup with nothing new)
+    headline = done.get("headline") or "%s %s" % (
+        label, "is on H and ShotGrid" if ok else "needs a look (Script Editor / dialog)")
     try:
-        cmds.inViewMessage(
-            assistMessage="Publish: %s %s" % (label, "is on H and ShotGrid" if ok else
-                                              "needs a look (Script Editor / dialog)"),
-            position="topCenter", fade=True, fadeStayTime=4000 if ok else 8000)
+        cmds.inViewMessage(assistMessage="Publish: " + headline,
+                           position="topCenter", fade=True, fadeStayTime=4000 if ok else 8000)
     except Exception:       # noqa: BLE001
         pass
     window = globals().get("_instance")

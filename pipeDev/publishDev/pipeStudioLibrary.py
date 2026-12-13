@@ -131,6 +131,19 @@ def back_up(scratch_root, h_root, film):
     return sync(scratch_root, h_root, library_folders(scratch_root, film))
 
 
+def back_up_job(scratch_root, h_root, film):
+    """back_up as a background job (publishTool_handoff.queue_call): the
+    result dict Maya shows."""
+    try:
+        text = describe(back_up(scratch_root, h_root, film), "backed up to the H drive")
+    except Exception as e:      # noqa: BLE001 (never undoes the publish)
+        text = "Studio Library not backed up: %s" % e
+        return {"ok": False, "lines": [text], "failures": [], "warnings": [text],
+                "headline": "Studio Library backup needs a look"}
+    return {"ok": True, "lines": [text] if text else [], "failures": [], "warnings": [],
+            "headline": "Studio Library backed up to the H drive", "quiet": not text}
+
+
 def restore(h_root, scratch_root, film, login):
     """Set Project: the show library and this person's own shot libraries,
     H drive -> scratch."""
