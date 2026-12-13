@@ -8,6 +8,101 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
+## 2026-12-13 night: handover for tomorrow
+
+Working files (scripts, logs, comparison images) are kept in
+`scriptDev\Claude outputs\2026-12-13_handover\` (untracked, not committed).
+
+- [ ] **RV: the cut won't load from the website (DEBUG TOMORROW).** Symptom:
+      on the ShotGrid site, right-click a movie > Load in RV; RV opens the
+      Version, shows the clapper (cut) button, but never loads the cut.
+      **The same cut loads fine from inside RV's ShotGrid review panel**
+      (tested 23:15 with console recording, so the cut data is good).
+      The website route sends RV an rvlink for ONE Version
+      (`sessionFromVersionIDs`, e.g. 7353); the clapper then has to find
+      that Version's cut, and that lookup is what fails.
+      - Checked and ruled out: every SEQ010 Version since 12-08 has its movie
+        transcoded and no local path; missing shots only make gaps (it played
+        on 12-09 with 5 of 15 linked); RV.log shows no error (it only logs at
+        session end, and the review page logs to its own web console).
+      - Done: Relink movies on NWF_SHF_e131988_edit_v003 (Cut 38) twice: all
+        shots with a movie now link their newest one (130/170 renders, 060,
+        070, 100 cams...). Gaps left: SEQ010_080, EAP_010_140, EAP_010_150.
+      - Next: close your own RV, start RV with the recorder (below), do the
+        website right-click > Load in RV > clapper, then compare with
+        `rvconsole_panel_works.log` (the panel route that worked).
+        Recorder: `mayapy -I rvconsole.py 9222 <out.log> 1800`, then start
+        RV with `QTWEBENGINE_REMOTE_DEBUGGING=9222`. RV.ini has
+        urlsReuseSession=true, so the website link should land in that RV.
+      - [?] Your manual RV "Import Cut" made Cut 70 "SEQ010" on the
+        **EAP_010** sequence with clips AX001-AX015 (Premiere's default EDL
+        clip names), so nothing matched a shot. Harmless to the pipe (Relink
+        and Publish ignore non-pipe cuts) but confusing: delete it on the site?
+      - [?] Offered, not decided: every publish (Publish window, renderSub,
+        shotSub) relinks its shot in the newest pipe cut in the background,
+        so the cut never goes stale and Relink movies is only a catch-up.
+
+- [ ] **renderSub movies don't match Render View: ACES view transform (PLAN,
+      not built; user: "sounds like a good solution", build later).**
+      Render Current Frame shows Maya's view transform (prefs: ACEScg ->
+      display sRGB, view "ACES 1.0 SDR-video", config
+      `<MAYA_RESOURCES>/OCIO-configs/Maya2022-default/config.ocio`). Batch
+      EXRs hold scene-linear ACEScg (correct, untouched). renderSub's movie and
+      thumbnail are made with `rvio -outsrgb` (`renderSub_api.make_review_media`)
+      = a plain sRGB curve, no ACES tone map, ACEScg read as Rec.709: harsher,
+      over-saturated. Every render's ShotGrid movie/thumbnail so far looks like this.
+      - Confirm first: in Render View set the view to Un-tone-mapped; if it
+        then matches the batch movie, that's the cause. And compare
+        `1_now_plain_sRGB.png` / `2_ACES_like_RenderView.png` (SEQ010_170
+        v007 frame 1070) with Render View.
+      - Tested: Arnold's oiiotool has NO OCIO support; a LUT baked with
+        PyOpenColorIO and applied by `rvio -flut` came out far too dark/red
+        (don't use). WORKS: mayapy's PyOpenColorIO 2.5.2 + MImage float read
+        (`MImage.readFromFile(path, kFloat)`, `floatPixels()` via ctypes;
+        copy into a fresh float32 array before `applyRGB`), ~0.7 s per HD
+        frame. Prototype: `exact.py` in the handover folder.
+      - Build: (1) at submit, record the scene's colour settings in render.json
+        (`cmds.colorManagementPrefs`: config, rendering space, display, view;
+        CM off -> none); (2) `make_review_media`: beauty EXRs -> OCIO
+        DisplayViewTransform -> temp JPEGs -> rvio mp4 (no -outsrgb), middle
+        frame -> thumbnail; (3) fallbacks: old renders = Maya defaults, CM off
+        or no OCIO = old -outsrgb + a render.log line; (4) a "Remake movie"
+        action for existing renders (published Versions keep their old movie
+        until republished); (5) tests with a known-value EXR; hand test vs
+        Render View; (6) student note: point RV at Maya's OCIO config to view
+        EXRs the same way (not changed automatically).
+
+- [x] **Renders brought over from the old NWF site to dsc (2026-12-13).**
+      Movie + thumbnail from scratch, Lighting task, blue border, note naming
+      the old Version and the frames' place on the T7 H (frames NOT copied to
+      Drive, ~23 GB: ask if wanted): SEQ010_130 render_v004 (7394), SEQ010_140
+      render_v003 (7395), SEQ010_160 render_v007 (7397), SEQ010_170 render_v007
+      (7396). Script: `port_renders.py`. SEQ010_140/160 aren't in the cut
+      (the cut has EAP_010_140 and no 160).
+
+- [ ] **Assets left behind on the T7: republished to Drive H + dsc (RUNNING
+      at hand-over).** T7 vs Drive compare (`t7_vs_drive_assets.json`):
+      missing publishes for junkA, grassA, grassB, grassBladeA, fieldA, shed,
+      bakedBeansCan, battery (+ hillShed, left out: user says the newest is
+      already on Drive/dsc; and old `scout`-login test publishes, left out).
+      Each newest version is copied to scratch
+      (`assets\<type>\<asset>\scenes\<dept>\e131988\<asset>_<dept>_fromT7.ma`)
+      and run through the real Publish in a GUI Maya (`republish.py`,
+      results in the scratchpad's `republish_out.jsonl`, copy into the
+      handover folder). Scenes virus-scanned: clean.
+      - dsc: department Tasks added to grassA, grassB, fieldA, Shed, Battery
+        (15) and bakedBeans_Can (3). A duplicate "bakedBeansCan" Asset I made
+        by mistake (dsc already had bakedBeans_Can; Publish matches ignoring
+        _ and case) was retired with its 3 Tasks (restorable).
+      - fieldA env v001's 2 textures copied from the T7 to scratch's publish folder.
+      - Done OK at hand-over: bakedBeansCan model v001, battery model v001,
+        grassBladeA model v001 (from T7 v003), grassBladeA rig **v002**
+        (CHECK: Drive already had a rig v001?), junkA model v001, grassA
+        model v001. Still running: shed env, fieldA env, grassB model (420 MB),
+        fieldA model (518 MB).
+      - Tomorrow: read the results, check each on Drive + dsc, Build one
+        (junkA) in a shot to check textures resolve from Drive.
+
 ## 2026-12-09 (login only from the sign-in)
 
 - [ ] **Hand test the Lighting publish** (built 2026-12-09, spec "Lighting
