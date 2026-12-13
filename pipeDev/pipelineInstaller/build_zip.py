@@ -56,6 +56,7 @@ SCRIPTS = [
     ("pipeDev/publishDev", "pipeStudioLibrary.py"),
     ("pipeDev/publishDev", "publishTool_env.py"),
     ("pipeDev/publishDev", "publishTool_lighting.py"),
+    ("pipeDev/publishDev", "publishTool_handoff.py"),   # publishes finish in the background (2026-12-11)
     ("pipeDev/buildDev", "pipeEnv.py"),
     ("pipeDev/pipelineInstaller", "shelfOrder.py"),   # shelves in work-flow order (2026-12-10)
     ("pipeDev/buildDev", "buildTool_api.py"),

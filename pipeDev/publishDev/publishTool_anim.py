@@ -1235,7 +1235,8 @@ def copy_movie_for_edit(plan):
 # ---------------------------------------------------------------------------
 
 def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_for=ANIM_CODE,
-                 review=None, camera=None, caches=(), camera_outputs=(), roll=(0, 0)):
+                 review=None, camera=None, caches=(), camera_outputs=(), roll=(0, 0),
+                 label=""):
     """Playblast through the shot camera -> keys, full file (and the
     ticked caches) to the H drive -> ShotGrid Version on the Shot, linked
     to its task -> movie copy for the edit.
@@ -1357,26 +1358,24 @@ def publish_anim(scene_path, h_root, scratch_root, objects, notes="", publish_fo
     plan["movie_warning"] = None if rvio else (
         "RV's rvio wasn't found on this machine, so ShotGrid got a thumbnail "
         "but no playable movie.")
+    plan["publish_for"] = publish_for
+    return api.handoff.finish(plan, {
+        "label": label, "entity_type": "Shot", "entity_id": plan["sg_shot"]["id"],
+        "files": files, "notes": note, "fps": api._scene_fps(), "audio_offset": audio_offset,
+        "rvio": rvio, "project": plan["shot_project"],
+        "after": "publishTool_anim.after_shotgrid"})
+
+
+def after_shotgrid(plan):
+    """Once the Version is on ShotGrid (handoff.run_tail, in the background
+    or not): Animation's caches set the shot's roll for FX and Creature,
+    and the movie is copied for the edit."""
+    if plan.get("publish_for") == ANIM_CODE and plan.get("caches"):
+        problem = record_roll(plan["sg_shot"], plan["roll"])
+        if problem:
+            plan.setdefault("warnings", []).append(problem)
     try:
-        plan["sg_version"] = api.upload_with_audio(
-            api._shotgrid(), plan, plan["audio"], audio_offset,
-            "Shot", plan["sg_shot"]["id"], plan["frames_folder"],
-            files=files, notes=note, fps=api._scene_fps(), rvio_path=rvio,
-            machine_diagnostic=plan["movie_warning"])
-    except Exception as e:     # files already on the H drive; report, don't lose them
-        plan["sg_error"] = str(e)
-    else:
-        api.link_version_to_task(plan, plan["sg_task"])
-        if publish_for == ANIM_CODE and plan["caches"]:
-            # Animation's caches set the shot's roll for FX and Creature.
-            problem = record_roll(plan["sg_shot"], plan["roll"])
-            if problem:
-                plan.setdefault("warnings", []).append(problem)
-        try:
-            plan["movie_copy"] = copy_movie_for_edit(plan)
-        except Exception as e:
-            plan.setdefault("warnings", []).append(
-                "The movie wasn't copied to premiere\\shotgridMovs: %s" % e)
-        if not api.note_no_movie(plan):
-            api.remove_frames(plan["frames_folder"], plan["shot_project"])
-    return plan
+        plan["movie_copy"] = copy_movie_for_edit(plan)
+    except Exception as e:
+        plan.setdefault("warnings", []).append(
+            "The movie wasn't copied to premiere\\shotgridMovs: %s" % e)

@@ -105,6 +105,17 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     - Still writing on H directly: an asset's remembered output formats
       (`publishTool_outputs.remember`), the Studio Library backup
       (parked), and renderSub finishing a render copy that broke off.
+15. **Publish gives Maya back once the files are made.** (Project lead,
+    2026-12-11: "I am spending way to much time waiting for publishes vs
+    actually working".) From the Publish window, the staging folder goes
+    to H in a background process (mayapy, `publishTool_handoff`), not in
+    Maya: the send keeps rule 14 (added, locked, scene last, taken back on
+    a failure), and the ShotGrid Version is only made once the files are
+    on H. Scout shows the upload; Maya says when it's on H and ShotGrid
+    (or not), and the Publish window reports any it missed while closed.
+    A publish on its way holds its version number. Headless callers and
+    tests still publish inline. "Done" still means on H for everyone: the
+    Publish window says "on its way", never "published", until then.
 
 ## Storage targets
 

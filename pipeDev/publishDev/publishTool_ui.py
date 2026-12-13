@@ -38,6 +38,7 @@ import publishTool_camera as cam
 import publishTool_anim as anim
 import publishTool_env as env
 import publishTool_lighting as lighting
+import publishTool_handoff as handoff
 import publishTool_outputs as outputs
 import pipeStudioLibrary as slib
 import pipePicker as picker
@@ -1384,6 +1385,11 @@ class PublishToolUI(QtWidgets.QDialog):
                     job["asset"] += " + camera"
                 jobs.append(job)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        queued = []     # handed to the background: (job id, label)
+        # Maya comes back once the files are made; they go to H and
+        # ShotGrid in the background (user, 2026-12-11).
+        background = handoff.enabled()
+        background.__enter__()
         try:
             for row in jobs:
                 label = "%s %s" % (row["asset"], row["code"])
@@ -1401,13 +1407,14 @@ class PublishToolUI(QtWidgets.QDialog):
                 try:
                     if row["code"] == lighting.LIGHT_CODE:
                         plan = lighting.publish_lighting(scene, *self._roots(), notes=notes,
-                                                         review=review)
+                                                         review=review, label=label)
                     elif row["code"] == cam.CAM_CODE:
                         plan = cam.publish_camera(scene, *self._roots(),
                                                   camera=row["objects"][0],
                                                   frame_count=frames, notes=notes,
                                                   publish_for=row["publish_for"],
-                                                  review=review, outputs=row.get("outputs"))
+                                                  review=review, outputs=row.get("outputs"),
+                                                  label=label)
                     elif row["code"] == anim.ANIM_CODE:
                         plan = anim.publish_anim(scene, *self._roots(),
                                                  objects=row["objects"], notes=notes,
@@ -1415,7 +1422,8 @@ class PublishToolUI(QtWidgets.QDialog):
                                                  review=review, camera=row.get("camera"),
                                                  caches=row.get("outputs"),
                                                  camera_outputs=row.get("camera_outputs"),
-                                                 roll=row.get("roll") or (0, 0))
+                                                 roll=row.get("roll") or (0, 0),
+                                                 label=label)
                         if plan.get("caches"):
                             label += " (Final: %s caches)" % " + ".join(
                                 f.upper() for f in plan.get("caches"))
@@ -1426,7 +1434,8 @@ class PublishToolUI(QtWidgets.QDialog):
                                            frame_count=frames, notes=notes,
                                            objects=row["objects"],
                                            target=(row["asset_type"], row["asset"]),
-                                           review=review, outputs=row.get("outputs"))
+                                           review=review, outputs=row.get("outputs"),
+                                           label=label)
                 except api.PublishCancelled:
                     lines.append("%s: cancelled after watching the movie, nothing published."
                                  % label)
@@ -1445,32 +1454,29 @@ class PublishToolUI(QtWidgets.QDialog):
                     ok = False
                     continue
                 published = True
-                version = "v%03d (%s)" % (plan["version"], plan["login"])
-                if plan.get("camera_plan"):
-                    version += ", camera v%03d" % plan["camera_plan"]["version"]
-                if plan["sg_error"]:
-                    lines.append("%s: %s saved to the H drive, but the ShotGrid "
-                                 "upload failed:\n  %s" % (label, version, plan["sg_error"]))
-                    failures.append("%s — %s saved to the H drive, but the ShotGrid "
-                                    "upload failed:\n%s" % (label, version, plan["sg_error"]))
-                    ok = False
-                else:
-                    entity = plan.get("sg_asset") or plan.get("sg_shot")
-                    lines.append("%s: published %s to the H drive and ShotGrid (%s)"
-                                 % (label, version, entity["code"]))
-                for warning in plan.get("warnings") or []:
-                    lines.append("  " + warning)
-                if plan["movie_warning"]:
-                    lines.append("  " + plan["movie_warning"])
-                    warnings.append("%s — %s is published, but:\n%s"
-                                    % (label, version, plan["movie_warning"]))
-                    ok = False
+                if plan.get("queued"):
+                    version = "v%03d (%s)" % (plan["version"], plan["login"])
+                    if plan.get("camera_plan"):
+                        version += ", camera v%03d" % plan["camera_plan"]["version"]
+                    lines.append("%s: %s made. Sending it to the H drive and ShotGrid in the "
+                                 "background: keep working. Scout shows the upload; Maya "
+                                 "says when it's there." % (label, version))
+                    queued.append((plan["queued"], label))
+                    continue
+                more = handoff.describe(plan, label)
+                lines += more[0]
+                failures += more[1]
+                warnings += more[2]
+                ok = ok and more[3]
             if published:
                 line = self._back_up_studio_library(scene)
                 if line:
                     lines.append(line)
         finally:
+            background.__exit__(None, None, None)
             QtWidgets.QApplication.restoreOverrideCursor()
+        for job_id, label in queued:
+            watch(job_id, label)
         if ok and not cancelled:
             # Kept after a failure or cancel so the student doesn't have to
             # retype them.
@@ -1535,6 +1541,72 @@ class PublishToolUI(QtWidgets.QDialog):
 _instance = None
 
 
+# ---------------------------------------------------------------------------
+# Handed-off publishes: say when each is on H and ShotGrid (or failed)
+# ---------------------------------------------------------------------------
+
+_WATCH = {"jobs": {}, "timer": None}
+WATCH_SECONDS = 3
+
+
+def watch(job_id, label):
+    """Look out for a background publish's result. The timer lives on
+    Maya's main window, so it keeps going with the Publish window closed."""
+    _WATCH["jobs"][job_id] = label
+    timer = _WATCH["timer"]
+    try:
+        alive = timer is not None and shiboken6.isValid(timer)
+    except Exception:       # noqa: BLE001
+        alive = False
+    if not alive:
+        timer = QtCore.QTimer(_maya_main_window())
+        timer.timeout.connect(_check_jobs)
+        _WATCH["timer"] = timer
+    if not timer.isActive():
+        timer.start(WATCH_SECONDS * 1000)
+
+
+def _check_jobs():
+    for job_id, label in list(_WATCH["jobs"].items()):
+        try:
+            done = handoff.result(job_id)
+        except Exception as e:      # noqa: BLE001 (keep looking)
+            print("Publish: couldn't read %s's result: %s" % (label, e))
+            continue
+        if done is None:
+            continue
+        del _WATCH["jobs"][job_id]
+        if not done.get("gone"):
+            _show_result(done, label)
+        handoff.forget(job_id)
+    if not _WATCH["jobs"] and _WATCH["timer"] is not None:
+        _WATCH["timer"].stop()
+
+
+def _show_result(done, label):
+    text = "\n".join(done.get("lines") or [])
+    print("Publish (background): " + text)
+    ok = done.get("ok")
+    try:
+        cmds.inViewMessage(
+            assistMessage="Publish: %s %s" % (label, "is on H and ShotGrid" if ok else
+                                              "needs a look (Script Editor / dialog)"),
+            position="topCenter", fade=True, fadeStayTime=4000 if ok else 8000)
+    except Exception:       # noqa: BLE001
+        pass
+    window = globals().get("_instance")
+    try:
+        if window is not None and shiboken6.isValid(window) and window.isVisible():
+            window.status.show_message(text, ok=ok)
+            window._render_table()
+    except Exception:       # noqa: BLE001
+        pass
+    if done.get("failures") or done.get("warnings"):
+        FailedDialog(done.get("failures") or [], parent=_maya_main_window(),
+                     warnings=done.get("warnings") or []).exec()
+
+
+
 def show():
     global _instance
     if _instance is not None:
@@ -1544,4 +1616,11 @@ def show():
             pass
     _instance = PublishToolUI()
     _instance.show()
+    # Background publishes not reported yet (Maya was closed while they
+    # ran, or they're still going): say how they went.
+    try:
+        for job_id, label in handoff.unreported():
+            watch(job_id, label)
+    except Exception as e:      # noqa: BLE001
+        print("Publish: couldn't look for background publishes: %s" % e)
     return _instance

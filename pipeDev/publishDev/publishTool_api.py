@@ -42,6 +42,8 @@ if os.path.isfile(os.path.join(_DEV_STORAGE, "hfs.py")):
     if _DEV_STORAGE not in _sys.path:
         _sys.path.insert(0, _DEV_STORAGE)
 import hfs  # noqa: E402
+# Publish hands the upload to a background process (user, 2026-12-11).
+import publishTool_handoff as handoff  # noqa: E402
 # The ShotGrid sign-in (sg_signin, shared with pipingHot): the same, from
 # the dev folders the dev copy.
 _DEV_DESKTOP = os.path.join(os.path.dirname(_DEV_STORAGE), "desktopDev")
@@ -550,10 +552,12 @@ def published_versions(folder, asset, login, code, exts=("ma", "mb")):
         r"^%s_%s_%s_v(\d{3})\.(%s)$" % (re.escape(asset), re.escape(login),
                                         re.escape(code), "|".join(exts)),
         re.IGNORECASE)
-    if not hfs.isdir(folder):
-        return []
+    # A publish still on its way to H holds its number (handoff).
+    names = handoff.pending_names(folder)
+    if hfs.isdir(folder):
+        names += hfs.listdir(folder)
     versions = []
-    for name in hfs.listdir(folder):
+    for name in names:
         m = pattern.match(name)
         if m:
             versions.append(int(m.group(1)))
@@ -2253,6 +2257,16 @@ class Staged(object):
 
     def __exit__(self, kind, value, tb):
         _STAGES.remove((self.stage, self.h_root))
+        if kind is None and handoff.is_enabled():
+            # Sent later, by handoff.finish (in the background, after the
+            # ShotGrid details are worked out): the stage stays until then.
+            # Rerooted first, so the stage's own path isn't rewritten.
+            reroot(self.plan, self.stage, self.h_root)
+            self.plan["_staged"] = {
+                "stage": self.stage, "h_root": self.h_root, "last": self.last,
+                "about": {k: self.plan[k] for k in ("login", "code", "version")
+                          if k in self.plan}}
+            return False
         try:
             if kind is None:
                 self.plan["sent"] = send_to_h(
@@ -2713,7 +2727,7 @@ def find_rv():
 
 
 def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
-            objects=None, target=None, review=None, outputs=None):
+            objects=None, target=None, review=None, outputs=None, label=""):
     """Playblast -> watch the movie -> H drive -> ShotGrid Version on the Asset.
 
     objects: publish only these (exported); empty/None = the whole scene
@@ -2872,28 +2886,15 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
     except Exception as e:
         plan.setdefault("warnings", []).append(
             "Couldn't check ShotGrid for a Final approval (published as iterative): %s" % e)
-    try:
-        plan["sg_version"] = upload_with_audio(
-            _shotgrid(), plan, plan["audio"], audio_offset,
-            "Asset", plan["sg_asset"]["id"], plan["frames_folder"],
-            files=files, notes=note, fps=_scene_fps(), rvio_path=rvio,
-            machine_diagnostic=plan["movie_warning"])
-    except Exception as e:     # H-drive copy already done; report, don't lose it
-        plan["sg_error"] = str(e)
-    else:
-        if plan["sg_task"]:
-            link_version_to_task(plan, plan["sg_task"])
-        else:
-            plan.setdefault("warnings", []).append(
-                "The ShotGrid Asset has no %s task, so this publish can't be approved "
-                "for Final yet (staff: run desktopDev/asset_tasks.py)."
-                % ASSET_TASKS.get(code, code))
-        if not note_no_movie(plan):
-            # ShotGrid has the frames/movie now, so the local copies on
-            # scratch are no longer needed. Kept if the upload failed or
-            # the movie couldn't be made.
-            remove_frames(plan["frames_folder"], plan["asset_project"])
-    return plan
+    # To H, then the ShotGrid Version: in the background from the Publish
+    # window (handoff), here otherwise.
+    return handoff.finish(plan, {
+        "label": label, "entity_type": "Asset", "entity_id": plan["sg_asset"]["id"],
+        "files": files, "notes": note, "fps": _scene_fps(), "audio_offset": audio_offset,
+        "rvio": rvio, "project": plan["asset_project"],
+        "task_warning": "The ShotGrid Asset has no %s task, so this publish can't be "
+                        "approved for Final yet (staff: run desktopDev/asset_tasks.py)."
+                        % ASSET_TASKS.get(code, code)})
 
 
 def check_rv():

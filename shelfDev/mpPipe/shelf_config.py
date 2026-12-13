@@ -11,7 +11,7 @@ SHELF_NAME = "mpPipe"
 # PublishError, which the reloaded UI's "except" no longer catches
 # (2026-10-22: a shed environment publish failed that way).
 RELOAD_ORDER = (
-    "rig_rules", "pipeStudioLibrary", "pipePicker",
+    "rig_rules", "pipeStudioLibrary", "pipePicker", "publishTool_handoff",
     "publishTool_api", "publishTool_textures", "publishTool_outputs", "publishTool_env",
     "publishTool_camera", "publishTool_anim",
     "pipeEnv", "buildTool_api", "projectTool_api",

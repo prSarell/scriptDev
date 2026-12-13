@@ -132,6 +132,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       Clear and Delete work as for renders (Delete only drops the row).
       This machine only; no cancel (it would take back everything sent).
       Hand test: Publish something in Maya with Scout open on its project.
+- [ ] **Publish in the background (user, 2026-12-11): built, hand test.**
+      "I am spending way to much time waiting for publishes vs actually
+      working." Maya is free once the files are made; a mayapy process
+      sends them to H, then makes the ShotGrid Version (PIPE_RULES 15,
+      `publishTool_handoff.py`). Jobs in `%LOCALAPPDATA%\scout\
+      publishJobs\`. Hand test: publish from the Publish window, keep
+      working, watch Scout, see Maya's message; publish twice quickly (v+1);
+      close Maya mid-upload, reopen Publish (it reports the result). Open:
+      Scout has no cancel for it (as before); renderSub's publish unchanged.
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
       Parallel uploads + no re-listing per file (about 6 s per file now);
       render.json last (it landed 90 min before the variance frames);

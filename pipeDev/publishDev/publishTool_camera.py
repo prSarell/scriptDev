@@ -695,7 +695,7 @@ def find_shotgrid_shot(plan, h_root):
 # ---------------------------------------------------------------------------
 
 def publish_camera(scene_path, h_root, scratch_root, camera, frame_count=None, notes="",
-                   publish_for="layout", review=None, outputs=()):
+                   publish_for="layout", review=None, outputs=(), label=""):
     """ShotGrid lookup -> playblast through the camera -> bake + write both
     files to the H drive -> ShotGrid Version on the Shot.
 
@@ -753,16 +753,7 @@ def publish_camera(scene_path, h_root, scratch_root, camera, frame_count=None, n
     plan["movie_warning"] = None if rvio else (
         "RV's rvio wasn't found on this machine, so ShotGrid got a thumbnail "
         "but no playable movie.")
-    try:
-        plan["sg_version"] = api.upload_with_audio(
-            api._shotgrid(), plan, plan["audio"], audio_offset,
-            "Shot", plan["sg_shot"]["id"], plan["frames_folder"],
-            files=files, notes=note, fps=api._scene_fps(), rvio_path=rvio,
-            machine_diagnostic=plan["movie_warning"])
-    except Exception as e:     # files already on the H drive; report, don't lose them
-        plan["sg_error"] = str(e)
-    else:
-        api.link_version_to_task(plan, plan["sg_task"])
-        if not api.note_no_movie(plan):
-            api.remove_frames(plan["frames_folder"], plan["shot_project"])
-    return plan
+    return api.handoff.finish(plan, {
+        "label": label, "entity_type": "Shot", "entity_id": plan["sg_shot"]["id"],
+        "files": files, "notes": note, "fps": api._scene_fps(), "audio_offset": audio_offset,
+        "rvio": rvio, "project": plan["shot_project"]})
