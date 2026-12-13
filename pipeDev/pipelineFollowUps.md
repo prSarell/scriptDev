@@ -150,7 +150,12 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       background too (queue_call); hand test: shotSub Publish Selected,
       keep working, Maya's message, Local Versions marks it published.
       NEXT (user 2026-12-13: "we need to be able to"): Scout Kill / Pause /
-      Restart for uploads (none yet; renders have them).
+      Restart for uploads (none yet; renders have them). DECIDED
+      2026-12-13: Kill asks "keep or delete the frames already sent?"
+      (keep = Restart carries on; delete = take them back off H). Pause
+      stops between files. 2026-12-13: the killed SEQ010_010
+      e131988_render_v001 upload's 86 N_noice frames deleted from the Drive
+      H at the user's OK (whole render still on scratch: send it Movie only).
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
       Parallel uploads + no re-listing per file (about 6 s per file now);
       render.json last (it landed 90 min before the variance frames);
