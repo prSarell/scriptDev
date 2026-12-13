@@ -57,6 +57,7 @@ WORKER_SCRIPT = "scout_worker.py"
 
 PAUSE, RESUME, KILL, RESTART, SUBMIT, QUIT = "pause", "resume", "kill", "restart", "submit", "quit"
 RV, PUBLISH = "rv", "publish"
+DELETE_SENT = "delete_sent"     # the worker takes a stopped upload's frames off H
 CONTROLS = (PAUSE, RESUME, KILL, RESTART)
 
 
@@ -502,7 +503,7 @@ def project_uploads(film_folder):
         if not live or not live.get("upload_id") or (live.get("film") or "").lower() != film:
             continue
         status = live.get("status") or "?"
-        if status == rs.hfs.UPLOADING and not alive(live.get("pid")):
+        if status in (rs.hfs.UPLOADING, rs.hfs.PAUSED) and not alive(live.get("pid")):
             status = UPLOAD_STOPPED         # Maya or the worker closed while sending
         about = live.get("about") or {}
         name, version = _upload_names(live)
@@ -512,8 +513,69 @@ def project_uploads(film_folder):
                      "how": UPLOAD, "started": live.get("started") or "",
                      "where": {"machine": live.get("machine") or ""}, "info": {},
                      "exists": True, "folder": "", "frames_done": live.get("files_done") or 0,
-                     "total": live.get("files_total") or 0, "actions": []})
+                     "total": live.get("files_total") or 0,
+                     "actions": upload_actions(live, status)})
     return rows
+
+
+def _restartable(live):
+    """A render upload that stopped before it finished, its render still on
+    scratch and not published: Restart carries on (renderSub's copy skips
+    what's on H). Publish window uploads can't restart: publish again."""
+    restart = live.get("restart") or {}
+    if restart.get("how") != "render" or not restart.get("folder"):
+        return False
+    info = rs.read_info(restart["folder"]) or {}
+    return bool(info) and not info.get("published")
+
+
+def upload_actions(live, status):
+    """Scout's controls for an upload (user, 2026-12-13): Pause / Resume /
+    Kill while it runs; Restart (and Kill, to take its frames off H) for a
+    render upload that stopped half way."""
+    if status == rs.hfs.UPLOADING:
+        return [PAUSE, KILL]
+    if status == rs.hfs.PAUSED:
+        return [RESUME, KILL]
+    if _restartable(live):
+        if status == UPLOAD_STOPPED or (status == rs.hfs.KILLED and live.get("kept")):
+            return [RESTART, KILL]      # frames on H: carry on, or take them off
+        if status in (rs.hfs.FAILED, rs.hfs.KILLED):
+            return [RESTART]            # nothing of it on H
+    return []
+
+
+def is_render_upload(row):
+    return (row["upload"].get("restart") or {}).get("how") == "render"
+
+
+def control_upload(row, action, delete=False):
+    """Do a Scout control on an upload. Running: Pause, Resume, Kill (the
+    upload looks between files; delete takes back what it sent, else it
+    stays for Restart; a Publish window upload is always taken back).
+    Stopped: Restart, or Kill with delete (take its frames off H). Returns
+    (process, result path) when a worker does it, else None."""
+    live, uid = row["upload"], row["render_id"]
+    restart = live.get("restart") or {}
+    hfs = rs.hfs
+    if action == PAUSE:
+        hfs.set_control(uid, hfs.PAUSE)
+    elif action == RESUME:
+        hfs.set_control(uid, None)
+    elif action == KILL and row["status"] in (hfs.UPLOADING, hfs.PAUSED):
+        keep = is_render_upload(row) and not delete
+        hfs.set_control(uid, hfs.KILL_KEEP if keep else hfs.KILL_DELETE)
+    elif action == KILL:
+        if not delete:
+            return None
+        return start_worker(restart.get("maya"), DELETE_SENT, restart["folder"],
+                            dest=restart.get("dest"), progress=row["path"])
+    elif action == RESTART:
+        work = start_worker(restart.get("maya"), PUBLISH, restart["folder"],
+                            restart.get("notes") or "")
+        forget(None, row)           # the new upload gets its own row
+        return work
+    return None
 
 
 def project_jobs(film_folder):
@@ -570,6 +632,11 @@ def describe_upload(row):
                                        rs.duration(live.get("seconds") or 0))
     if status == UPLOAD_STOPPED:
         return "upload stopped, %d of %d file(s)" % (done, total)
+    if status == rs.hfs.PAUSED:
+        return "upload paused, %d of %d file(s)" % (done, total)
+    if status == rs.hfs.KILLED:
+        return "upload killed, %d of %d file(s) %s" % (
+            done, total, "kept on H" if live.get("kept") else "taken back")
     return status
 
 
@@ -590,8 +657,11 @@ def upload_details(row):
     if live.get("error"):
         lines.append("Error: %s" % live["error"])
     if row["status"] == UPLOAD_STOPPED:
-        lines.append("Maya or Scout closed while it was sending: the files it had sent may "
-                     "be on H. Publish again (a new version).")
+        lines.append("Maya or Scout closed while it was sending: the files it had sent are "
+                     "on H. " + ("Restart carries on; Kill takes them off H."
+                                 if RESTART in row["actions"] else "Publish again (a new version)."))
+    elif row["status"] == rs.hfs.KILLED and live.get("kept"):
+        lines.append("Its frames on H wait for Restart; Kill takes them off H.")
     lines.append("Upload ID %s. This computer's uploads only; every publish's timing is also "
                  "kept on H in _pipeStats." % live.get("upload_id"))
     return "\n".join(lines)
@@ -605,8 +675,8 @@ def why_not_delete(row):
     """None when the render can go, else why not (it's still rendering,
     waiting, paused, or its frames are still coming back from the cloud)."""
     if row.get("kind") == UPLOAD:
-        return ("%s %s is still uploading." % (row["shot"], row["version"])
-                if row["status"] == rs.hfs.UPLOADING else None)
+        return ("%s %s is still uploading: Kill it first." % (row["shot"], row["version"])
+                if row["status"] in (rs.hfs.UPLOADING, rs.hfs.PAUSED) else None)
     info = row.get("info") or {}
     if not row.get("exists"):
         return None
@@ -752,7 +822,7 @@ def launch_window(maya=None):
 # Publish and RV, from outside Maya
 # ---------------------------------------------------------------------------
 
-def start_worker(maya, action, folder, notes="", movie_only=False):
+def start_worker(maya, action, folder, notes="", movie_only=False, **extra):
     """Publish runs in its own mayapy (it needs Maya's settings), so the
     window stays free: Scout's and renderSub's (Maya's) too. It outlives
     whatever started it, so closing Maya doesn't stop an upload halfway;
@@ -765,8 +835,8 @@ def start_worker(maya, action, folder, notes="", movie_only=False):
     os.makedirs(folder_out, exist_ok=True)
     result = os.path.join(folder_out, "%s.json" % uuid.uuid4().hex)
     request = result[:-5] + ".request.json"
-    _write_json(request, {"action": action, "folder": folder, "notes": notes,
-                          "movie_only": bool(movie_only), "result": result})
+    _write_json(request, dict(extra, action=action, folder=folder, notes=notes,
+                              movie_only=bool(movie_only), result=result))
     with open(result[:-5] + ".log", "w") as log:
         proc = subprocess.Popen([mayapy, _script(WORKER_SCRIPT), request],
                                 stdin=subprocess.DEVNULL, stdout=log,

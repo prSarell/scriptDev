@@ -68,8 +68,9 @@ ENV_SHOT_FRAMES = 2
 
 
 def _maya_main_window():
+    """Maya's main window, or None without one (mayapy, the tests)."""
     ptr = omui.MQtUtil.mainWindow()
-    return shiboken6.wrapInstance(int(ptr), QtWidgets.QWidget)
+    return shiboken6.wrapInstance(int(ptr), QtWidgets.QWidget) if ptr else None
 
 
 class StatusLabel(QtWidgets.QLabel):

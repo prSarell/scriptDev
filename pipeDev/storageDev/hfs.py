@@ -470,6 +470,16 @@ def unlock_local(path):
     os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
 
 
+class UploadKilled(HError):
+    """Someone killed the upload in Scout. keep: the files already sent
+    stay on H (Restart carries on); else they're taken back."""
+
+    def __init__(self, keep):
+        HError.__init__(self, "Stopped in Scout: the files already sent %s." % (
+            "stay on the H drive" if keep else "were taken back off the H drive"))
+        self.keep = keep
+
+
 def send(pairs, stats=None):
     """Add [(local file on scratch, H path)] to H in that order, each
     locked. Adds only: if any H path is already there, nothing is sent.
@@ -477,7 +487,9 @@ def send(pairs, stats=None):
     half-sent publish never stays on H. Returns the H paths written.
 
     stats: {"root": the H root, "kind": "publish", ...what it is} adds a
-    record of how long it took to <root>\\_pipeStats (see Record)."""
+    record of how long it took to <root>\\_pipeStats (see Record), and
+    lets Scout pause or kill it (between files: set_control). A "restart"
+    entry (kept on this machine only) says how Scout restarts it."""
     rec = Record(stats, pairs) if stats else None
     try:
         sent = _send(pairs, rec)
@@ -501,6 +513,8 @@ def _send(pairs, rec):
     sent, cloud_items, local_done = [], [], []
     try:
         for src, dst in pairs:
+            if rec:
+                rec.obey()          # Scout's Pause / Kill, between files
             started = time.time()
             if is_cloud(dst):
                 cloud_items.append(cloud().add(src, dst))
@@ -515,6 +529,8 @@ def _send(pairs, rec):
             if rec:
                 rec.file(os.path.getsize(src), time.time() - started)
     except Exception as e:
+        if isinstance(e, UploadKilled) and e.keep:
+            raise
         for dst in local_done:
             try:
                 unlock_local(dst)
@@ -523,9 +539,30 @@ def _send(pairs, rec):
                 pass
         if cloud_items:
             cloud().remove_own(cloud_items)
+        if isinstance(e, UploadKilled):
+            raise
         raise HError("Copying the publish to the H drive failed, so nothing was "
                      "published: %s" % e)
     return sent
+
+
+def take_back_folder(path):
+    """Take a publish that never finished off H: the folder and all it
+    holds (Scout's Kill > Delete, for an upload that stopped half way;
+    user, 2026-12-13). Never for a finished publish: H is add-only."""
+    if is_cloud(path):
+        item = cloud().item(path, fresh=True)
+        if item:
+            cloud().store.delete(item["id"])    # Drive takes the folder's files with it
+            cloud().forget()
+        return bool(item)
+    if not os.path.isdir(path):
+        return False
+    for dirpath, _, names in os.walk(path):
+        for n in names:
+            unlock_local(os.path.join(dirpath, n))
+    shutil.rmtree(path)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -538,6 +575,8 @@ def _send(pairs, rec):
 
 STATS_FOLDER = "_pipeStats"
 UPLOADING, DONE, FAILED = "uploading", "uploaded", "upload failed"
+PAUSED, KILLED = "upload paused", "upload killed"
+PAUSE, KILL_KEEP, KILL_DELETE = "pause", "kill:keep", "kill:delete"     # Scout's controls
 LIVE_RECENT = 20        # files the live progress keeps, for Scout's time left
 
 
@@ -555,6 +594,34 @@ def uploads_dir():
         root = os.path.join(base, "scout")
     return os.path.join(root, "uploads")
 _RECORDING = []         # the records being filled now (Drive requests go to each)
+
+
+def control_path(upload_id):
+    return os.path.join(uploads_dir(), upload_id + ".control")
+
+
+def set_control(upload_id, what):
+    """Scout tells a running upload to pause (PAUSE), carry on (None) or
+    stop (KILL_KEEP / KILL_DELETE). It looks between files."""
+    path = control_path(upload_id)
+    if what is None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        f.write(what)
+    os.replace(path + ".tmp", path)
+
+
+def get_control(upload_id):
+    try:
+        with open(control_path(upload_id)) as f:
+            return f.read().strip()
+    except (IOError, OSError):
+        return ""
 
 
 def storage_kind(path):
@@ -597,6 +664,8 @@ class Record(object):
         about = dict(about)
         self.root = about.pop("root")
         self.kind = about.pop("kind", "publish")
+        restart = about.pop("restart", None)    # this machine's progress file only
+        self.paused_s = 0.0
         self.started = time.time()
         self.check_seconds = 0.0
         self.files = []
@@ -633,9 +702,29 @@ class Record(object):
                      "pid": os.getpid(), "machine": self.data["machine"],
                      "storage": self.data["storage"], "status": UPLOADING,
                      "files_total": len(pairs), "bytes_total": sum(sizes),
-                     "files_done": 0, "bytes_done": 0, "recent": [], "error": ""}
+                     "files_done": 0, "bytes_done": 0, "recent": [], "error": "",
+                     "dest": os.path.join(self.root, where) if where else self.root,
+                     "restart": restart}
         self._live_at = 0.0
         self._write_live(force=True)
+
+    def obey(self):
+        """Scout's controls, between files: wait while paused (the time
+        isn't counted), raise UploadKilled when killed."""
+        while True:
+            what = get_control(self.upload_id)
+            if what.startswith("kill"):
+                raise UploadKilled(keep=what == KILL_KEEP)
+            if what != PAUSE:
+                if self.live["status"] == PAUSED:
+                    self.paused_s += time.time() - self.live.pop("paused_at", time.time())
+                    self.live["status"] = UPLOADING
+                    self._write_live(force=True)
+                return
+            if self.live["status"] != PAUSED:
+                self.live.update(status=PAUSED, paused_at=time.time())
+                self._write_live(force=True)
+            time.sleep(1.0)
 
     def checked(self):
         self.check_seconds = time.time() - self.started
@@ -668,12 +757,16 @@ class Record(object):
     def write(self, error):
         if self in _RECORDING:
             _RECORDING.remove(self)
-        self.live.update(status=FAILED if error else DONE, error=str(error)[:500] if error else "",
-                         seconds=round(time.time() - self.started, 1))
+        killed = isinstance(error, UploadKilled)
+        seconds = round(time.time() - self.started - self.paused_s, 1)
+        self.live.update(status=KILLED if killed else FAILED if error else DONE,
+                         error=str(error)[:500] if error else "", seconds=seconds,
+                         kept=bool(killed and error.keep))
         self._write_live(force=True)
+        set_control(self.upload_id, None)
         self.data.update({
             "ok": error is None, "error": str(error)[:500] if error else "",
-            "seconds": round(time.time() - self.started, 1),
+            "killed": killed, "seconds": seconds,
             "check_seconds": round(self.check_seconds, 1),
             "file_count": len(self.files), "bytes": sum(s for s, _ in self.files),
             "files": self.files,          # [bytes, seconds] in the order sent

@@ -45,15 +45,41 @@ def publish(request):
             "sg_error": result.get("sg_error"), "warnings": result.get("warnings") or []}
 
 
+def delete_sent(request):
+    """Take a stopped render upload's frames off H (Kill > Delete). Only
+    for a render that isn't published, and only its own version folder."""
+    import scout_api as api
+    rs = api.rs
+    folder, dest = request["folder"], request.get("dest") or ""
+    info = rs.read_info(folder) or {}
+    if info.get("published"):
+        return {"ok": False, "message": "%s is published: nothing was taken off the H drive."
+                                        % info.get("version", "")}
+    if os.path.basename(os.path.normpath(dest)) != os.path.basename(os.path.normpath(folder)):
+        return {"ok": False, "message": "That upload's H folder (%s) isn't its version's, so "
+                                        "nothing was taken off the H drive." % dest}
+    gone = rs.hfs.take_back_folder(dest)
+    progress = request.get("progress")
+    live = api._read_json(progress) if progress else None
+    if live:
+        live.update(status=rs.hfs.KILLED, kept=False)
+        api._write_json(progress, live)
+    return {"ok": True, "message": "%s: %s" % (info.get("version", ""), "the frames it had sent "
+            "were taken off the H drive." if gone else "nothing of it was on the H drive.")}
+
+
 def main(path):
     with open(path) as f:
         request = json.load(f)
     try:
         import maya.standalone
         maya.standalone.initialize()
-        if request.get("action") != "publish":
+        if request.get("action") == "publish":
+            out = publish(request)
+        elif request.get("action") == "delete_sent":
+            out = delete_sent(request)
+        else:
             raise ValueError("unknown action %r" % request.get("action"))
-        out = publish(request)
     except Exception as e:
         import renderSub_api as rs
         known = isinstance(e, rs.PublishError)

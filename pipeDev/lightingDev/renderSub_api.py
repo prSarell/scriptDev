@@ -1632,6 +1632,12 @@ def copy_to_h(info, dest, stats=None):
         pairs.append((src, dst))
     try:
         hfs.send(pairs, stats=stats)
+    except hfs.UploadKilled as e:
+        if not e.keep:
+            # Kill > Delete: frames an earlier, kept copy sent go too.
+            hfs.take_back_folder(dest)
+        raise PublishError("%s %s" % (e, "Restart it in Scout to carry on."
+                                      if e.keep else "Nothing of it is on the H drive."))
     except OSError as e:
         raise PublishError("%s\nPublish again to finish the copy." % e)
 
@@ -1739,7 +1745,10 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
     if not movie_only:
         copy_to_h(info, result["dest"], {
             "root": ctx["h_root"], "kind": "render publish", "login": ctx["login"],
-            "shot": ctx.get("shot"), "version": info["version"], "frames": len(frames)})
+            "shot": ctx.get("shot"), "version": info["version"], "frames": len(frames),
+            # How Scout's Restart carries on (copy_to_h skips what's on H).
+            "restart": {"how": "render", "folder": folder, "notes": notes,
+                        "maya": info.get("maya"), "dest": result["dest"]}})
         info["published"] = {"at": _now(), "by": ctx["login"], "dest": result["dest"],
                              "frames": frames}
         write_info(folder, info)

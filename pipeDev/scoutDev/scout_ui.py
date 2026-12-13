@@ -37,12 +37,14 @@ STATUS_COLOURS = {rs.RENDERING: "#5fa8ff", rs.QUEUED: "#b0b0b0", rs.PAUSED: "#f0
                   rs.hfs.DONE: "#62c370", rs.hfs.FAILED: "#ff6b6b", api.UPLOAD_STOPPED: "#e08a50"}
 # Still going: Clear leaves these, Show > Running and waiting lists them.
 BUSY = rs.ACTIVE + (rs.hfs.UPLOADING,)
-BUTTONS = ((api.PAUSE, "Pause", "Suspend the render's Render.exe; Resume carries on where it stopped."),
-           (api.RESUME, "Resume", "Carry on with a paused render."),
-           (api.KILL, "Kill", "Stop the render (or take it out of the queue). The frames that "
-                              "finished stay and can be published."),
+BUTTONS = ((api.PAUSE, "Pause", "Suspend the render's Render.exe, or hold an upload to H after "
+                                "the file it's sending; Resume carries on where it stopped."),
+           (api.RESUME, "Resume", "Carry on with a paused render or upload."),
+           (api.KILL, "Kill", "Stop the render (or take it out of the queue): the frames that "
+                              "finished stay and can be published. Stop an upload: a render's "
+                              "asks whether to keep the frames on H or delete them."),
            (api.RESTART, "Restart", "Render the frames still missing from a stopped render, "
-                                    "into the same version."),
+                                    "into the same version; or carry on a stopped render upload."),
            (api.RV, "Load in RV", "Show the finished frames in RV."),
            (api.PUBLISH, "Publish...", "Publish to the H drive and ShotGrid, with notes."))
 
@@ -352,6 +354,8 @@ class ScoutWindow(QtWidgets.QMainWindow):
         row = self.selected_row()
         if not row or action not in row["actions"]:
             return
+        if row.get("kind") == api.UPLOAD:
+            return self._control_upload(row, action)
         info = row["info"]
         if action == api.RV:
             return self._rv(info)
@@ -377,6 +381,53 @@ class ScoutWindow(QtWidgets.QMainWindow):
         except api.ScoutError as e:
             return QtWidgets.QMessageBox.warning(self, TITLE, str(e))
         self.status.showMessage("Sent %s to the render service for %s." % (action, info["version"]), 4000)
+        QtCore.QTimer.singleShot(1500, self.refresh)
+
+    def _control_upload(self, row, action):
+        """Pause / Resume / Kill / Restart an upload to H (user, 2026-12-13:
+        "when you kill an upload you get a pop up asking if you want to keep
+        or delete the uploaded frames")."""
+        name = "%s %s" % (row["shot"], row["version"])
+        delete = False
+        if action == api.KILL:
+            done = row["frames_done"]
+            if api.is_render_upload(row):
+                box = QtWidgets.QMessageBox(self)
+                box.setWindowTitle(TITLE)
+                box.setText("Kill the upload of %s?\n\n%d of %d file(s) are on the H drive. "
+                            "Keep them, so Restart carries on from there, or delete them from "
+                            "the H drive?" % (name, done, row["total"]))
+                keep = box.addButton("Keep the frames", QtWidgets.QMessageBox.AcceptRole)
+                gone = box.addButton("Delete the frames", QtWidgets.QMessageBox.DestructiveRole)
+                box.addButton(QtWidgets.QMessageBox.Cancel)
+                box.exec()
+                if box.clickedButton() not in (keep, gone):
+                    return
+                delete = box.clickedButton() is gone
+                if row["status"] == api.UPLOAD_STOPPED and not delete:
+                    return      # stopped already; its frames stay for Restart
+            elif QtWidgets.QMessageBox.question(
+                    self, TITLE, "Kill the upload of %s?\n\nWhat it has sent is taken back "
+                    "off the H drive, so nothing is published: publish again for it." % name) \
+                    != QtWidgets.QMessageBox.Yes:
+                return
+        if action == api.RESTART and QtWidgets.QMessageBox.question(
+                self, TITLE, "Restart the upload of %s?\n\nIt carries on from the frames "
+                "already on the H drive, in the background, then makes the ShotGrid "
+                "Version." % name) != QtWidgets.QMessageBox.Yes:
+            return
+        try:
+            work = api.control_upload(row, action, delete=delete)
+        except Exception as e:      # noqa: BLE001 (say why)
+            return QtWidgets.QMessageBox.warning(self, TITLE, str(e))
+        if work:
+            self.workers.append(work + (row["version"],))
+        self.status.showMessage("%s: %s." % (name, {
+            api.PAUSE: "pausing after the file it's sending",
+            api.RESUME: "carrying on",
+            api.KILL: "stopping after the file it's sending" if work is None
+                      else "taking its frames off the H drive",
+            api.RESTART: "restarting in the background"}.get(action, action)), 5000)
         QtCore.QTimer.singleShot(1500, self.refresh)
 
     def _rv(self, info):

@@ -150,7 +150,9 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       background too (queue_call); hand test: shotSub Publish Selected,
       keep working, Maya's message, Local Versions marks it published.
       NEXT (user 2026-12-13: "we need to be able to"): Scout Kill / Pause /
-      Restart for uploads (none yet; renders have them). DECIDED
+      Restart for uploads: BUILT 2026-12-13 (PIPE_RULES 15), hand test:
+      pause/resume a render upload, Kill > Keep then Restart, Kill > Delete,
+      Kill a Publish window upload. DECIDED
       2026-12-13: Kill asks "keep or delete the frames already sent?"
       (keep = Restart carries on; delete = take them back off H). Pause
       stops between files. 2026-12-13: the killed SEQ010_010

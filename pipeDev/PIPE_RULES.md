@@ -123,6 +123,13 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     shotSub's ShotGrid upload and Publish's Studio Library backup too
     (`publishTool_handoff.queue_call`, 2026-12-13). **Nothing that sends to
     H or uploads to ShotGrid runs in Maya's main thread.**
+    Scout controls uploads (2026-12-13): Pause and Kill act between files
+    (`hfs.set_control`). Killing a render upload asks: keep the frames on
+    H (Restart carries on, renderSub's copy skips what's whole) or delete
+    them (taken back). A Publish window upload is always taken back: half
+    a version is no use. A render upload that stopped (Maya closed) offers
+    Restart, or Kill > Delete to take its frames off H
+    (`hfs.take_back_folder`: only an unfinished, unpublished version).
 
 ## Storage targets
 
