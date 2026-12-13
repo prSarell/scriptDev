@@ -44,6 +44,9 @@ del _OLD_QUEUE
 _TIMER = globals().get("_TIMER")
 _UI = None
 _QUIT_JOB = globals().get("_QUIT_JOB")
+# Publishes on their way in the background, kept over a reload:
+# {folder (normcase): (process, result file, version name)}.
+_PUBLISHING = globals().get("_PUBLISHING") or {}
 
 
 def _flow():
@@ -253,6 +256,13 @@ class RenderSubUI(object):
         self._frame("Publish", root)
         cmds.text(label="Notes (sent with this publish)", align="left")
         self.w["notes"] = cmds.scrollField(height=50, wordWrap=True)
+        # Off every time the window opens: it deletes frames, so it's never
+        # left on by mistake (user, 2026-12-13: test renders as a movie only).
+        self.w["movie_only"] = cmds.checkBox(
+            label="Movie only (test render): ShotGrid gets the movie, the frames are deleted",
+            value=False,
+            annotation="Nothing goes to the H drive. Once ShotGrid has the movie, the frames "
+                       "are deleted from scratch; the movie stays in Local Versions.")
         cmds.button(label="Publish Selected to H Drive + ShotGrid", h=34,
                     c=lambda *_: self.publish())
         cmds.setParent(root)
@@ -656,13 +666,14 @@ class RenderSubUI(object):
                                                         info["movie_problem"]))
             # Watch, then Publish or Cancel, as the Publish tool does.
             answer = ReviewDialog.ask(info, cmds.scrollField(self.w["notes"], q=True, text=True),
-                                      in_rv)
+                                      in_rv, self.movie_only())
             if answer is None:
                 cmds.inViewMessage(amg="renderSub: <hl>%s</hl> kept on scratch, not published."
                                    % info["version"], pos="midCenter", fade=True)
                 return
-            cmds.scrollField(self.w["notes"], e=True, text=answer)
-            self.publish_version(info["folder"], answer)
+            notes, movie_only = answer
+            cmds.scrollField(self.w["notes"], e=True, text=notes)
+            self.publish_version(info["folder"], notes, movie_only)
         else:
             done = len(api.finished_frames(info))
             label = "%s %s: %d of %d frame(s) finished" % (info["version"], info["status"],
@@ -760,34 +771,84 @@ class RenderSubUI(object):
             return
         info = dict(v["info"], folder=v["path"])
         answer = ReviewDialog.ask(info, cmds.scrollField(self.w["notes"], q=True, text=True),
-                                  in_rv=False)
+                                  in_rv=False, movie_only=self.movie_only())
         if answer is not None:
-            self.publish_version(v["path"], answer)
+            self.publish_version(v["path"], *answer)
 
-    def publish_version(self, folder, notes):
-        # The version's own shot, not the open scene's (api.version_ctx):
-        # the open scene can be another shot, or unsaved.
+    def movie_only(self):
+        return bool(cmds.checkBox(self.w["movie_only"], q=True, value=True))
+
+    def publish_version(self, folder, notes, movie_only=False):
+        """Hand the version to a background mayapy (Scout's worker) and give
+        Maya back straight away (user, 2026-12-13: a 2,839-frame render took
+        Maya for 7 hours on Drive; "Students cant work like this"). It checks
+        and copies to H, then makes the ShotGrid Version, as before; Scout
+        shows the upload and Maya says when it's done. The version's own
+        shot is used, not the open scene's (api.version_ctx). movie_only:
+        ShotGrid gets the movie, the frames are deleted (api.publish)."""
+        import scout_api
         name = os.path.basename(folder)
-        cmds.waitCursor(state=True)
+        if any(api._same(f, folder) for f in _QUEUE.folders()):
+            return _say("%s is still in the Render Queue. Wait for it, or cancel it." % name)
+        if publishing(folder):
+            return _say("%s is already on its way to the H drive and ShotGrid. Scout shows "
+                        "how far it has got." % name)
+        info = api.read_info(folder) or {}
         try:
-            result = api.publish(self.ctx, folder, notes, running=_QUEUE.folders())
-        except Exception as e:
-            return _say("The publish stopped:\n%s" % e)
-        finally:
-            cmds.waitCursor(state=False)
+            proc, result = scout_api.start_worker(info.get("maya") or cmds.about(majorVersion=True),
+                                                  scout_api.PUBLISH, folder, notes,
+                                                  movie_only=movie_only)
+        except Exception as e:      # noqa: BLE001 (say why; nothing was sent)
+            return _say("The publish couldn't start, so nothing was sent:\n%s" % e)
+        _PUBLISHING[os.path.normcase(os.path.normpath(folder))] = (proc, result, name)
+        _start_timer()
+        cmds.scrollField(self.w["notes"], e=True, text="")
         self.refresh()
-        lines = ["%s copied to the H drive:\n%s" % (name, result["dest"])]
-        if result.get("partial"):
-            lines.append("Only the frames that finished were published; the ShotGrid note says so.")
-        if result["sg_error"]:
-            lines.append("The ShotGrid upload failed (publish again to retry it):\n"
-                         + result["sg_error"])
+        where = "ShotGrid (movie only)" if movie_only else "the H drive and ShotGrid"
+        message = ("%s is on its way to %s in the background: keep working. %s says when "
+                   "it's there." % (name, where, "Maya" if movie_only else
+                                    "Scout shows the upload; Maya"))
+        cmds.text(self.w["status"], e=True, label="%s publishing in the background" % name)
+        cmds.inViewMessage(amg="renderSub: <hl>%s</hl> publishing in the background" % name,
+                           pos="topCenter", fade=True)
+        print("renderSub: " + message)
+
+
+def publishing(folder):
+    """True while this Maya's background publish of folder is running."""
+    job = _PUBLISHING.get(os.path.normcase(os.path.normpath(folder)))
+    return bool(job and job[0].poll() is None)
+
+
+def _check_publishes():
+    """Report the background publishes that have finished: a dialog for a
+    failure or a ShotGrid problem, a message for a clean one."""
+    import scout_api
+    for key, (proc, result, name) in list(_PUBLISHING.items()):
+        if proc.poll() is None:
+            continue
+        del _PUBLISHING[key]
+        out = scout_api.read_result(result) or {
+            "ok": False, "message": "The background publish of %s stopped without saying "
+                                    "why (exit %s). Scout shows how far its upload got."
+                                    % (name, proc.returncode)}
+        for path in [result] + ([result[:-5] + ".log"] if out.get("ok") else []):
+            try:
+                os.remove(path)     # a failure's log stays, beside Scout's files
+            except OSError:
+                pass
+        message = out.get("message") or ""
+        print("renderSub: " + message)
+        if _UI and cmds.window(WINDOW, exists=True):
+            _UI.refresh()
+            cmds.text(_UI.w["status"], e=True, label="%s %s" % (
+                name, "published" if out.get("ok") else "publish needs a look"))
+        if out.get("ok") and not out.get("warnings"):
+            cmds.inViewMessage(amg="renderSub: <hl>%s</hl> %s." % (
+                name, "is on ShotGrid (movie only)" if out.get("movie_only")
+                else "is on the H drive and ShotGrid"), pos="topCenter", fade=True)
         else:
-            cmds.scrollField(self.w["notes"], e=True, text="")
-            lines.append("ShotGrid Version made.")
-        if (result["sg_version"] or {}).get("movie_problem"):
-            lines.append("ShotGrid got no movie: " + result["sg_version"]["movie_problem"])
-        _say("\n\n".join(lines + result["warnings"]))
+            _say(message)
 
 
 def _say(message):
@@ -812,8 +873,8 @@ class ReviewDialog(object):
     later; a watermarked render says so here, so it's one question."""
 
     @staticmethod
-    def ask(info, notes="", in_rv=True):
-        """Returns the notes to publish with, or None for Cancel."""
+    def ask(info, notes="", in_rv=True, movie_only=False):
+        """Returns (notes, movie only) to publish with, or None for Cancel."""
         from PySide6 import QtWidgets
         dialog = QtWidgets.QDialog(_maya_window())
         dialog.setWindowTitle("Watch before publishing")
@@ -835,6 +896,9 @@ class ReviewDialog(object):
         notes_box = QtWidgets.QPlainTextEdit(notes or "")
         notes_box.setPlaceholderText('Notes for ShotGrid, e.g. "first light pass, rim too hot"')
         notes_box.setFixedHeight(70)
+        only = QtWidgets.QCheckBox("Movie only (test render): ShotGrid gets the movie, "
+                                   "nothing goes to the H drive, the frames are deleted")
+        only.setChecked(bool(movie_only))
         play = QtWidgets.QPushButton("Play in RV")
         play.clicked.connect(lambda: open_in_rv(info))
         publish = QtWidgets.QPushButton("Publish")
@@ -851,10 +915,11 @@ class ReviewDialog(object):
         layout.addWidget(label)
         layout.addWidget(QtWidgets.QLabel("Notes (sent with this publish)"))
         layout.addWidget(notes_box)
+        layout.addWidget(only)
         layout.addLayout(buttons)
         publish.setFocus()
         accepted = dialog.exec() == QtWidgets.QDialog.Accepted
-        return notes_box.toPlainText() if accepted else None
+        return (notes_box.toPlainText(), only.isChecked()) if accepted else None
 
 
 def open_in_rv(info):
@@ -917,7 +982,12 @@ def _on_tick():
         cmds.inViewMessage(amg="renderSub: <hl>%s %s</hl> %s. Open renderSub to review it."
                            % (info["shot"], info["version"], info["status"]),
                            pos="topCenter", fade=True)
-    if not _QUEUE.busy():
+    if _PUBLISHING:
+        try:
+            _check_publishes()
+        except Exception as e:      # never leave the timer dead with publishes out
+            cmds.warning("renderSub: checking a background publish hit a problem: %s" % e)
+    if not _QUEUE.busy() and not _PUBLISHING:
         _stop_timer()
 
 

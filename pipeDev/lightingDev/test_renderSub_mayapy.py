@@ -459,6 +459,51 @@ if has_rvio:
     check("AOV render: other subfolders stay on scratch", not os.path.exists(os.path.join(d, "flow_download")))
     check("AOV render: published AOV frames are read-only",
           not os.stat(rs.frame_path(os.path.join(d, "N_noice"), aov["prefix"], 1002)).st_mode & stat.S_IWRITE)
+# --- movie only: a test render goes to ShotGrid, its frames are deleted ------
+# (user, 2026-12-13: "publishing them just as a mov to shotgrid and
+# ditching the frames").
+def aov_render():
+    r = rs.plan_render(ctx, scene, [1001, 1002], cam)
+    for sub in ("beauty", "N_noice"):
+        os.makedirs(os.path.join(r["folder"], sub))
+        for f in (1001, 1002):
+            shutil.copy2(rs.frame_path(stash, "f", 1001),
+                         rs.frame_path(os.path.join(r["folder"], sub), r["prefix"], f))
+    return rs.finish_render(r, 0)
+
+if has_rvio:
+    class FailSG(object):
+        def upload_playblast(self, *a, **k):
+            raise RuntimeError("ShotGrid is down")
+    mo = aov_render()
+    failed = rs.publish(ctx, mo["folder"], lookup=lookup, shotgrid=FailSG(), movie_only=True)
+    check("movie only, ShotGrid fails: the frames stay on scratch, it isn't published",
+          failed["sg_error"] and len(rs.finished_frames(dict(rs.read_info(mo["folder"]),
+                                                              folder=mo["folder"]))) == 2
+          and not rs.read_info(mo["folder"]).get("published"))
+    FakeSG.calls[:] = []
+    mo_pub = rs.publish(ctx, mo["folder"], "too dark", lookup=lookup, shotgrid=sg, movie_only=True)
+    args, kwargs = FakeSG.calls[-1]
+    check("movie only: nothing goes to H",
+          mo_pub["dest"] is None and not os.path.exists(os.path.join(ctx["h"], mo["version"])))
+    check("movie only: ShotGrid gets the movie, named after the version, the note says so",
+          args[2] == mo["folder"] and kwargs.get("movie_path") == rs.movie_path(mo)
+          and "movie only" in kwargs.get("notes", "") and "too dark" in kwargs.get("notes", ""))
+    left = [os.path.relpath(os.path.join(r, n), mo["folder"])
+            for r, _, files in os.walk(mo["folder"]) for n in files]
+    check("movie only: every AOV's frames deleted, empty AOV folders too",
+          mo_pub["frames_deleted"] == 4 and not any(n.endswith(".exr") for n in left)
+          and not os.path.isdir(os.path.join(mo["folder"], "N_noice")))
+    check("movie only: the movie, thumbnail and render.json stay",
+          os.path.isfile(rs.movie_path(mo)) and "render.json" in left)
+    mo_info = rs.read_info(mo["folder"])
+    check("movie only: render.json says so, with the ShotGrid Version",
+          mo_info["published"].get("movie_only") and mo_info["published"]["sg_version_id"] == 99
+          and "movie only" in rs.describe_render(dict(mo_info, folder=mo["folder"])))
+    check("movie only: it can't be published again (no frames left)",
+          refuses(rs.publish, ctx, mo["folder"], lookup=lookup, shotgrid=sg))
+    rs.delete_version(mo["folder"])
+
 cut_aov = rs.plan_render(ctx, scene, [1001, 1002, 1003], cam)
 for sub in ("beauty", "N_noice"):
     os.makedirs(os.path.join(cut_aov["folder"], sub))

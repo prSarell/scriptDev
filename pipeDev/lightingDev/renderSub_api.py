@@ -299,7 +299,12 @@ def describe_render(entry):
         lines.append("%s of %s frame(s) in its folder" % (entry["frames_found"], total))
     lines.append(("On the H drive: " if entry.get("on_h") else "Folder: ") + (entry.get("folder") or "?"))
     pub_ = entry.get("published")
-    if pub_:
+    if pub_ and pub_.get("movie_only"):
+        lines.append("Sent to ShotGrid %s as a movie only (a test render: the frames were "
+                     "deleted, nothing went to the H drive)%s" % (
+                         pub_.get("at"), " (ShotGrid Version %s)" % pub_["sg_version_id"]
+                         if pub_.get("sg_version_id") else ""))
+    elif pub_:
         lines.append("Published %s to %s%s" % (
             pub_.get("at"), pub_.get("dest"),
             " (ShotGrid Version %s)" % pub_["sg_version_id"] if pub_.get("sg_version_id") else ""))
@@ -1665,7 +1670,25 @@ def scene_note(info, dest):
     return "Scene: %s" % working
 
 
-def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, running=None):
+def delete_frames(info):
+    """Delete a version's frames from scratch (every AOV's, finished or
+    not), keeping render.json, the review movie, its thumbnail, the log and
+    the scene copy. Empty AOV subfolders go too. Returns how many files."""
+    folder = info["folder"]
+    names = {os.path.basename(frame_path(folder, info["prefix"], f)) for f in info["frames"]}
+    gone = 0
+    for root, dirs, files in os.walk(folder, topdown=False):
+        for n in files:
+            if n in names:
+                os.remove(os.path.join(root, n))
+                gone += 1
+        if root != folder and not os.listdir(root):
+            os.rmdir(root)
+    return gone
+
+
+def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, running=None,
+            movie_only=False):
     """Publish one local version: all of it, or for a render that stopped
     early (cancelled, failed, interrupted) the frames that finished (user,
     2026-11-13: "There are to many times when a render might not finish for
@@ -1676,6 +1699,10 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
     Returns {"dest", "sg_version", "sg_error", "warnings", "partial"}.
 
     running: the versions this Maya is rendering or has queued (see settle).
+    movie_only: a test render (user, 2026-12-13: "we need a way of
+    publishing them just as a mov to shotgrid and ditching the frames"):
+    ShotGrid gets the movie, nothing goes to H, and once ShotGrid has it
+    the frames are deleted from scratch (the movie and render.json stay).
     lookup / shotgrid: stand-ins for the tests."""
     info = read_info(folder)
     if not info:
@@ -1701,25 +1728,29 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
                            % (info["version"], info.get("movie_problem") or ""))
     sgc = shotgrid or pub._shotgrid()
     shot, task = lookup(ctx)
-    result = {"dest": os.path.join(ctx["h"], info["version"]), "sg_version": None,
-              "sg_error": None, "warnings": [], "partial": is_partial}
+    result = {"dest": None if movie_only else os.path.join(ctx["h"], info["version"]),
+              "sg_version": None, "sg_error": None, "warnings": [], "partial": is_partial,
+              "movie_only": bool(movie_only), "frames_deleted": 0}
     if not task:
         result["warnings"].append(
             "The ShotGrid shot %s has no %s task, so this Version isn't on a task "
             "(staff: add a %s task to the shot)." % (ctx["shot"], TASK, TASK))
 
-    copy_to_h(info, result["dest"], {
-        "root": ctx["h_root"], "kind": "render publish", "login": ctx["login"],
-        "shot": ctx.get("shot"), "version": info["version"], "frames": len(frames)})
-    info["published"] = {"at": _now(), "by": ctx["login"], "dest": result["dest"], "frames": frames}
-    write_info(folder, info)
+    if not movie_only:
+        copy_to_h(info, result["dest"], {
+            "root": ctx["h_root"], "kind": "render publish", "login": ctx["login"],
+            "shot": ctx.get("shot"), "version": info["version"], "frames": len(frames)})
+        info["published"] = {"at": _now(), "by": ctx["login"], "dest": result["dest"],
+                             "frames": frames}
+        write_info(folder, info)
 
-    note = ("Render %s from %s: %d frame(s) (%s), camera %s, %dx%d (%d%%)\n"
-            "Frames on the H drive:\n%s\n%s") % (
+    where = ("Test render, movie only: the frames weren't kept.\nScene: %s"
+             % os.path.basename(info["scene"]) if movie_only else
+             "Frames on the H drive:\n%s\n%s" % (result["dest"], scene_note(info, result["dest"])))
+    note = "Render %s from %s: %d frame(s) (%s), camera %s, %dx%d (%d%%)\n%s" % (
         "%s (render ID %s)" % (info["version"], info["render_id"]) if info.get("render_id")
         else info["version"], department_label(info.get("department")), len(frames), seq_string(frames),
-        info["camera"].split("|")[-1], info["size"][0], info["size"][1], info["percent"],
-        result["dest"], scene_note(info, result["dest"]))
+        info["camera"].split("|")[-1], info["size"][0], info["size"][1], info["percent"], where)
     if is_partial:
         note = "Partial render (%s): %d of %d frame(s) finished; %s was asked for.\n%s" % (
             info["status"], len(frames), len(info["frames"]), seq_string(info["frames"]), note)
@@ -1727,16 +1758,23 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
         note = notes.strip() + "\n\n---\n" + note
     try:
         version = sgc.upload_playblast(
-            "Shot", shot["id"], result["dest"], files=[],
+            # The Version is named after the folder (no path is stored).
+            "Shot", shot["id"], folder if movie_only else result["dest"], files=[],
             # The scratch copies: the same files, and H may be Google Drive.
             movie_path=movie_path(info), thumbnail_path=thumbnail_path(info),
             notes=note, fps=info["fps"], task_id=task["id"] if task else None)
     except Exception as e:
-        result["sg_error"] = str(e)
+        result["sg_error"] = str(e)     # a movie-only one keeps its frames
     else:
         result["sg_version"] = version
+        if movie_only:
+            # ShotGrid has the movie: only now do the frames go.
+            info["published"] = {"at": _now(), "by": ctx["login"], "dest": None,
+                                 "movie_only": True, "frames": frames}
         info["published"]["sg_version_id"] = (version or {}).get("id")
         write_info(folder, info)
+        if movie_only:
+            result["frames_deleted"] = delete_frames(info)
     return result
 
 

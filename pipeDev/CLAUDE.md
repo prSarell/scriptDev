@@ -50,6 +50,10 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - Build is the only way in, Publish the only way out.
 - Students manage their own scratch; the tools show what's published. No
   cleanup tools.
+- **Sending to H never holds the artist up.** Every upload to H runs in a
+  background process, never in Maya: "Students cant work like this and
+  even if we move to a local server model it won't be as fast as using
+  the T7" (2026-12-13). Scout shows it; Maya says when it's done.
 - H must work as the T7, a server, SharePoint or Dropbox with no tool changes, and
   must behave like one shared drive: when Publish says done, it's on H for
   everyone. OneDrive (or Dropbox desktop) sync as H is rejected; online

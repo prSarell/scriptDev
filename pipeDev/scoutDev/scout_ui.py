@@ -418,10 +418,11 @@ class ScoutWindow(QtWidgets.QMainWindow):
             out = api.read_result(result) or {
                 "ok": False, "message": "The publish of %s stopped without saying why "
                                         "(exit %s)." % (version, proc.returncode)}
-            try:
-                os.remove(result)
-            except OSError:
-                pass
+            for path in [result] + ([result[:-5] + ".log"] if out.get("ok") else []):
+                try:
+                    os.remove(path)     # a failure's log stays
+                except OSError:
+                    pass
             box = QtWidgets.QMessageBox.information if out.get("ok") else QtWidgets.QMessageBox.warning
             box(self, TITLE, out.get("message") or "")
             self.refresh()

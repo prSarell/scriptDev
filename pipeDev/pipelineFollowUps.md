@@ -139,8 +139,15 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
       `publishTool_handoff.py`). Jobs in `%LOCALAPPDATA%\scout\
       publishJobs\`. Hand test: publish from the Publish window, keep
       working, watch Scout, see Maya's message; publish twice quickly (v+1);
-      close Maya mid-upload, reopen Publish (it reports the result). Open:
-      Scout has no cancel for it (as before); renderSub's publish unchanged.
+      close Maya mid-upload, reopen Publish (it reports the result).
+      2026-12-13: renderSub's Publish also runs in the background (Scout's
+      worker); hand test: publish a render, keep working, Maya's message.
+      Movie only box (renderSub window + Watch dialog, off each time): a
+      test render's movie to ShotGrid, nothing to H, frames deleted from
+      scratch once ShotGrid has it. Hand test: tick it, publish, check
+      ShotGrid + Local Versions (movie stays, frames gone).
+      NEXT (user 2026-12-13: "we need to be able to"): Scout Kill / Pause /
+      Restart for uploads (none yet; renders have them).
 - [ ] **Big publishes (overnight render, 2026-12-11): offered, not decided.**
       Parallel uploads + no re-listing per file (about 6 s per file now);
       render.json last (it landed 90 min before the variance frames);

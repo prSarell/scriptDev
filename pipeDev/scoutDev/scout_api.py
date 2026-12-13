@@ -752,10 +752,12 @@ def launch_window(maya=None):
 # Publish and RV, from outside Maya
 # ---------------------------------------------------------------------------
 
-def start_worker(maya, action, folder, notes=""):
+def start_worker(maya, action, folder, notes="", movie_only=False):
     """Publish runs in its own mayapy (it needs Maya's settings), so the
-    window stays free. Returns (process, result path); the result file is
-    JSON {"ok", "message", ...} once it has finished."""
+    window stays free: Scout's and renderSub's (Maya's) too. It outlives
+    whatever started it, so closing Maya doesn't stop an upload halfway;
+    its output goes to <result>.log. Returns (process, result path); the
+    result file is JSON {"ok", "message", ...} once it has finished."""
     mayapy = mayapy_for(maya)
     if not mayapy:
         raise ScoutError("Maya %s isn't installed on this machine." % maya)
@@ -763,11 +765,12 @@ def start_worker(maya, action, folder, notes=""):
     os.makedirs(folder_out, exist_ok=True)
     result = os.path.join(folder_out, "%s.json" % uuid.uuid4().hex)
     request = result[:-5] + ".request.json"
-    _write_json(request, {"action": action, "folder": folder, "notes": notes, "result": result})
-    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    proc = subprocess.Popen([mayapy, _script(WORKER_SCRIPT), request],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, creationflags=flags)
+    _write_json(request, {"action": action, "folder": folder, "notes": notes,
+                          "movie_only": bool(movie_only), "result": result})
+    with open(result[:-5] + ".log", "w") as log:
+        proc = subprocess.Popen([mayapy, _script(WORKER_SCRIPT), request],
+                                stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, **_detached())
     return proc, result
 
 

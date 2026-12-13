@@ -116,6 +116,11 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     A publish on its way holds its version number. Headless callers and
     tests still publish inline. "Done" still means on H for everyone: the
     Publish window says "on its way", never "published", until then.
+    renderSub's Publish too (2026-12-13, a 2,839-frame render held Maya 7
+    hours on Drive: "Students cant work like this and even if we move to
+    a local server model it won't be as fast as using the T7"): it hands
+    the version to Scout's worker (`scout_worker.py`), which outlives Maya.
+    **Nothing that sends to H runs in Maya's main thread.**
 
 ## Storage targets
 
