@@ -37,6 +37,19 @@ cmds.setAttr("defaultRenderGlobals.startFrame", 1); cmds.setAttr("defaultRenderG
 cmds.setAttr("defaultRenderGlobals.preMel", "print('from shot A')", type="string")
 aovs = rp._aov_interface(); aovs.addAOV("N", aovType="vector"); aovs.addAOV("Z", aovType="float")
 cmds.setAttr(cmds.ls(type="aiAOV")[0] + ".enabled", 0)
+# Imagers (user, 2026-12-14): the denoiser on every shot, exposure per shot.
+def stack(*nodes):
+    for i in cmds.getAttr(rp.IMAGERS_ATTR, multiIndices=True) or []:
+        cmds.removeMultiInstance("%s[%d]" % (rp.IMAGERS_ATTR, i), b=True)
+    for i, n in enumerate(nodes):
+        cmds.connectAttr(n + ".message", "%s[%d]" % (rp.IMAGERS_ATTR, i), force=True)
+denoiser = "defaultArnoldDenoiser" if cmds.objExists("defaultArnoldDenoiser") else \
+    cmds.createNode("aiImagerDenoiserOidn", name=":defaultArnoldDenoiser", skipSelect=True, shared=True)
+cmds.setAttr(denoiser + ".enable", 1)
+cmds.setAttr(denoiser + ".layer_selection", "RGBA", type="string")
+expo = cmds.createNode("aiImagerExposure", name="aiImagerExposure1", skipSelect=True)
+cmds.setAttr(expo + ".exposure", 0.51)
+stack(denoiser, expo)
 
 rig = cmds.group(empty=True, name="lightRig")
 cmds.xform(rig, translation=(0, 2, 0))
@@ -91,8 +104,14 @@ check("outputs aren't stored as settings", "outColorR" not in next(
 check("the skydome's HDRI and the barndoor come with their lights",
       saved["inputs"]["skyHDRI"]["attrs"]["fileTextureName"] == "C:/hdri/studio_small.exr"
       and saved["inputs"]["keyBarn"]["type"] == "aiBarndoor")
+check("the imagers are saved in order, the exposure value is not (the shot's own)",
+      [(i["name"], i["type"]) for i in saved["imagers"]]
+      == [("defaultArnoldDenoiser", "aiImagerDenoiserOidn"), ("aiImagerExposure1", "aiImagerExposure")]
+      and saved["imagers"][0]["attrs"]["layerSelection"] == "RGBA"
+      and "exposure" not in saved["imagers"][1]["attrs"] and "enable" in saved["imagers"][1]["attrs"])
 check("describe says what's in it, and what each light is lit by",
-      rp.describe(saved).startswith("3 light(s), 2 AOV(s). key: barndoor (keyBarn); sky: image file (skyHDRI). "
+      rp.describe(saved).startswith("3 light(s), 2 AOV(s), imagers: defaultArnoldDenoiser, "
+                                    "aiImagerExposure1. key: barndoor (keyBarn); sky: image file (skyHDRI). "
                                     "Saved from light_001"))
 rp.save("blocking_001")
 
@@ -118,6 +137,11 @@ old_key = cmds.rename(cmds.shadingNode("spotLight", asLight=True), "key")
 cmds.xform(old_key, translation=(0, 0, 0))
 cmds.setAttr("keyShape.intensity", 1)
 fill = cmds.rename(cmds.shadingNode("pointLight", asLight=True), "fill_old")
+noice = cmds.createNode("aiImagerDenoiserNoice", name="aiImagerDenoiserNoice1", skipSelect=True)
+b_expo = cmds.createNode("aiImagerExposure", name="shotExposure", skipSelect=True)
+cmds.setAttr(b_expo + ".exposure", 1.25)
+cmds.setAttr(b_expo + ".enable", 0)
+stack(noice, b_expo)
 cmds.undoInfo(state=True, infinity=True)
 preset = rp.read_preset("lookdev_001")
 check("lights the preset doesn't have are found (to ask about)",
@@ -150,6 +174,13 @@ check("AOVs are the preset's (diffuse removed), with their settings",
       sorted(cmds.getAttr(n + ".name") for n in cmds.ls(type="aiAOV")) == ["N", "Z"]
       and sorted(cmds.getAttr(n + ".enabled") for n in cmds.ls(type="aiAOV")) == [False, True])
 check("asked to keep them, extra lights stay", cmds.objExists("fill_old"))
+check("imagers are the preset's, in its order: the denoiser added, Noice taken out of the stack",
+      [rp._short(n) for n in rp.imager_stack()] == ["defaultArnoldDenoiser", "shotExposure"]
+      and counts["imagers_added"] == 1 and counts["imagers_removed"] == 1
+      and cmds.objExists("aiImagerDenoiserNoice1"))
+check("the shot keeps its own exposure value, the preset's other settings go on",
+      abs(cmds.getAttr("shotExposure.exposure") - 1.25) < 1e-4 and cmds.getAttr("shotExposure.enable")
+      and "Kept this shot's own: shotExposure exposure 1.25." in rp.summary(counts))
 again = rp.capture("check")
 check("saving this shot now gives the same lights and settings back",
       again["render"] == preset["render"]
@@ -157,13 +188,37 @@ check("saving this shot now gives the same lights and settings back",
       == sorted(json.dumps(l["attrs"], sort_keys=True) for l in preset["lights"]))
 cmds.undo()
 check("one undo puts the shot back", not cmds.objExists("rim") and cmds.getAttr("keyShape.intensity") == 1
+      and [rp._short(n) for n in rp.imager_stack()] == ["aiImagerDenoiserNoice1", "shotExposure"]
       and cmds.getAttr("defaultArnoldRenderOptions.AA_samples") != 7
       and sorted(cmds.getAttr(n + ".name") for n in cmds.ls(type="aiAOV")) == ["diffuse"])
 counts = rp.apply(preset, remove_extra=True)
 check("asked to remove them, extra lights go", not cmds.objExists("fill_old") and counts["lights_removed"] == 1)
 twice = rp.apply(preset, remove_extra=True)
 check("applying twice makes nothing new", twice["lights_made"] == 0 and twice["lights_set"] == 3
+      and twice["imagers_added"] == 0 and twice["imagers_removed"] == 0 and len(rp.imager_stack()) == 2
       and len(cmds.ls(type="file")) == 1 and len(cmds.ls(type="aiBarndoor")) == 1)
+
+# --- imagers in a shot that has none, and presets saved before imagers ------
+cmds.file(new=True, force=True)
+cmds.file(rename=shot("SEQ010_050")); cmds.file(save=True, type="mayaAscii"); rp.ensure_arnold()
+stack()
+if cmds.objExists("defaultArnoldDenoiser"):
+    cmds.delete("defaultArnoldDenoiser")
+rp.apply(preset)
+check("a shot with no imagers gets the denoiser and an exposure imager at 0",
+      [cmds.nodeType(n) for n in rp.imager_stack()] == ["aiImagerDenoiserOidn", "aiImagerExposure"]
+      and rp._short(rp.imager_stack()[0]) == "defaultArnoldDenoiser"
+      and cmds.getAttr(rp.imager_stack()[1] + ".exposure") == 0)
+old = dict(preset); old.pop("imagers")
+cmds.setAttr(rp.imager_stack()[1] + ".exposure", 0.7)
+before = rp.imager_stack()
+rp.apply(old)
+check("a preset saved before imagers leaves the shot's imagers alone",
+      rp.imager_stack() == before and abs(cmds.getAttr(before[1] + ".exposure") - 0.7) < 1e-4)
+no_expo = dict(preset, imagers=[preset["imagers"][0]])
+rp.apply(no_expo)
+check("a preset without an exposure imager never takes the shot's out",
+      rp.imager_stack() == before)
 
 # --- a physical sky (sun) skydome and a light portal (user, 2026-11-18) ------
 cmds.file(new=True, force=True)

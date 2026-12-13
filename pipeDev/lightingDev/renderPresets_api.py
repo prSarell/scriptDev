@@ -12,6 +12,12 @@ A preset holds:
              shot (and a script in a preset would run in every shot it's
              applied to).
     aovs     Arnold's AOVs, with their settings.
+    imagers  Arnold's imagers (denoiser, exposure...), in the order they run,
+             with their settings. Exposure is the shot's own (user,
+             2026-12-14: the denoiser on every shot, exposure set per shot):
+             a preset brings an exposure imager at 0, a shot that has one
+             keeps its value. Presets saved before imagers leave the shot's
+             imagers alone.
     lights   every Maya and Arnold light: its name, type, world-space
              position, its group if it has one, and all of its Maya and
              Arnold settings. What feeds a light (an HDRI on a skydome,
@@ -45,6 +51,12 @@ RENDER_NODES = ("defaultArnoldRenderOptions", "defaultArnoldDriver", "defaultArn
 # The shot's own, not a look: never carried from one shot to another.
 SHOT_ATTRS = {"defaultRenderGlobals": {"startFrame", "endFrame", "byFrame", "byFrameStep",
                                        "imageFilePrefix"}}
+# Arnold runs these in order, after the render: defaultArnoldRenderOptions.imagers[i].
+IMAGERS_ATTR = "defaultArnoldRenderOptions.imagers"
+# Imager settings the shot owns (graded per shot, user 2026-12-14): not
+# stored, never overwritten, and an imager of a type listed here is never
+# taken out of a shot by a preset that doesn't have one.
+SHOT_IMAGER_ATTRS = {"aiImagerExposure": {"exposure"}}
 # Scripts are never stored (a preset must not run code in another shot).
 SCRIPT_ATTR = re.compile(r"mel|python|script|callback", re.IGNORECASE)
 # Arnold's own run state (IPR started/finished), not a setting.
@@ -170,8 +182,10 @@ def describe(preset):
     lights, aovs = len(preset.get("lights", [])), len(preset.get("aovs", []))
     when = (preset.get("savedAt") or "")[:10]
     fed = lit_by(preset)
-    return "%d light(s), %d AOV(s).%s Saved from %s%s%s." % (
-        lights, aovs, " " + "; ".join(fed) + "." if fed else "",
+    imagers = [i["name"] for i in preset.get("imagers", [])]
+    return "%d light(s), %d AOV(s)%s.%s Saved from %s%s%s." % (
+        lights, aovs, ", imagers: " + ", ".join(imagers) if imagers else "",
+        " " + "; ".join(fed) + "." if fed else "",
         preset.get("source") or "an unsaved scene",
         " by " + preset["savedBy"] if preset.get("savedBy") else "",
         " on " + when if when else "")
@@ -296,6 +310,68 @@ def apply_aovs(aovs, counts):
             node = interface.addAOV(aov["name"], aovType=aov["type"]).node
             counts["aovs_added"] += 1
         _set_all(node, aov["attrs"], counts)
+
+
+def imager_stack():
+    """The scene's imagers, in the order Arnold runs them."""
+    out = []
+    for i in cmds.getAttr(IMAGERS_ATTR, multiIndices=True) or []:
+        src = cmds.listConnections("%s[%d]" % (IMAGERS_ATTR, i), source=True, destination=False) or []
+        if src:
+            out.append(src[0])
+    return out
+
+
+def capture_imagers():
+    return [{"name": _short(n), "type": cmds.nodeType(n),
+             "attrs": _settings(n, _base_attrs("network"), SHOT_IMAGER_ATTRS.get(cmds.nodeType(n), ()))}
+            for n in imager_stack()]
+
+
+def _make_imager(imager):
+    """The preset's imager: an unused node of that name and type (Arnold's
+    own defaultArnoldDenoiser, left out of the stack), or a new one."""
+    name, kind = imager["name"], imager["type"]
+    if cmds.objExists(name) and cmds.nodeType(name) == kind:
+        return name
+    if name.startswith("defaultArnold"):          # Arnold's shared defaults, as mtoa.core makes them
+        return cmds.createNode(kind, name=":" + name, skipSelect=True, shared=True)
+    return cmds.createNode(kind, name=name, skipSelect=True)
+
+
+def apply_imagers(imagers, counts):
+    """Make the scene's imagers the preset's, in its order. A shot's own
+    exposure (SHOT_IMAGER_ATTRS) is kept; imagers the preset doesn't have
+    are taken out of the stack (not deleted, as Arnold's own Remove does),
+    except shot-owned ones, which stay at the end."""
+    free = imager_stack()
+    order = []
+    for imager in imagers:
+        kind = imager["type"]
+        node = (next((n for n in free if _short(n) == imager["name"] and cmds.nodeType(n) == kind), None)
+                or next((n for n in free if cmds.nodeType(n) == kind), None))
+        if node:
+            free.remove(node)
+            for a in sorted(SHOT_IMAGER_ATTRS.get(kind, ())):
+                counts["imagers_kept"].append("%s %s %g" % (_short(node), a, cmds.getAttr(node + "." + a)))
+        else:
+            node = _make_imager(imager)
+            counts["imagers_added"] += 1
+        _set_all(node, imager["attrs"], counts)
+        order.append(node)
+    for node in free:
+        if cmds.nodeType(node) in SHOT_IMAGER_ATTRS:
+            order.append(node)
+            for a in sorted(SHOT_IMAGER_ATTRS[cmds.nodeType(node)]):
+                counts["imagers_kept"].append("%s %s %g" % (_short(node), a, cmds.getAttr(node + "." + a)))
+        else:
+            counts["imagers_removed"] += 1
+    if order == imager_stack():
+        return
+    for i in cmds.getAttr(IMAGERS_ATTR, multiIndices=True) or []:
+        cmds.removeMultiInstance("%s[%d]" % (IMAGERS_ATTR, i), b=True)
+    for i, node in enumerate(order):
+        cmds.connectAttr(node + ".message", "%s[%d]" % (IMAGERS_ATTR, i), force=True)
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +588,7 @@ def capture(name):
             "savedAt": datetime.now().isoformat(timespec="seconds"), "savedBy": who,
             "source": os.path.splitext(os.path.basename(scene))[0] if scene else "",
             "sourceScene": scene, "render": capture_render(), "aovs": capture_aovs(),
+            "imagers": capture_imagers(),
             "lights": lights, "inputs": inputs, "skippedLights": skipped_lights()}
 
 
@@ -539,13 +616,16 @@ def apply(preset, remove_extra=False):
                           "pipe tools, then apply it.")
     ensure_arnold()
     counts = {"set": 0, "skipped": 0, "aovs_added": 0, "aovs_removed": 0, "lights_set": 0,
-              "lights_made": 0, "lights_removed": 0, "kept_referenced": [], "not_moved": []}
+              "lights_made": 0, "lights_removed": 0, "kept_referenced": [], "not_moved": [],
+              "imagers_added": 0, "imagers_removed": 0, "imagers_kept": []}
     cmds.undoInfo(openChunk=True, chunkName="Apply render preset")
     try:
         for node, values in preset.get("render", {}).items():
             if cmds.objExists(node):
                 _set_all(node, values, counts)
         apply_aovs(preset.get("aovs", []), counts)
+        if "imagers" in preset:                   # older presets: the shot's imagers stay as they are
+            apply_imagers(preset["imagers"], counts)
         apply_lights(preset.get("lights", []), preset.get("inputs", {}), remove_extra, counts)
     finally:
         cmds.undoInfo(closeChunk=True)
@@ -561,6 +641,8 @@ def summary(counts):
         parts.append("%d removed" % counts["lights_removed"])
     if counts["aovs_added"] or counts["aovs_removed"]:
         parts.append("AOVs +%d / -%d" % (counts["aovs_added"], counts["aovs_removed"]))
+    if counts.get("imagers_added") or counts.get("imagers_removed"):
+        parts.append("imagers +%d / -%d" % (counts["imagers_added"], counts["imagers_removed"]))
     text = ", ".join(parts) + "; %d setting(s) applied." % counts["set"]
     if counts["skipped"]:
         text += " %d couldn't be set (locked or not in this Maya)." % counts["skipped"]
@@ -568,4 +650,6 @@ def summary(counts):
         text += " Kept referenced light(s): %s." % ", ".join(counts["kept_referenced"])
     if counts["not_moved"]:
         text += " Couldn't move (locked or constrained): %s." % ", ".join(counts["not_moved"])
+    if counts.get("imagers_kept"):
+        text += " Kept this shot's own: %s." % ", ".join(counts["imagers_kept"])
     return text

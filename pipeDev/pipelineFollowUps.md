@@ -42,6 +42,30 @@ Working files (scripts, logs, comparison images) are kept in
         shotSub) relinks its shot in the newest pipe cut in the background,
         so the cut never goes stale and Relink movies is only a catch-up.
 
+- [ ] **2026-12-14: CAUSE FOUND, the plan below is corrected.** The scenes'
+      Arnold driver Color Space was **Use View Transform**
+      (`defaultArnoldDriver.colorManagement` 1), so the EXRs had the ACES
+      look BAKED IN; `-outsrgb` then put a second curve on top (pale,
+      washed-out movies) and my "ACES" image applied ACES twice (cyan sky).
+      The batch and ARV never disagreed. Lead set SEQ010_170 to **Raw**, added
+      an exposure imager (0.51, moved from ARV's display), removed Noice
+      (OIDN only), and set **1920 x 804** (film's aspect, Horizontal fit).
+      Test render of 1001/1070/1140 from `NFW_SEQ010_170_005.ma` (Raw) through
+      OCIO ACES 1.0 SDR-video = the ARV look: `Claude outputs\2026-12-14_colourTest\`.
+      - BUILT: render presets carry **imagers** (denoiser in every shot;
+        exposure is the shot's own: a preset brings one at 0, a shot keeps
+        its value, never removed; presets saved before imagers leave a shot's
+        imagers alone). `renderPresets_api` + 8 new test checks. Lead will
+        save a new preset from 170 and delete the three old ones (all
+        Use View Transform; two anamorphic ones were 1920 x 816).
+      - TO BUILD: (1) renderSub refuses Use View Transform at submit, Fix
+        button -> Raw; (2) movie through the scene's view (OCIO), as below;
+        (3) renders with the look baked in (colorManagement 1 recorded, or
+        old ones) get their movie with NO transform, not -outsrgb;
+        (4) preset apply sets the shot camera's fit to Horizontal (on
+        camera1_DATA if the pipe drives it) - offered, not yet agreed.
+      - Spotted in the 170 test frames: the rig's facial GUI board renders
+        (right of frame); the shot needs it hidden from render.
 - [ ] **renderSub movies don't match Render View: ACES view transform (PLAN,
       not built; user: "sounds like a good solution", build later).**
       Render Current Frame shows Maya's view transform (prefs: ACEScg ->
