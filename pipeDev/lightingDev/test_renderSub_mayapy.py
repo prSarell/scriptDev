@@ -48,6 +48,11 @@ _anim.shotgrid_shot_range = lambda film, shot, h: None
 rs._SHOT_RANGES.clear()
 check("no edit range on ShotGrid: the timeline",
       rs.frames_for("shot") == list(range(1001, 1011)) and rs.shot_range_source() == "timeline")
+_anim.shotgrid_shot_range = lambda film, shot, h: (1075, 1140)
+check("a new edit isn't seen until asked again (the same session)", rs.shot_range() == (1001, 1010))
+rs.forget_shot_ranges()
+check("... Refresh / opening the window asks again: the new edit's frames",
+      rs.shot_range() == (1075, 1140))
 _anim.shotgrid_shot_range = _real_sg_range
 rs._SHOT_RANGES.clear()
 cmds.file(new=True, force=True)

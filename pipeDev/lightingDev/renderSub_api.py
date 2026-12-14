@@ -425,7 +425,16 @@ def timeline_range():
             int(round(cmds.playbackOptions(query=True, maxTime=True))))
 
 
-_SHOT_RANGES = {}       # shot folder -> (start, end) or None, asked once a session
+# shot folder -> (start, end) or None. Remembered only until the window
+# opens again or Refresh (forget_shot_ranges), so a new edit is seen (project
+# lead 2026-12-14: "render sub still doesn't seem to be seeing the updated
+# EDL ... even when i refresh or reload the tool"; it was once a session).
+_SHOT_RANGES = {}
+
+
+def forget_shot_ranges():
+    """Ask ShotGrid again next time: a new edit may have been published."""
+    _SHOT_RANGES.clear()
 
 
 def shotgrid_range(scene=None):

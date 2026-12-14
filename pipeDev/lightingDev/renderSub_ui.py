@@ -315,6 +315,7 @@ class RenderSubUI(object):
 
     # ------------------------------------------------------------------ state
     def refresh(self):
+        api.forget_shot_ranges()        # a new edit since: ask ShotGrid again
         scene = cmds.file(query=True, sceneName=True) or ""
         cmds.textField(self.w["scene"], e=True, text=os.path.basename(scene) or "<unsaved scene>")
         try:
