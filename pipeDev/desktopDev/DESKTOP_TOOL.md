@@ -279,6 +279,20 @@ The project lead: "It's going to need a UI for a few things."
     order`. Source frames as the EDL gives them (shot movies start at 0,
     like NWF's cut fields); edit in/out from 1. The login is the
     signed-in RMIT ID (editable).
+    **Changed 2026-12-14 (spec §4q):** the CutItems and shot fields now hold
+    the shots' own frames (clip's first frame + the EDL's cut point; the
+    Cut is marked `[shot frames]`), and Relink links the most finished movie
+    that holds those frames, because RV plays them against each Version's
+    First Frame.
+    **Cut movie (DECIDED + BUILT 2026-12-14,** lead: "We should add an
+    option to add a mov to the EDL upload in pipingHot"): an optional
+    `.mp4` / `.mov` box (Choose, or drop it on the tab). It goes to H beside
+    the EDL under the same name (`..._edit_v###.mov`), and to ShotGrid as a
+    Version named after the Cut, on the Sequence, set as the Cut's own
+    movie (`Cut.version`), uploaded from where it was exported. It's never a
+    shot's movie, so the pull and Relink ignore it. A failed upload is
+    reported and the Cut still publishes. Optional so an EDL-only publish
+    still works.
   - Smoke-tested read-only on NWF 2026-12-02. **Nothing has been written
     to ShotGrid by the tabs yet:** first real Save / Create / Publish is
     the hand test. NWF has 73 asset Tasks missing by `asset_tasks.py`'s

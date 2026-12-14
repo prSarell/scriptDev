@@ -1208,12 +1208,13 @@ def film_sequences(project_id, log):
 
 
 def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
-                 update_shots, movie_folder, log):
+                 update_shots, movie_folder, movie_file, log):
     sg = h_sync.connect()
     sg_owners.require_owner(sg, project_id, "publish an edit")
     return sg_edit.publish_edit(sg, project_id, h_root, film, login, edl, cuts, fps,
                                 project_file=project_file, title=title,
-                                update_shots=update_shots, movie_folder=movie_folder, log=log)
+                                update_shots=update_shots, movie_folder=movie_folder, log=log,
+                                movie_file=movie_file)
 
 
 def relink_movies(project_id, log):
@@ -1263,6 +1264,11 @@ class EditTab(FilmBoundTab):
         self.edl.setPlaceholderText("The EDL (CMX 3600) exported from Premiere or Resolve")
         self.project_file = QtWidgets.QLineEdit()
         self.project_file.setPlaceholderText("Optional: the edit's .prproj or Resolve .drp")
+        # A movie of the whole cut (user 2026-12-14): to H with the EDL and to
+        # ShotGrid as the Cut's own movie.
+        self.cut_movie = QtWidgets.QLineEdit()
+        self.cut_movie.setPlaceholderText("Optional: a movie of the whole cut (.mp4 / .mov), "
+                                          "exported from the edit")
         self.fps = QtWidgets.QDoubleSpinBox()
         self.fps.setRange(1, 120)
         self.fps.setDecimals(3)
@@ -1280,6 +1286,9 @@ class EditTab(FilmBoundTab):
         proj_btn = QtWidgets.QPushButton("Choose...")
         proj_btn.clicked.connect(lambda: self._choose(
             self.project_file, "Edit projects (*.prproj *.drp);;All files (*)"))
+        movie_btn = QtWidgets.QPushButton("Choose...")
+        movie_btn.clicked.connect(lambda: self._choose(
+            self.cut_movie, "Movies (*.mp4 *.mov);;All files (*)"))
         self.read_btn = QtWidgets.QPushButton("Read EDL")
         self.read_btn.clicked.connect(self.read)
         self.publish_btn = QtWidgets.QPushButton("Publish edit")
@@ -1292,7 +1301,7 @@ class EditTab(FilmBoundTab):
         self.dest = QtWidgets.QLabel()
         self.dest.setWordWrap(True)
         self.dest.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        for w in (self.edl, self.project_file):
+        for w in (self.edl, self.project_file, self.cut_movie):
             w.editingFinished.connect(self._paths_changed)
         self.fps.valueChanged.connect(lambda *_: self._paths_changed())
 
@@ -1311,10 +1320,13 @@ class EditTab(FilmBoundTab):
         grid.addWidget(QtWidgets.QLabel("Project file:"), 2, 0)
         grid.addWidget(self.project_file, 2, 1)
         grid.addWidget(proj_btn, 2, 2)
-        grid.addWidget(QtWidgets.QLabel("Frame rate:"), 3, 0)
-        grid.addWidget(self.fps, 3, 1, QtCore.Qt.AlignLeft)
-        grid.addWidget(QtWidgets.QLabel("Sequence:"), 4, 0)
-        grid.addWidget(self.sequence, 4, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("Cut movie:"), 3, 0)
+        grid.addWidget(self.cut_movie, 3, 1)
+        grid.addWidget(movie_btn, 3, 2)
+        grid.addWidget(QtWidgets.QLabel("Frame rate:"), 4, 0)
+        grid.addWidget(self.fps, 4, 1, QtCore.Qt.AlignLeft)
+        grid.addWidget(QtWidgets.QLabel("Sequence:"), 5, 0)
+        grid.addWidget(self.sequence, 5, 1, QtCore.Qt.AlignLeft)
         actions = QtWidgets.QHBoxLayout()
         actions.addWidget(self.read_btn)
         actions.addWidget(self.update_shots)
@@ -1324,10 +1336,10 @@ class EditTab(FilmBoundTab):
         publish_page = QtWidgets.QWidget()
         page = QtWidgets.QVBoxLayout(publish_page)
         page.addWidget(QtWidgets.QLabel(
-            "Publishes an edit: the EDL (and the edit project) go to H, versioned, and the "
-            "picture cut goes to ShotGrid as one Cut on the sequence you pick,\nwhere Publish "
-            "and renderSub read each shot's edit range. Clips that aren't shots (music, titles) "
-            "are left out."))
+            "Publishes an edit: the EDL (and the edit project, and a movie of the cut) go to H, "
+            "versioned, and the picture cut goes to ShotGrid as one Cut on the sequence you "
+            "pick,\nwhere Publish and renderSub read each shot's edit range; the cut's movie "
+            "becomes its Version. Clips that aren't shots (music, titles) are left out."))
         page.addLayout(grid)
         page.addLayout(actions)
         page.addWidget(self.dest)
@@ -1344,7 +1356,8 @@ class EditTab(FilmBoundTab):
         # (user 2026-12-02). The text boxes would take a drop as text, so
         # they pass it to the tab instead.
         self.setAcceptDrops(True)
-        for w in (self.edl, self.project_file, self.login, self.out, self.table, self.scratch):
+        for w in (self.edl, self.project_file, self.cut_movie, self.login, self.out, self.table,
+                  self.scratch):
             w.setAcceptDrops(False)
         self.edl.setPlaceholderText("The EDL (CMX 3600) from Premiere or Resolve: Choose, or "
                                     "drag and drop it here")
@@ -1548,6 +1561,7 @@ class EditTab(FilmBoundTab):
 
     EDL_TYPES = (".edl",)
     PROJECT_TYPES = (".prproj", ".drp")
+    MOVIE_TYPES = sg_edit.MOVIE_TYPES
 
     @classmethod
     def dropped_files(cls, paths):
@@ -1556,12 +1570,18 @@ class EditTab(FilmBoundTab):
         proj = next((p for p in paths if p.lower().endswith(cls.PROJECT_TYPES)), None)
         return edl, proj
 
+    @classmethod
+    def dropped_movie(cls, paths):
+        """The first dropped movie (the cut's), or None."""
+        return next((p for p in paths if p.lower().endswith(cls.MOVIE_TYPES)), None)
+
     def _urls(self, event):
         return [os.path.normpath(u.toLocalFile()) for u in event.mimeData().urls()
                 if u.isLocalFile()]
 
     def dragEnterEvent(self, event):
-        if any(self.dropped_files(self._urls(event))):
+        urls = self._urls(event)
+        if any(self.dropped_files(urls)) or self.dropped_movie(urls):
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1570,11 +1590,15 @@ class EditTab(FilmBoundTab):
         self.dragEnterEvent(event)
 
     def dropEvent(self, event):
-        edl, proj = self.dropped_files(self._urls(event))
-        if not (edl or proj):
+        urls = self._urls(event)
+        edl, proj = self.dropped_files(urls)
+        movie = self.dropped_movie(urls)
+        if not (edl or proj or movie):
             event.ignore()
             return
         event.acceptProposedAction()
+        if movie:
+            self.cut_movie.setText(movie)
         if edl:
             self.edl.setText(edl)
             self.settings.setValue("edit_dir", os.path.dirname(edl))
@@ -1625,8 +1649,9 @@ class EditTab(FilmBoundTab):
                               "Your RMIT ID is s1234567 or e123456.")
             return
         names = sg_edit.publish_names(self.h_root, self.film, self._login(), self.edl.text(),
-                                      self.project_file.text().strip() or None)
-        files = [names["edl"]] + ([names["project"]] if names["project"] else [])
+                                      self.project_file.text().strip() or None,
+                                      self.cut_movie.text().strip() or None)
+        files = [names["edl"]] + [names[k] for k in ("project", "movie") if names[k]]
         self.dest.setText("Goes to H as:\n  " + "\n  ".join(files))
 
     def update_buttons(self):
@@ -1710,15 +1735,24 @@ class EditTab(FilmBoundTab):
         if project_file and not os.path.isfile(project_file):
             _warn(self, "Can't find the project file:\n%s" % project_file)
             return
-        names = sg_edit.publish_names(self.h_root, self.film, login, edl, project_file)
+        movie_file = self.cut_movie.text().strip() or None
+        if movie_file and not os.path.isfile(movie_file):
+            _warn(self, "Can't find the cut's movie:\n%s" % movie_file)
+            return
+        if movie_file and not movie_file.lower().endswith(sg_edit.MOVIE_TYPES):
+            _warn(self, "The cut's movie should be an .mp4 or .mov:\n%s" % movie_file)
+            return
+        names = sg_edit.publish_names(self.h_root, self.film, login, edl, project_file,
+                                      movie_file)
         sequence = self._sequence()
         cuts = sg_edit.plan_cuts(self.plan["matched"], self.plan["shots"], self.fps.value(),
                                  sequence)
         if not _ask(self, "Publish this edit as v%03d?\n\nTo H:\n  %s\n\nTo ShotGrid: one Cut on "
                     "%s, %d shot(s)%s." % (names["version"], "\n  ".join(
-                        [names["edl"]] + ([names["project"]] if names["project"] else [])),
+                        [names["edl"]] + [names[k] for k in ("project", "movie") if names[k]]),
                         sequence.get("code"), sum(len(c["items"]) for c in cuts),
-                        ", and the shots' cut in/out" if self.update_shots.isChecked() else "")):
+                        (", and the shots' cut in/out" if self.update_shots.isChecked() else "")
+                        + (", with the cut's movie as its Version" if movie_file else ""))):
             return
         self.out.appendPlainText("\nPublishing...")
         # Which movie each clip is: the edit software's shotgridMovs on scratch.
@@ -1727,7 +1761,7 @@ class EditTab(FilmBoundTab):
             scratch, self.film, sg_edit.editor_for(project_file))) if scratch else None
         self.work(publish_edit, self.project_id, self.h_root, self.film, login, edl, cuts,
                   self.fps.value(), project_file, self.plan["title"],
-                  self.update_shots.isChecked(), movie_folder, done=self._published,
+                  self.update_shots.isChecked(), movie_folder, movie_file, done=self._published,
                   say="Publishing the edit...")
 
     def relink(self):
@@ -1745,6 +1779,7 @@ class EditTab(FilmBoundTab):
 
     def _published(self, names):
         self.out.appendPlainText("Published %s." % names["base"])
+        self.cut_movie.clear()          # the next edit's movie is picked afresh
         self.sequence.setCurrentIndex(0)        # the next edit's sequence is picked afresh
         self.status.setText("Published %s. Publish and renderSub now read these shots' "
                             "frames from it (listed below)." % names["base"])

@@ -15,7 +15,12 @@ desktop tool's job):
      renderSub read each shot's edit range (the newest Cut holding it,
      publishTool_camera.shot_edit_range). The shots' own cut in/out/duration
      fields follow (what ShotGrid's own importer does);
-  3. links each CutItem to its shot's most finished movie (sg_movies.pick,
+  3. optionally, a movie of the whole cut (user 2026-12-14: "We should add
+     an option to add a mov to the EDL upload in pipingHot"): copied to H
+     beside the EDL under the same name, and uploaded as a ShotGrid Version
+     on the Sequence, which is the Cut's own movie (Cut.version), so anyone
+     can watch the cut and check the shots against it;
+  4. links each CutItem to its shot's most finished movie (sg_movies.pick,
      the rule the movie pull uses), so RV plays the Cut (user 2026-12-09:
      it didn't; nothing was linked). Relink (link_movies) brings an
      existing Cut up to the newest movies without publishing again.
@@ -39,6 +44,7 @@ import stat
 import sg_movies
 
 EDITORS = {".prproj": "premiere", ".drp": "davinciResolve"}
+MOVIE_TYPES = (".mp4", ".mov")
 DEFAULT_EDITOR = "premiere"
 EDIT_CODE = "edit"
 # The same text as publishTool_camera.SHOT_FRAMES_MARK (Maya reads it).
@@ -233,8 +239,9 @@ def next_version(folder, film, login):
     return max(used) + 1 if used else 1
 
 
-def publish_names(h_root, film, login, edl_path, project_file=None):
-    """{"folder", "version", "base", "edl", "project"}: where the files go."""
+def publish_names(h_root, film, login, edl_path, project_file=None, movie_file=None):
+    """{"folder", "version", "base", "edl", "project", "movie"}: where the
+    files go."""
     editor = editor_for(project_file)
     folder = cuts_folder(h_root, film, editor, login)
     version = next_version(folder, film, login)
@@ -243,6 +250,8 @@ def publish_names(h_root, film, login, edl_path, project_file=None):
              "edl": os.path.join(folder, base + ".edl"), "project": None}
     if project_file:
         names["project"] = os.path.join(folder, base + os.path.splitext(project_file)[1].lower())
+    names["movie"] = (os.path.join(folder, base + os.path.splitext(movie_file)[1].lower())
+                      if movie_file else None)
     return names
 
 
@@ -254,11 +263,13 @@ def _lock(path):
         pass
 
 
-def copy_to_h(names, edl_path, project_file=None, log=print):
-    """Copy the EDL (and project file) to H. Never replaces a file."""
+def copy_to_h(names, edl_path, project_file=None, log=print, movie_file=None):
+    """Copy the EDL (and project file, and the cut's movie) to H. Never
+    replaces a file."""
     os.makedirs(names["folder"], exist_ok=True)
     pairs = [(edl_path, names["edl"])] + ([(project_file, names["project"])]
-                                          if project_file else [])
+                                          if project_file else []) + (
+        [(movie_file, names["movie"])] if movie_file and names.get("movie") else [])
     for _, dst in pairs:
         if os.path.exists(dst):
             raise RuntimeError("%s is already on H: nothing was copied." % dst)
@@ -287,9 +298,9 @@ def project_shots(sg, project_id):
 
 
 def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_shots=True,
-                log=print):
-    """Each Cut (one: the Sequence picked) with its CutItems; the EDL attached.
-    Returns the Cuts made."""
+                log=print, movie_file=None):
+    """Each Cut (one: the Sequence picked) with its CutItems; the EDL attached;
+    the cut's movie as its Version (cut_movie). Returns the Cuts made."""
     project = {"type": "Project", "id": project_id}
     made = []
     for cut in cuts:
@@ -329,6 +340,11 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
         except Exception as e:      # the Cut is what matters; the EDL is on H anyway
             log("  (the EDL wasn't attached to the Cut: %s)" % e)
         log("ShotGrid Cut %s: %d shot(s) in %s" % (code, len(items), seq_code))
+        if movie_file:
+            try:
+                cut_movie(sg, project, seq, new, code, movie_file, data["description"], log=log)
+            except Exception as e:  # noqa: BLE001 (the Cut is what matters; the movie is on H)
+                log("  (the cut's movie wasn't uploaded to ShotGrid: %s)" % e)
         made.append(new)
     if update_shots:
         first = {}
@@ -342,6 +358,22 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
                   for sid, i in sorted(first.items())])
         log("Updated %d shot(s)' cut in/out." % len(first))
     return made
+
+
+def cut_movie(sg, project, seq, cut, code, movie_file, description="", log=print):
+    """The cut's movie on ShotGrid: a Version named after the Cut, on its
+    Sequence (not a shot, so the movie pull and Relink never take it), set
+    as the Cut's own movie. Uploaded from where the editor saved it (H may
+    be online storage). Returns the Version."""
+    data = {"project": project, "code": code, "description": description}
+    if seq.get("id"):
+        data["entity"] = {"type": "Sequence", "id": seq["id"]}
+    version = sg.create("Version", data)
+    log("Uploading the cut's movie (%s)..." % os.path.basename(movie_file))
+    sg.upload("Version", version["id"], movie_file, field_name="sg_uploaded_movie")
+    sg.update("Cut", cut["id"], {"version": {"type": "Version", "id": version["id"]}})
+    log("  the cut's movie is Version %s on ShotGrid" % code)
+    return version
 
 
 def link_movies(sg, project_id, cuts, log=print):
@@ -427,16 +459,17 @@ def newest_edit(sg, project_id):
 
 
 def publish_edit(sg, project_id, h_root, film, login, edl_path, cuts, fps, project_file=None,
-                 title="", update_shots=True, movie_folder=None, log=print):
+                 title="", update_shots=True, movie_folder=None, log=print, movie_file=None):
     """Copy to H, then record on ShotGrid (H first, like the pipe's
     publishes: a ShotGrid failure leaves the files on H and is reported).
     movie_folder: the edit software's shotgridMovs, which says which movie
-    each shot's clip is (clip_starts)."""
-    names = publish_names(h_root, film, login, edl_path, project_file)
+    each shot's clip is (clip_starts). movie_file: a movie of the whole cut,
+    or None."""
+    names = publish_names(h_root, film, login, edl_path, project_file, movie_file)
     starts = clip_starts(sg, project_id, [i["code"] for c in cuts for i in c["items"]],
                          movie_folder)
     place_cuts(cuts, starts)
-    copy_to_h(names, edl_path, project_file, log=log)
+    copy_to_h(names, edl_path, project_file, log=log, movie_file=movie_file)
     log("The shots' frames in this edit:")
     for cut in cuts:
         for item in cut["items"]:
@@ -444,5 +477,5 @@ def publish_edit(sg, project_id, h_root, film, login, edl_path, cuts, fps, proje
                 item["code"], item["cut_item_in"], item["cut_item_out"], item["movie_in"],
                 item["movie_out"], starts[item["code"]]["how"]))
     record_cuts(sg, project_id, cuts, names, fps, title=title, login=login,
-                update_shots=update_shots, log=log)
+                update_shots=update_shots, log=log, movie_file=movie_file)
     return names

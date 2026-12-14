@@ -431,6 +431,43 @@ check("cut points become the shot's own frames, each item on the movie it was cu
 sg_edit.place_cuts(placed, starts)
 check("placing twice doesn't add twice", placed[0]["items"][0]["cut_item_in"] == 1075)
 
+# A movie of the whole cut (user 2026-12-14: "We should add an option to add
+# a mov to the EDL upload in pipingHot"): to H beside the EDL, and to
+# ShotGrid as a Version on the Sequence that is the Cut's own movie.
+cut_mov = os.path.join(tmp, "my cut export.MOV")
+open(cut_mov, "wb").write(b"the whole cut")
+sg.writes = []
+v2 = sg_edit.publish_edit(sg, PID, H, "TST_SHF", "e131988", edl_path,
+                          sg_edit.plan_cuts(matched, shots, 24, picked), 24,
+                          title="NWF cut 5", log=lambda *_: None, movie_file=cut_mov)
+check("the cut's movie goes to H with the EDL, same name, read-only",
+      v2["movie"] == os.path.join(folder, "TST_SHF_e131988_edit_v002.mov")
+      and open(v2["movie"], "rb").read() == b"the whole cut"
+      and not os.stat(v2["movie"]).st_mode & stat.S_IWRITE)
+cut2 = sg.find_one("Cut", [["code", "is", "TST_SHF_e131988_edit_v002"]], ["version"])
+mv = sg.find_one("Version", [["code", "is", "TST_SHF_e131988_edit_v002"]], ["entity"])
+check("... and is the Cut's own Version on ShotGrid, on the Sequence, movie uploaded",
+      mv and (cut2.get("version") or {}).get("id") == mv["id"]
+      and (mv["entity"]["type"], mv["entity"]["id"]) == ("Sequence", seq["id"])
+      and ("upload", "Version", mv["id"], "my cut export.MOV") in sg.writes)
+check("the cut's movie is never a shot's movie (pull and Relink ignore it)",
+      all((r["version"] or {}).get("id") != mv["id"] for r in sg_movies.plan(sg, PID, tmp))
+      and all((i.get("version") or {}).get("id") != mv["id"] for i in sg.find("CutItem", [])))
+real_upload = sg.upload
+def broken_upload(*a, **k):
+    raise RuntimeError("upload failed")
+sg.upload = broken_upload
+said = []
+v3 = sg_edit.publish_edit(sg, PID, H, "TST_SHF", "e131988", edl_path,
+                          sg_edit.plan_cuts(matched, shots, 24, picked), 24,
+                          log=said.append, movie_file=cut_mov)
+sg.upload = real_upload
+check("a failed movie upload is reported; the Cut is still published and the movie is on H",
+      sg.find_one("Cut", [["code", "is", "TST_SHF_e131988_edit_v003"]], ["id"])
+      and os.path.isfile(v3["movie"])
+      and any("cut's movie wasn't uploaded" in line for line in said))
+check("no movie: none goes to H", sg_edit.publish_names(H, "TST_SHF", "e131988", edl_path)["movie"] is None)
+
 # ---------------------------------------------------------------------------
 # Pull movies for the edit
 # ---------------------------------------------------------------------------
