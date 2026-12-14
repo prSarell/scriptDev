@@ -455,6 +455,9 @@ def project_renders(film_folder):
         entries.append(dict((k, info.get(k)) for k in rs.LEDGER_KEYS))
     for entry in entries:
         info = rs.read_info(entry["folder"]) or {}
+        if info and entry.get("render_id") and info.get("render_id") \
+                and info["render_id"] != entry["render_id"]:
+            info = {}       # its folder holds a newer render now (it was pruned): gone
         if info:
             info["folder"] = entry["folder"]
         row = dict(entry, info=info, exists=bool(info))

@@ -18,6 +18,11 @@ A preset holds:
              a preset brings an exposure imager at 0, a shot that has one
              keeps its value. Presets saved before imagers leave the shot's
              imagers alone.
+    cameraFit the shot camera's Fit Resolution Gate (camera1, as the pipe
+             names it), set on every camera of the shot it's applied to (Maya's
+             persp/top/front/side aside), so a wide resolution (1920 x 804)
+             keeps the width and crops top and bottom (2026-12-14). Presets
+             saved before it leave cameras alone.
     lights   every Maya and Arnold light: its name, type, world-space
              position, its group if it has one, and all of its Maya and
              Arnold settings. What feeds a light (an HDRI on a skydome,
@@ -375,6 +380,53 @@ def apply_imagers(imagers, counts):
 
 
 # ---------------------------------------------------------------------------
+# Camera fit
+# ---------------------------------------------------------------------------
+
+SHOT_CAMERA = "camera1"         # the pipe's shot camera (Build)
+FIT_NAMES = ("Fill", "Horizontal", "Vertical", "Overscan")
+
+
+def shot_cameras():
+    """Every camera shape but Maya's startup ones, the shot camera first."""
+    shapes = [s for s in cmds.ls(type="camera", long=True) or []
+              if not cmds.camera(s, q=True, startupCamera=True)]
+    first = lambda s: (_short(cmds.listRelatives(s, parent=True)[0]) != SHOT_CAMERA,
+                       not cmds.getAttr(s + ".renderable"), s)
+    return sorted(shapes, key=first)
+
+
+def capture_camera_fit():
+    cams = shot_cameras()
+    return cmds.getAttr(cams[0] + ".filmFit") if cams else None
+
+
+def _fit_plug(shape):
+    """Where the camera's fit is set: the plug driving it (camera1_DATA), or
+    its own."""
+    src = cmds.listConnections(shape + ".filmFit", source=True, destination=False, plugs=True)
+    return src[0] if src else shape + ".filmFit"
+
+
+def apply_camera_fit(fit, counts):
+    for shape in shot_cameras():
+        plug = _fit_plug(shape)
+        if cmds.getAttr(plug) == fit:
+            continue
+        locked = cmds.getAttr(plug, lock=True)
+        try:
+            if locked:          # Build locks the shot camera against stray edits
+                cmds.setAttr(plug, lock=False)
+            cmds.setAttr(plug, fit)
+            counts["cameras_fit"].append(_short(cmds.listRelatives(shape, parent=True)[0]))
+        except RuntimeError:
+            counts["skipped"] += 1
+        finally:
+            if locked:
+                cmds.setAttr(plug, lock=True)
+
+
+# ---------------------------------------------------------------------------
 # Lights
 # ---------------------------------------------------------------------------
 
@@ -588,7 +640,7 @@ def capture(name):
             "savedAt": datetime.now().isoformat(timespec="seconds"), "savedBy": who,
             "source": os.path.splitext(os.path.basename(scene))[0] if scene else "",
             "sourceScene": scene, "render": capture_render(), "aovs": capture_aovs(),
-            "imagers": capture_imagers(),
+            "imagers": capture_imagers(), "cameraFit": capture_camera_fit(),
             "lights": lights, "inputs": inputs, "skippedLights": skipped_lights()}
 
 
@@ -617,7 +669,7 @@ def apply(preset, remove_extra=False):
     ensure_arnold()
     counts = {"set": 0, "skipped": 0, "aovs_added": 0, "aovs_removed": 0, "lights_set": 0,
               "lights_made": 0, "lights_removed": 0, "kept_referenced": [], "not_moved": [],
-              "imagers_added": 0, "imagers_removed": 0, "imagers_kept": []}
+              "imagers_added": 0, "imagers_removed": 0, "imagers_kept": [], "cameras_fit": []}
     cmds.undoInfo(openChunk=True, chunkName="Apply render preset")
     try:
         for node, values in preset.get("render", {}).items():
@@ -626,6 +678,8 @@ def apply(preset, remove_extra=False):
         apply_aovs(preset.get("aovs", []), counts)
         if "imagers" in preset:                   # older presets: the shot's imagers stay as they are
             apply_imagers(preset["imagers"], counts)
+        if preset.get("cameraFit") is not None:   # older presets: cameras stay as they are
+            apply_camera_fit(preset["cameraFit"], counts)
         apply_lights(preset.get("lights", []), preset.get("inputs", {}), remove_extra, counts)
     finally:
         cmds.undoInfo(closeChunk=True)
@@ -650,6 +704,8 @@ def summary(counts):
         text += " Kept referenced light(s): %s." % ", ".join(counts["kept_referenced"])
     if counts["not_moved"]:
         text += " Couldn't move (locked or constrained): %s." % ", ".join(counts["not_moved"])
+    if counts.get("cameras_fit"):
+        text += " Camera fit set on: %s." % ", ".join(counts["cameras_fit"])
     if counts.get("imagers_kept"):
         text += " Kept this shot's own: %s." % ", ".join(counts["imagers_kept"])
     return text

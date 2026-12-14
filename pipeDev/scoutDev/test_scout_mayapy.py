@@ -200,6 +200,15 @@ check("a render deleted from scratch still lists, with nothing to do",
       [r for r in api.project_renders(film) if r["version"] == b["version"]][0]["actions"] == []
       and api.describe([r for r in api.project_renders(film) if r["version"] == b["version"]][0])
       == "deleted from scratch")
+# 2026-12-14: a pruned render whose folder name came back with a new render
+# in it: the old one is gone, it doesn't show the new one's state.
+reused = rs.plan_render(ctx, scene, [1001], cam)
+newer = dict(reused, render_id=rs.new_render_id(ctx["shot"]), status=rs.RENDERING)
+rs.write_info(reused["folder"], newer)
+old_row = [r for r in api.project_renders(film) if r["render_id"] == reused["render_id"]][0]
+check("a ledger entry whose folder holds a newer render shows as deleted, not as that render",
+      not old_row["exists"] and api.describe(old_row) == "deleted from scratch"
+      and [r for r in api.project_renders(film) if r["render_id"] == newer["render_id"]][0]["exists"])
 
 # A render from before render IDs: in the shot's folder, not in the ledger.
 old = rs.plan_render(ctx, scene, [1001], cam)

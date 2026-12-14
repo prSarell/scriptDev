@@ -58,12 +58,28 @@ Working files (scripts, logs, comparison images) are kept in
         imagers alone). `renderPresets_api` + 8 new test checks. Lead will
         save a new preset from 170 and delete the three old ones (all
         Use View Transform; two anamorphic ones were 1920 x 816).
-      - TO BUILD: (1) renderSub refuses Use View Transform at submit, Fix
-        button -> Raw; (2) movie through the scene's view (OCIO), as below;
-        (3) renders with the look baked in (colorManagement 1 recorded, or
-        old ones) get their movie with NO transform, not -outsrgb;
-        (4) preset apply sets the shot camera's fit to Horizontal (on
-        camera1_DATA if the pipe drives it) - offered, not yet agreed.
+      - BUILT 2026-12-14 (lead: "just go for it"), HAND TEST PENDING:
+        (1) renderSub refuses a driver that bakes the look in (Use View
+        Transform; Use Output Transform with Maya's output transform on,
+        which is MtoA's DEFAULT driver setting) with "Fix and Render" -> Raw,
+        saved into the version; (2) render.json keeps the scene's colour
+        (`colour`: config, space, display, view, baked); the movie and
+        thumbnail go EXR -> Arnold's oiiotool (flat float EXR) -> OCIO
+        DisplayViewTransform -> PNG (no Qt) -> rvio, no -outsrgb; ~1.3 s a
+        frame, 4 at a time; `movie_colour` in render.json says how;
+        (3) baked renders (recorded, or read from the scene copy's .ma) get
+        their movie as rendered; unknown (.mb) / CM off / OCIO can't = plain
+        sRGB as before; (4) right-click "Remake Movie" (local; a published
+        ShotGrid Version keeps its old movie); (5) presets save the shot
+        camera's fit (`cameraFit`) and set it on every non-startup camera,
+        through camera1_DATA when that drives it (new Maya cameras already
+        default to Horizontal). Tests: test_renderSubColour_mayapy (20),
+        test_renderPresets_mayapy (43).
+      - Hand test: render 170 from a scene still on Use View Transform ->
+        refused, Fix and Render -> movie matches ARV; Remake Movie on an old
+        version; Scout publish of it.
+      - [?] The four renders ported to dsc and every earlier ShotGrid movie
+        have the washed-out look: re-make + re-upload them? (not done)
       - Spotted in the 170 test frames: the rig's facial GUI board renders
         (right of frame); the shot needs it hidden from render.
 - [ ] **renderSub movies don't match Render View: ACES view transform (PLAN,

@@ -221,8 +221,8 @@ class RenderSubUI(object):
         self._frame("Local Versions", root)
         self.w["versions"] = cmds.textScrollList(
             numberOfRows=7, allowMultiSelection=False,
-            annotation="Right-click: copy the picked version's render ID, find a render by "
-                       "its ID, or open Scout.")
+            annotation="Right-click: copy the picked version's render ID, remake its movie, "
+                       "find a render by its ID, or open Scout.")
         # Right-click menu (user, 2026-11-20: Copy Render ID, Find Render and
         # Scout moved off the buttons).
         menu = cmds.popupMenu(parent=self.w["versions"], button=3)
@@ -233,6 +233,11 @@ class RenderSubUI(object):
         cmds.menuItem(label="Find Render...", parent=menu, c=lambda *_: self.find_render(),
                       annotation="Find any render by its ID: on this computer, or published "
                                  "on the H drive.")
+        self.w["remake"] = cmds.menuItem(
+            label="Remake Movie", parent=menu, c=lambda *_: self.remake_movie(),
+            annotation="Make the picked version's movie and thumbnail again, through the "
+                       "scene's view (renders from before 2026-12-14 had a plain sRGB movie). "
+                       "A published ShotGrid Version keeps its old movie.")
         cmds.menuItem(divider=True, parent=menu)
         cmds.menuItem(label="Open Scout", parent=menu, c=lambda *_: open_scout(),
                       annotation="Every render in the project, with pause, resume, kill and "
@@ -483,6 +488,9 @@ class RenderSubUI(object):
         cmds.menuItem(self.w["copy_id"], e=True, enable=bool(v),
                       label="Copy Render ID (%s)" % v["name"] if v else
                       "Copy Render ID (pick a version first)")
+        cmds.menuItem(self.w["remake"], e=True, enable=bool(v),
+                      label="Remake Movie (%s)" % v["name"] if v else
+                      "Remake Movie (pick a version first)")
 
     def selected(self):
         index = cmds.textScrollList(self.w["versions"], q=True, selectIndexedItem=True)
@@ -511,6 +519,23 @@ class RenderSubUI(object):
         try:
             frames = self.frames()
             changed = api.ensure_arnold()
+            # Off-pipe colour: refuse, with a fix (2026-12-14). The Fix is
+            # saved into the version that renders.
+            baked = api.baked_look()
+            if baked:
+                if cmds.confirmDialog(
+                        title="renderSub",
+                        message="The Arnold driver's Color Space is '%s', so your view's look "
+                                "would be baked into the EXRs and the movie would show it "
+                                "twice.\n\nFix sets it to Raw: the EXRs hold the real render "
+                                "and the movie shows it through your view (%s), as the Arnold "
+                                "RenderView does. (Render Settings > AOVs > Drivers > Color "
+                                "Space.)" % (baked, cmds.colorManagementPrefs(q=True, viewName=True)),
+                        button=["Fix and Render", "Cancel"], defaultButton="Fix and Render",
+                        cancelButton="Cancel", dismissString="Cancel") != "Fix and Render":
+                    return
+                api.fix_baked_look()
+                changed = True
             # A scene with changes is saved as its next version and the
             # artist carries on in it; an unchanged one renders as it is
             # (user, 2026-11-20).
@@ -716,6 +741,26 @@ class RenderSubUI(object):
         path = v["path"] if v else (self.ctx or {}).get("local")
         if path and os.path.isdir(path):
             os.startfile(path)
+
+    def remake_movie(self):
+        """The picked version's movie again, through the scene's view."""
+        v = self.selected()
+        if not v:
+            return
+        if any(api._same(f, v["path"]) for f in _QUEUE.folders()):
+            return _say("That version is still rendering.")
+        cmds.waitCursor(state=True)
+        try:
+            info, problem = api.remake_movie(v["path"])
+        except (api.PublishError, OSError) as e:
+            return _say(str(e))
+        finally:
+            cmds.waitCursor(state=False)
+        self.refresh()
+        if problem:
+            return _say(problem)
+        note = " Its ShotGrid Version keeps the old movie." if info.get("published") else ""
+        _say("%s's movie is remade (%s).%s" % (v["name"], info.get("movie_colour", ""), note))
 
     def copy_id(self):
         v = self.selected()

@@ -1237,6 +1237,9 @@ def pull_movies(rows, folder, log):
     return sg_movies.pull(h_sync.connect(), rows, folder, log=log)
 
 
+ALL_SEQUENCES = "All sequences"
+
+
 def default_scratch():
     """Scratch from this computer's pipe settings, or ""."""
     try:
@@ -1358,10 +1361,20 @@ class EditTab(FilmBoundTab):
             self.settings.value("edit_software", ""))))
         self.which = QtWidgets.QComboBox()
         self.which.addItems([sg_movies.MOST_FINISHED] + list(sg_movies.DEPARTMENTS))
-        self.which.setToolTip("Most finished: Lighting if the shot has one, then FX, then "
-                              "Animation, then Layout.")
-        self.scratch = QtWidgets.QLineEdit(self.settings.value("edit_scratch", "")
-                                           or default_scratch())
+        self.which.setToolTip("Which department's movie each shot gets. Most finished: "
+                              "Lighting if the shot has one, then FX, then Animation, then "
+                              "Layout.")
+        # Sequence filter (2026-12-14, like Build's): filled from ShotGrid's
+        # shots when you Check; changing it only filters the list.
+        self.seq_filter = QtWidgets.QComboBox()
+        self.seq_filter.addItem(ALL_SEQUENCES)
+        self.seq_filter.setToolTip("Show and pull one sequence's shots only.")
+        self.seq_filter.currentIndexChanged.connect(lambda *_: self._show_movies())
+        # The folder follows the pipe's layout (<scratch>\<film>\<editor>\
+        # shotgridMovs); scratch comes from this computer's pipe settings,
+        # asked for only when there are none (2026-12-14).
+        self.scratch = QtWidgets.QLineEdit(default_scratch()
+                                           or self.settings.value("edit_scratch", ""))
         self.scratch.setPlaceholderText("The folder your films are in on scratch, e.g. D:\\")
         scratch_btn = QtWidgets.QPushButton("Choose...")
         scratch_btn.clicked.connect(self._choose_scratch)
@@ -1375,9 +1388,14 @@ class EditTab(FilmBoundTab):
         self.movies_table.setHorizontalHeaderLabels(("Shot", "Movie on ShotGrid", "Department",
                                                      "Yours"))
         self.movies_table.verticalHeader().setVisible(False)
+        self.movies_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        self.movies_table.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
         self.movies_table.horizontalHeader().setStretchLastSection(True)
         # Tick shots to pull only those (user 2026-12-07); none = all that need it.
         self.movies_table.itemChanged.connect(lambda *_: self.update_buttons())
+        # Picking rows counts as ticking them (2026-12-14: rows were picked,
+        # nothing was ticked, every movie was up to date: Pull stayed grey).
+        self.movies_table.itemSelectionChanged.connect(self.update_buttons)
         for box in (self.editor, self.which):
             box.currentIndexChanged.connect(lambda *_: self._movies_changed())
         self.scratch.editingFinished.connect(self._movies_changed)
@@ -1385,11 +1403,17 @@ class EditTab(FilmBoundTab):
         grid = QtWidgets.QGridLayout()
         grid.addWidget(QtWidgets.QLabel("For:"), 0, 0)
         grid.addWidget(self.editor, 0, 1, QtCore.Qt.AlignLeft)
-        grid.addWidget(QtWidgets.QLabel("Movie:"), 1, 0)
+        grid.addWidget(QtWidgets.QLabel("Department:"), 1, 0)
         grid.addWidget(self.which, 1, 1, QtCore.Qt.AlignLeft)
-        grid.addWidget(QtWidgets.QLabel("Scratch:"), 2, 0)
-        grid.addWidget(self.scratch, 2, 1)
-        grid.addWidget(scratch_btn, 2, 2)
+        grid.addWidget(QtWidgets.QLabel("Sequence:"), 2, 0)
+        grid.addWidget(self.seq_filter, 2, 1, QtCore.Qt.AlignLeft)
+        scratch_label = QtWidgets.QLabel("Scratch:")
+        grid.addWidget(scratch_label, 3, 0)
+        grid.addWidget(self.scratch, 3, 1)
+        grid.addWidget(scratch_btn, 3, 2)
+        if default_scratch():           # the pipe knows: nothing to ask
+            for w in (scratch_label, self.scratch, scratch_btn):
+                w.hide()
         actions = QtWidgets.QHBoxLayout()
         actions.addWidget(self.check_btn)
         actions.addStretch()
@@ -1399,7 +1423,7 @@ class EditTab(FilmBoundTab):
         lay.addWidget(QtWidgets.QLabel(
             "Brings each shot's movie from ShotGrid to the edit's folder on scratch. A shot's "
             "file name never changes: a newer movie replaces the old one.\nCheck ShotGrid, "
-            "then Pull: tick shots in the list to pull only those, or none to pull every one "
+            "then Pull: tick or pick shots in the list to pull only those, or none to pull every one "
             "that's missing or out of date."))
         lay.addLayout(grid)
         lay.addLayout(actions)
@@ -1424,18 +1448,22 @@ class EditTab(FilmBoundTab):
     def _movies_changed(self):
         self.settings.setValue("edit_software", self.editor.currentData())
         self.settings.setValue("edit_scratch", self.scratch.text().strip())
-        self.movies = None
+        self.movies = self.all_movies = None
         self.movies_table.setRowCount(0)
         folder = self._movie_folder()
         self.movies_dest.setText("Goes to: %s" % folder if folder else "")
         self.update_buttons()
 
     def _ticked_movies(self):
-        """The rows ticked in the table (only shots with a movie have a tick box)."""
+        """The rows ticked, or picked, in the table (only shots with a movie
+        on ShotGrid can be pulled)."""
+        picked = set(i.row() for i in self.movies_table.selectionModel().selectedRows()) \
+            if self.movies_table.selectionModel() else set()
         ticked = []
         for row, r in enumerate(self.movies or []):
             item = self.movies_table.item(row, 0)
-            if item is not None and item.checkState() == QtCore.Qt.Checked:
+            if r.get("version") and item is not None and (
+                    item.checkState() == QtCore.Qt.Checked or row in picked):
                 ticked.append(r)
         return ticked
 
@@ -1464,6 +1492,23 @@ class EditTab(FilmBoundTab):
                   done=self._movies_checked, say="Looking for movies on ShotGrid...")
 
     def _movies_checked(self, rows):
+        self.all_movies = rows
+        current = self.seq_filter.currentText()
+        self.seq_filter.blockSignals(True)
+        self.seq_filter.clear()
+        self.seq_filter.addItems([ALL_SEQUENCES] + sorted(set(r["sequence"] for r in rows)))
+        self.seq_filter.setCurrentIndex(max(0, self.seq_filter.findText(current)))
+        self.seq_filter.blockSignals(False)
+        self._show_movies()
+
+    def _show_movies(self):
+        """The checked list, filtered to the picked sequence."""
+        rows = getattr(self, "all_movies", None)
+        if rows is None:
+            return
+        seq = self.seq_filter.currentText()
+        if seq != ALL_SEQUENCES:
+            rows = [r for r in rows if r["sequence"] == seq]
         self.movies = rows
         self.movies_table.blockSignals(True)
         self.movies_table.setRowCount(len(rows))
@@ -1594,7 +1639,13 @@ class EditTab(FilmBoundTab):
         self.relink_btn.setEnabled(on)
         self.pull_btn.setEnabled(on and bool(self._movies_todo()))
         ticked = len(self._ticked_movies())
-        self.pull_btn.setText("Pull %d ticked" % ticked if ticked else "Pull movies")
+        self.pull_btn.setText("Pull %d picked" % ticked if ticked else "Pull movies")
+        self.pull_btn.setToolTip(
+            "Check ShotGrid first." if self.movies is None else
+            "Every shot's movie is up to date. Tick or pick shots to pull them again."
+            if not self._movies_todo() else
+            "Pulls the ticked or picked shots." if ticked else
+            "Pulls every shot whose movie is missing or out of date.")
 
     def read(self):
         path = self.edl.text().strip()

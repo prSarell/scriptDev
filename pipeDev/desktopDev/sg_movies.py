@@ -92,11 +92,17 @@ def _state(folder, record, shot, version):
     return OLD
 
 
+def sequence_of(shot):
+    """The shot's sequence on ShotGrid, else the start of its name
+    (SEQ010_010 -> SEQ010)."""
+    return (shot.get("sg_sequence") or {}).get("name") or shot["code"].rsplit("_", 1)[0]
+
+
 def plan(sg, project_id, folder, which=MOST_FINISHED):
-    """[{"shot", "version", "department", "state"}] for every shot not
-    omitted, by name."""
+    """[{"shot", "sequence", "version", "department", "state"}] for every
+    shot not omitted, by name."""
     project = {"type": "Project", "id": project_id}
-    shots = sg.find("Shot", [["project", "is", project]], ["code", "sg_status_list"])
+    shots = sg.find("Shot", [["project", "is", project]], ["code", "sg_status_list", "sg_sequence"])
     versions = sg.find("Version", [["project", "is", project], ["entity", "type_is", "Shot"]],
                        ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at"])
     by_shot = {}
@@ -107,7 +113,7 @@ def plan(sg, project_id, folder, which=MOST_FINISHED):
         if shot.get("sg_status_list") == OMITTED:
             continue
         version = pick(by_shot.get(shot["id"], []), which)
-        rows.append({"shot": shot["code"], "version": version,
+        rows.append({"shot": shot["code"], "sequence": sequence_of(shot), "version": version,
                      "department": department_of(version) if version else "",
                      "state": _state(folder, record, shot["code"], version)})
     return rows

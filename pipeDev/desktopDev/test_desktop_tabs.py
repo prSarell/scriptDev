@@ -391,7 +391,7 @@ msg = FakeShotgun()
 mp = {"type": "Project", "id": 5}
 s1 = msg.add("Shot", code="SEQ010_010", project=mp)
 s2 = msg.add("Shot", code="SEQ010_020", project=mp)
-msg.add("Shot", code="SEQ010_030", project=mp)
+msg.add("Shot", code="SEQ010_030", project=mp, sg_sequence={"type": "Sequence", "name": "EAP_010"})
 msg.add("Shot", code="SEQ010_040", project=mp, sg_status_list="omt")
 tasks = dict((n, msg.add("Task", name=n)) for n in ("Final", "Lighting", "Layout"))
 
@@ -412,6 +412,9 @@ got = dict((r["shot"], r["version"]["code"] if r["version"] else None) for r in 
 check("most finished: the render over a newer animation; anim over a newer camera; omitted left out",
       got == {"SEQ010_010": "SEQ010_010_e1_render_v001", "SEQ010_020": "SEQ010_020_e1_anim_v001",
               "SEQ010_030": None})
+check("each row says its sequence: ShotGrid's, else the start of the shot's name",
+      [(r["shot"], r["sequence"]) for r in rows]
+      == [("SEQ010_010", "SEQ010"), ("SEQ010_020", "SEQ010"), ("SEQ010_030", "EAP_010")])
 check("one department only", dict((r["shot"], (r["version"] or {}).get("code")) for r in
       sg_movies.plan(msg, 5, mdir, "Animation"))["SEQ010_010"] == "SEQ010_010_e1_anim_v005")
 check("nothing pulled yet", [r["state"] for r in rows] == [sg_movies.MISSING, sg_movies.MISSING,

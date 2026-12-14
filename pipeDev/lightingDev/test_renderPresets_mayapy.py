@@ -50,6 +50,9 @@ cmds.setAttr(denoiser + ".layer_selection", "RGBA", type="string")
 expo = cmds.createNode("aiImagerExposure", name="aiImagerExposure1", skipSelect=True)
 cmds.setAttr(expo + ".exposure", 0.51)
 stack(denoiser, expo)
+# Camera fit (2026-12-14): the shot camera's, for wide resolutions.
+cam_a = cmds.rename(cmds.camera()[0], "camera1")
+cmds.setAttr(cmds.listRelatives(cam_a, shapes=True)[0] + ".filmFit", 1)       # Horizontal
 
 rig = cmds.group(empty=True, name="lightRig")
 cmds.xform(rig, translation=(0, 2, 0))
@@ -109,6 +112,7 @@ check("the imagers are saved in order, the exposure value is not (the shot's own
       == [("defaultArnoldDenoiser", "aiImagerDenoiserOidn"), ("aiImagerExposure1", "aiImagerExposure")]
       and saved["imagers"][0]["attrs"]["layerSelection"] == "RGBA"
       and "exposure" not in saved["imagers"][1]["attrs"] and "enable" in saved["imagers"][1]["attrs"])
+check("the shot camera's fit is saved (Horizontal)", saved["cameraFit"] == 1)
 check("describe says what's in it, and what each light is lit by",
       rp.describe(saved).startswith("3 light(s), 2 AOV(s), imagers: defaultArnoldDenoiser, "
                                     "aiImagerExposure1. key: barndoor (keyBarn); sky: image file (skyHDRI). "
@@ -142,6 +146,15 @@ b_expo = cmds.createNode("aiImagerExposure", name="shotExposure", skipSelect=Tru
 cmds.setAttr(b_expo + ".exposure", 1.25)
 cmds.setAttr(b_expo + ".enable", 0)
 stack(noice, b_expo)
+# camera1 driven by its data node and locked, as Build makes it; a second camera.
+cam_b = cmds.rename(cmds.camera()[0], "camera1")
+data = cmds.group(empty=True, name="camera1_DATA")
+cmds.addAttr(data, longName="filmFit", attributeType="enum", enumName="Fill:Horizontal:Vertical:Overscan")
+cmds.connectAttr(data + ".filmFit", cmds.listRelatives(cam_b, shapes=True)[0] + ".filmFit")
+cmds.setAttr(data + ".filmFit", lock=True)
+other_cam = cmds.rename(cmds.camera()[0], "witnessCam")
+cmds.setAttr(cmds.listRelatives(other_cam, shapes=True)[0] + ".filmFit", 2)   # Vertical
+cmds.setAttr("perspShape.filmFit", 2)              # new cameras start Horizontal: start elsewhere
 cmds.undoInfo(state=True, infinity=True)
 preset = rp.read_preset("lookdev_001")
 check("lights the preset doesn't have are found (to ask about)",
@@ -178,6 +191,11 @@ check("imagers are the preset's, in its order: the denoiser added, Noice taken o
       [rp._short(n) for n in rp.imager_stack()] == ["defaultArnoldDenoiser", "shotExposure"]
       and counts["imagers_added"] == 1 and counts["imagers_removed"] == 1
       and cmds.objExists("aiImagerDenoiserNoice1"))
+check("the camera fit goes on the data node driving camera1 (locked again) and on other cameras, not persp",
+      cmds.getAttr("camera1_DATA.filmFit") == 1 and cmds.getAttr("camera1_DATA.filmFit", lock=True)
+      and cmds.getAttr(cmds.listRelatives("witnessCam", shapes=True)[0] + ".filmFit") == 1
+      and cmds.getAttr("perspShape.filmFit") == 2
+      and "Camera fit set on: camera1, witnessCam." in rp.summary(counts))
 check("the shot keeps its own exposure value, the preset's other settings go on",
       abs(cmds.getAttr("shotExposure.exposure") - 1.25) < 1e-4 and cmds.getAttr("shotExposure.enable")
       and "Kept this shot's own: shotExposure exposure 1.25." in rp.summary(counts))
@@ -190,7 +208,8 @@ cmds.undo()
 check("one undo puts the shot back", not cmds.objExists("rim") and cmds.getAttr("keyShape.intensity") == 1
       and [rp._short(n) for n in rp.imager_stack()] == ["aiImagerDenoiserNoice1", "shotExposure"]
       and cmds.getAttr("defaultArnoldRenderOptions.AA_samples") != 7
-      and sorted(cmds.getAttr(n + ".name") for n in cmds.ls(type="aiAOV")) == ["diffuse"])
+      and sorted(cmds.getAttr(n + ".name") for n in cmds.ls(type="aiAOV")) == ["diffuse"]
+      and cmds.getAttr("camera1_DATA.filmFit") == 0)
 counts = rp.apply(preset, remove_extra=True)
 check("asked to remove them, extra lights go", not cmds.objExists("fill_old") and counts["lights_removed"] == 1)
 twice = rp.apply(preset, remove_extra=True)
@@ -209,12 +228,15 @@ check("a shot with no imagers gets the denoiser and an exposure imager at 0",
       [cmds.nodeType(n) for n in rp.imager_stack()] == ["aiImagerDenoiserOidn", "aiImagerExposure"]
       and rp._short(rp.imager_stack()[0]) == "defaultArnoldDenoiser"
       and cmds.getAttr(rp.imager_stack()[1] + ".exposure") == 0)
-old = dict(preset); old.pop("imagers")
+old = dict(preset); old.pop("imagers"); old.pop("cameraFit")
+loose_cam = cmds.listRelatives(cmds.camera()[0], shapes=True)[0]
+cmds.setAttr(loose_cam + ".filmFit", 2)
 cmds.setAttr(rp.imager_stack()[1] + ".exposure", 0.7)
 before = rp.imager_stack()
 rp.apply(old)
 check("a preset saved before imagers leaves the shot's imagers alone",
-      rp.imager_stack() == before and abs(cmds.getAttr(before[1] + ".exposure") - 0.7) < 1e-4)
+      rp.imager_stack() == before and abs(cmds.getAttr(before[1] + ".exposure") - 0.7) < 1e-4
+      and cmds.getAttr(loose_cam + ".filmFit") == 2)
 no_expo = dict(preset, imagers=[preset["imagers"][0]])
 rp.apply(no_expo)
 check("a preset without an exposure imager never takes the shot's out",

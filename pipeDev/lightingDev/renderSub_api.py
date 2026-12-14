@@ -145,6 +145,15 @@ def next_version(ctx):
     """One series across scratch and H, so a local v004 publishes as v004
     and never lands on top of someone else's (versions are per person)."""
     used = version_numbers(ctx["local"], ctx["login"]) + version_numbers(ctx["h"], ctx["login"])
+    # Numbers of renders already deleted from scratch (Keep newest) aren't
+    # reused either: the ledger remembers them (2026-12-14, a pruned v001
+    # came back as a second v001 and Scout listed it twice).
+    pattern = re.compile(r"^%s_%s_v(\d{3})$" % (re.escape(ctx["login"]), CODE))
+    root = pipeEnv.root_of(ctx["local"])
+    for entry in (read_ledger([root]) if root else []):
+        m = pattern.match(entry.get("version") or "")
+        if m and _same(os.path.dirname(entry.get("folder") or ""), ctx["local"]):
+            used.append(int(m.group(1)))
     return os.path.join(ctx["local"], version_name(ctx, max(used or [0]) + 1))
 
 
@@ -682,7 +691,7 @@ def plan_render(ctx, scene_path, frames, camera, percent=100, how=BATCH, departm
         "scene": os.path.normpath(scene_path), "project": ctx["shot_project"],
         "camera": cmds.ls(camera)[0], "frames": sorted(set(frames)),
         "percent": percent, "size": list(render_size(percent)),
-        "fps": pub._scene_fps(), "maya": cmds.about(version=True),
+        "fps": pub._scene_fps(), "maya": cmds.about(version=True), "colour": scene_colour(),
         "where": where(CLOUD if how == FLOW else LOCAL), "how": how, "status": RENDERING, "started": _now(), "started_ts": time.time(),
         # The process doing the render (this Maya; RenderJob swaps in
         # Render.exe), so a render nobody is running any more can be told
@@ -1446,11 +1455,254 @@ def _rvio(args):
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+# ---------------------------------------------------------------------------
+# Colour (2026-12-14). The EXRs hold scene-linear data (the driver's Color
+# Space is Raw); the movie and thumbnail show them through the scene's own
+# view (e.g. ACES 1.0 SDR-video on sRGB), as the Arnold RenderView does. A
+# driver set to Use View Transform (or Use Output Transform with Maya's
+# output transform on) bakes the look into the EXRs instead: renderSub
+# refuses that at submit (Fix: Raw), and a render made that way gets its
+# movie with no second curve. Found on SEQ010_170: -outsrgb over baked EXRs
+# made every render movie pale and washed out.
+# ---------------------------------------------------------------------------
+
+DRIVER = "defaultArnoldDriver"
+DRIVER_COLOUR = ("Raw", "Use View Transform", "Use Output Transform")   # colorManagement
+# Maya's defaults, for a scene file that doesn't say (Maya 2027).
+DEFAULT_COLOUR = {"enabled": True, "config": "<MAYA_RESOURCES>/OCIO-configs/Maya2022-default/config.ocio",
+                  "space": "ACEScg", "display": "sRGB", "view": "ACES 1.0 SDR-video"}
+SRGB, AS_IS, OCIO = "plain sRGB", "as rendered", "ocio"
+MOVIE_TEMP = "_movie"       # in the version folder while the movie is made
+
+
+def baked_look():
+    """The driver setting that would bake the display look into the EXRs
+    ('Use View Transform'...), or None when they're scene-linear."""
+    if not cmds.objExists(DRIVER):
+        return None
+    mode = cmds.getAttr(DRIVER + ".colorManagement")
+    if mode == 1 or (mode == 2 and cmds.colorManagementPrefs(q=True, outputTransformEnabled=True)):
+        return DRIVER_COLOUR[mode]
+    return None
+
+
+def fix_baked_look():
+    """The Fix button: the EXRs hold scene-linear data again."""
+    cmds.setAttr(DRIVER + ".colorManagement", 0)
+
+
+def scene_colour():
+    """The open scene's colour settings, kept in render.json ("colour") so
+    the movie can show the render as the artist saw it."""
+    p = cmds.colorManagementPrefs
+    return {"enabled": bool(p(q=True, cmEnabled=True)),
+            "config": p(q=True, configFilePath=True) if p(q=True, cmConfigFileEnabled=True)
+            else DEFAULT_COLOUR["config"],
+            "space": p(q=True, renderingSpaceName=True), "display": p(q=True, displayName=True),
+            "view": p(q=True, viewName=True), "baked": baked_look() or ""}
+
+
+_MA_SET = re.compile(r'^\tsetAttr "\.(\w+)"(?: -type "string")? (.*);\s*$')
+
+
+def colour_from_scene_file(path):
+    """scene_colour() read from a saved .ma, for renders made before
+    render.json kept it. None for a .mb or a file that can't be read."""
+    if not (path and path.lower().endswith(".ma") and os.path.isfile(path)):
+        return None
+    driver, cm, block = {}, {}, None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.startswith("\t"):
+                    block = (driver if line.startswith("createNode") and '"%s"' % DRIVER in line
+                             else cm if line.startswith("select") and ":defaultColorMgtGlobals" in line
+                             else None)
+                    continue
+                m = block is not None and _MA_SET.match(line)
+                if m:
+                    block[m.group(1)] = m.group(2).strip('"')
+    except OSError:
+        return None
+    mode = int(driver.get("color_management", driver.get("colorManagement", 2)))
+    output_on = cm.get("ote", "no") in ("yes", "1", "true")
+    colour = dict(DEFAULT_COLOUR)
+    colour.update({k: cm[a] for k, a in (("config", "cfp"), ("space", "wsn"), ("display", "dn"),
+                                         ("view", "vn")) if cm.get(a)})
+    colour["enabled"] = cm.get("cme", "yes") not in ("no", "0", "false")
+    colour["baked"] = DRIVER_COLOUR[mode] if mode == 1 or (mode == 2 and output_on) else ""
+    return colour
+
+
+def render_colour(info):
+    """The render's colour settings: recorded at submit, else read from the
+    scene it rendered. None when nobody can tell."""
+    return info.get("colour") or colour_from_scene_file(scene_to_render(info))
+
+
+def _maya_resources(maya=None):
+    here = os.path.dirname(sys.executable)          # mayapy or maya.exe: <Maya>\bin
+    for root in (os.environ.get("MAYA_LOCATION", ""), os.path.dirname(here)):
+        if root and os.path.isdir(os.path.join(root, "resources")):
+            return os.path.join(root, "resources")
+    return r"C:\Program Files\Autodesk\Maya%s\resources" % (maya or "2027")
+
+
+def ocio_processor(colour, maya=None):
+    """(processor, None) turning the render's scene-linear pixels into what
+    its view shows, or (None, why not)."""
+    try:
+        import PyOpenColorIO as ocio
+    except ImportError:
+        return None, "PyOpenColorIO isn't in this Python"
+    path = (colour.get("config") or DEFAULT_COLOUR["config"]).replace(
+        "<MAYA_RESOURCES>", _maya_resources(maya).replace("\\", "/"))
+    path = os.path.expandvars(path)
+    try:
+        cfg = ocio.Config.CreateFromFile(path)
+        dvt = ocio.DisplayViewTransform(src=colour["space"], display=colour["display"],
+                                        view=colour["view"])
+        return cfg.getProcessor(dvt).getDefaultCPUProcessor(), None
+    except Exception as e:
+        return None, "OCIO couldn't use %s / %s / %s from %s (%s)" % (
+            colour.get("space"), colour.get("display"), colour.get("view"), path, e)
+
+
+def movie_colour(info):
+    """How the movie shows the frames: (mode, processor, words for render.json)."""
+    colour = render_colour(info)
+    if not colour:
+        return SRGB, None, "plain sRGB: the render's colour settings are unknown (a .mb scene)"
+    if colour.get("baked"):
+        return AS_IS, None, "as rendered: the EXRs have the look baked in (%s)" % colour["baked"]
+    if not colour.get("enabled"):
+        return SRGB, None, "plain sRGB: colour management is off in the scene"
+    proc, why = ocio_processor(colour, info.get("maya"))
+    if not proc:
+        return SRGB, None, "plain sRGB: " + why
+    return OCIO, proc, "%s, %s (%s)" % (colour["view"], colour["display"], colour["space"])
+
+
+def find_oiiotool(maya=None):
+    """Arnold's oiiotool (MtoA ships it), which turns any EXR into one
+    read_exr_rgb can read. "" if not found."""
+    exe = "oiiotool.exe" if os.name == "nt" else "oiiotool"
+    found = []
+    try:
+        if cmds.pluginInfo("mtoa", q=True, loaded=True):
+            found.append(os.path.join(os.path.dirname(os.path.dirname(
+                cmds.pluginInfo("mtoa", q=True, path=True))), "bin", exe))
+    except (RuntimeError, AttributeError):
+        pass
+    for root in (os.environ.get("MTOA_PATH", ""), os.environ.get("MAYA_MTOA_PATH", "")):
+        if root:
+            found.append(os.path.join(root, "bin", exe))
+    v = maya or "2027"
+    found += [r"C:\Program Files\Autodesk\Arnold\maya%s\bin\%s" % (v, exe),
+              "/Applications/Autodesk/Arnold/mtoa/%s/bin/%s" % (v, exe),
+              "/opt/autodesk/arnold/maya%s/bin/%s" % (v, exe)]
+    found += sorted(glob.glob(r"C:\Program Files\Autodesk\Arnold\maya*\bin\%s" % exe), reverse=True)
+    return next((p for p in found if os.path.isfile(p)), "")
+
+
+def read_exr_rgb(path):
+    """An uncompressed, scanline, float EXR (what oiiotool writes for
+    _display_frame) as a (height, width, 3) float32 array, top row first."""
+    import numpy as np
+    buf = np.fromfile(path, dtype=np.uint8)
+    if buf[:4].tobytes() != b"\x76\x2f\x31\x01":
+        raise ValueError("not an EXR: %s" % path)
+    pos, attrs = 8, {}
+    while buf[pos] != 0:
+        end = pos + int(np.argmax(buf[pos:pos + 256] == 0)); name = buf[pos:end].tobytes().decode()
+        pos = end + 1
+        end = pos + int(np.argmax(buf[pos:pos + 256] == 0)); pos = end + 1
+        size = int(buf[pos:pos + 4].view("<i4")[0]); pos += 4
+        attrs[name] = buf[pos:pos + size].tobytes(); pos += size
+    pos += 1
+    if attrs.get("compression", b"\0")[0] != 0 or "tiles" in attrs:
+        raise ValueError("compressed or tiled EXR: %s" % path)
+    channels, c = [], attrs["channels"]
+    i = 0
+    while c[i] != 0:
+        end = c.index(b"\0", i); name = c[i:end].decode()
+        kind = struct.unpack_from("<i", c, end + 1)[0]
+        channels.append((name, kind)); i = end + 1 + 16
+    if any(kind != 2 for _, kind in channels):
+        raise ValueError("not a float EXR: %s" % path)
+    x0, y0, x1, y1 = struct.unpack("<4i", attrs["dataWindow"])
+    w, h, n = x1 - x0 + 1, y1 - y0 + 1, len(channels)
+    offsets = buf[pos:pos + 8 * h].view("<u8")
+    line = 8 + n * w * 4
+    if h > 1 and not np.all(np.diff(offsets.astype(np.int64)) == line):
+        rows = [buf[int(o) + 8:int(o) + 8 + n * w * 4].view("<f4") for o in offsets]
+        planes = np.stack(rows).reshape(h, n, w)
+    else:
+        planes = buf[int(offsets[0]):int(offsets[0]) + h * line].reshape(h, line)[:, 8:] \
+            .view("<f4").reshape(h, n, w)
+    names = [name for name, _ in channels]
+    rgb = np.empty((h, w, 3), dtype=np.float32)
+    for k, ch in enumerate("RGB"):
+        rgb[:, :, k] = planes[:, names.index(ch), :] if ch in names else 0
+    return rgb
+
+
+def write_png(path, rgb8):
+    """An 8-bit RGB PNG from a (height, width, 3) uint8 array (no Qt: Scout's
+    service has no Qt application)."""
+    import zlib
+    import numpy as np
+    h, w = rgb8.shape[:2]
+    rows = np.empty((h, 1 + w * 3), dtype=np.uint8)
+    rows[:, 0] = 0                                  # filter: none
+    rows[:, 1:] = rgb8.reshape(h, w * 3)
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows.tobytes(), 1)) + chunk(b"IEND", b""))
+
+
+def _display_frame(oiiotool, proc, src, temp_exr, out_png):
+    """One EXR frame through the view, as an 8-bit PNG."""
+    import numpy as np
+    result = _rvio([oiiotool, src, "--ch", "R,G,B", "--croptofull", "-d", "float",
+                    "--compression", "none", "--scanline", "-o", temp_exr])
+    if result.returncode or not os.path.isfile(temp_exr):
+        raise RuntimeError("oiiotool couldn't read %s: %s" % (
+            src, ((result.stdout or "") + (result.stderr or "")).strip()[-300:]))
+    rgb = read_exr_rgb(temp_exr)
+    os.remove(temp_exr)
+    proc.applyRGB(rgb)
+    write_png(out_png, (np.clip(rgb, 0, 1) * 255 + 0.5).astype(np.uint8))
+
+
+def display_frames(info, frames, proc):
+    """Every finished frame through the view, as PNGs in the version's
+    _movie folder (several at once). Returns that folder."""
+    from concurrent.futures import ThreadPoolExecutor
+    oiiotool = find_oiiotool(info.get("maya"))
+    if not oiiotool:
+        raise RuntimeError("Arnold's oiiotool wasn't found")
+    temp = os.path.join(info["folder"], MOVIE_TEMP)
+    shutil.rmtree(temp, ignore_errors=True)
+    os.makedirs(temp)
+    src, prefix = frames_folder(info), info["prefix"]
+    jobs = [(oiiotool, proc, frame_path(src, prefix, f),
+             os.path.join(temp, "%s.%04d.exr" % (prefix, f)),
+             os.path.join(temp, "%s.%04d.png" % (prefix, f))) for f in frames]
+    with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) // 2))) as pool:
+        list(pool.map(lambda job: _display_frame(*job), jobs))
+    return temp
+
+
 def make_review_media(info):
-    """EXRs -> an sRGB H.264 mp4 and a middle-frame thumbnail, with RV's
-    rvio (as shotSub), from the frames that finished. Records which frames
-    the movie holds in info["movie_frames"] (the caller writes render.json).
-    Returns None, or why there's no movie."""
+    """EXRs -> an H.264 mp4 and a middle-frame thumbnail, with RV's rvio (as
+    shotSub), from the frames that finished, shown through the scene's view
+    (see movie_colour). Records which frames the movie holds in
+    info["movie_frames"] and how its colour was made in info["movie_colour"]
+    (the caller writes render.json). Returns None, or why there's no movie."""
     rvio = pub.find_rvio()
     if not rvio:
         return "RV's rvio wasn't found on this machine, so there's no review movie."
@@ -1458,24 +1710,54 @@ def make_review_media(info):
     if not frames:
         return "No frames finished rendering."
     info["movie_frames"] = frames
-    folder, prefix = frames_folder(info), info["prefix"]
+    mode, proc, words = movie_colour(info)
+    folder, ext = frames_folder(info), IMAGE_FORMAT
+    if mode == OCIO:
+        try:
+            folder, ext = display_frames(info, frames, proc), "png"
+        except Exception as e:      # the movie still gets made, in plain sRGB
+            mode, words = SRGB, "plain sRGB: the view couldn't be applied (%s)" % e
+            shutil.rmtree(os.path.join(info["folder"], MOVIE_TEMP), ignore_errors=True)
+    info["movie_colour"] = words
+    curve = ["-outsrgb"] if mode == SRGB else []
+    prefix = info["prefix"]
     contiguous = frames == list(range(frames[0], frames[-1] + 1))
     # A gap-free range is one sequence; step and list renders are
     # separate frames played one after another.
-    sources = ([os.path.join(folder, "%s.%d-%d#.%s" % (prefix, frames[0], frames[-1], IMAGE_FORMAT))]
-               if contiguous else [frame_path(folder, prefix, f) for f in frames])
+    path = lambda f: os.path.join(folder, "%s.%04d.%s" % (prefix, f, ext))
+    sources = ([os.path.join(folder, "%s.%d-%d#.%s" % (prefix, frames[0], frames[-1], ext))]
+               if contiguous else [path(f) for f in frames])
     w, h = info["size"]
-    result = _rvio([rvio] + sources + ["-outsrgb", "-outres", str(w), str(h),
-                                       "-o", movie_path(info), "-codec", "libx264",
-                                       "-fps", str(info["fps"])])
-    _rvio([rvio, frame_path(folder, prefix, frames[len(frames) // 2]), "-outsrgb",
-           "-o", thumbnail_path(info)])
+    try:
+        result = _rvio([rvio] + sources + curve + ["-outres", str(w), str(h),
+                                                   "-o", movie_path(info), "-codec", "libx264",
+                                                   "-fps", str(info["fps"])])
+        _rvio([rvio, path(frames[len(frames) // 2])] + curve + ["-o", thumbnail_path(info)])
+    finally:
+        if mode == OCIO:
+            shutil.rmtree(folder, ignore_errors=True)
     if result.returncode or not os.path.isfile(movie_path(info)):
         output = (result.stdout or "") + (result.stderr or "")
         sgc = _quiet_shotgrid()
         return ((sgc.rvio_problem(output) if sgc and hasattr(sgc, "rvio_problem") else None)
                 or "RV couldn't make the review movie:\n" + output.strip()[-400:])
     return None
+
+
+def remake_movie(folder):
+    """Make a version's movie and thumbnail again (e.g. one made before the
+    movie followed the scene's view). The published ShotGrid Version keeps
+    its old movie. Returns (info, problem or None)."""
+    info = read_info(folder)
+    if not info:
+        raise PublishError("There's no render.json in %s." % folder)
+    info["folder"] = folder
+    for path in (movie_path(info), thumbnail_path(info)):
+        if os.path.isfile(path):
+            os.remove(path)
+    info["movie_problem"] = make_review_media(info)
+    write_info(folder, info)
+    return info, info["movie_problem"]
 
 
 RV_TAG = "renderSub"

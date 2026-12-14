@@ -431,14 +431,22 @@ check("Render.exe's stamp is MEL for every Arnold driver", "ls -type aiAOVDriver
 
 
 # --- prune ------------------------------------------------------------------------
-for _ in range(3):
-    rs.plan_render(ctx, scene, [1001], cam)
+made = [rs.plan_render(ctx, scene, [1001], cam)["version"] for _ in range(3)]
 lost = rs.prune(ctx, 2)
 names = [v["name"] for v in rs.local_versions(ctx)]
-# Local now: v001 (batch, published), v002 (sequence), v003-v005 (empty).
-check("prune keeps the newest local versions", names == ["tester_render_v005", "tester_render_v004"])
-check("prune reports unpublished versions it deleted", "tester_render_v003" in lost
-      and "tester_render_v002" in lost and ("tester_render_v001" not in lost if has_rvio else True))
+# Local before: v001 (batch, published), the sequence render, three empty.
+check("prune keeps the newest local versions", names == [made[2], made[1]])
+check("prune reports unpublished versions it deleted", made[0] in lost
+      and seq_info["version"] in lost and ("tester_render_v001" not in lost if has_rvio else True))
+# 2026-12-14: with every local version pruned, a deleted number came back
+# (a second v001, listed twice in Scout). The ledger remembers them.
+aside = tempfile.mkdtemp(prefix="rs_aside_")
+for n in names:
+    shutil.move(os.path.join(ctx["local"], n), os.path.join(aside, n))
+check("numbers of versions deleted from scratch aren't reused (the ledger remembers)",
+      os.path.basename(rs.next_version(ctx)) == "tester_render_v%03d" % (int(made[2][-3:]) + 1))
+for n in names:
+    shutil.move(os.path.join(aside, n), os.path.join(ctx["local"], n))
 
 # --- AOVs: Arnold writes each AOV, beauty included, to its own subfolder -----
 # (SEQ010_140, 2026-11-16: all 118 frames rendered into beauty\ and the
