@@ -9,6 +9,7 @@ command again. A copy without version.txt (the pipe's install on Maya's
 Python, or the repo) never checks: it updates with the pipe.
 """
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -101,6 +102,32 @@ def update(log=print, folder=HERE):
         return version
     finally:
         shutil.rmtree(temp, ignore_errors=True)
+
+
+def code_stamp(folder=HERE):
+    """A fingerprint of pipingHot's own code (every .py in its folder).
+    A running pipingHot keeps the code it started with, so if the pipe's
+    installer (or an update) replaces the files while it's open, the stamp
+    changes and it must restart before doing anything (project lead,
+    2026-12-14: two edits went out from a window opened a minute before
+    the update, with the old code)."""
+    digest = hashlib.sha1()
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".py"))
+    except OSError:
+        return None
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                digest.update(name.encode("utf-8") + b"\0" + f.read() + b"\0")
+        except OSError:
+            digest.update(name.encode("utf-8") + b"\0?\0")
+    return digest.hexdigest()
+
+
+def code_changed(stamp, folder=HERE):
+    """True when pipingHot's files are no longer the ones it started with."""
+    return bool(stamp) and code_stamp(folder) not in (None, stamp)
 
 
 def restart():

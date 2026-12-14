@@ -323,6 +323,16 @@ The project lead: "It's going to need a UI for a few things."
 
 ## Installing and updating it (DECIDED 2026-12-02)
 
+**Updated while open: refuse, with Restart (DECIDED + BUILT 2026-12-14).**
+A running pipingHot keeps the code it started with. On 2026-12-14 the
+pipe's installer replaced its files a minute after a window was opened, and
+two edits (v005, v006) went out with the old code (clip frames, unmarked, no
+cut movie). Lead: "that's a problem - can we fix that?" So pipingHot
+fingerprints its own `.py` files when it opens (`updater.code_stamp`) and
+checks every 20 s and before every job. Once they differ, a bold **Restart
+pipingHot (updated)** button shows in the status bar and every action is
+refused ("Nothing was done: restart it"), never run with the old code.
+
 The project lead, on a one-line terminal install for staff without Maya:
 "I like that a lot."
 

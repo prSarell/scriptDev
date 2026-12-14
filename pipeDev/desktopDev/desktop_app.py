@@ -817,6 +817,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
+        # The code it started with: if the files change under it (the pipe's
+        # installer, an update), it refuses to act until restarted.
+        self.code_stamp = updater.code_stamp()
+        self.stale = False
         self.settings = QtCore.QSettings(*SETTINGS)
         self.pool = QtCore.QThreadPool.globalInstance()
         self._jobs = set()
@@ -878,6 +882,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.update_btn.hide()
         self.update_btn.clicked.connect(self._update)
         self.statusBar().addPermanentWidget(self.update_btn)
+        self.restart_btn = QtWidgets.QPushButton("Restart pipingHot (updated)")
+        self.restart_btn.setToolTip("pipingHot's files were updated after it opened. It "
+                                    "keeps running the old code until it restarts.")
+        self.restart_btn.setStyleSheet("font-weight: bold;")
+        self.restart_btn.hide()
+        self.restart_btn.clicked.connect(self._restart)
+        self.statusBar().addPermanentWidget(self.restart_btn)
+        self.stale_timer = QtCore.QTimer(self)
+        self.stale_timer.timeout.connect(self._check_stale)
+        self.stale_timer.start(20000)
         version = updater.installed_version()
         if version:
             self.setWindowTitle("%s  (%s)" % (APP_NAME, version))
@@ -1067,7 +1081,48 @@ class MainWindow(QtWidgets.QMainWindow):
                                       "is as it was:\n\n%s\n\nOr paste the install command "
                                       "into a terminal again." % message)
 
+    # -- updated while open --------------------------------------------------------
+
+    def _check_stale(self):
+        """True (and the Restart button shown) once pipingHot's files differ
+        from the ones it started with."""
+        if not self.stale and updater.code_changed(self.code_stamp):
+            self.stale = True
+            if hasattr(self, "restart_btn"):
+                self.restart_btn.show()
+            self.statusBar().showMessage("pipingHot was updated: restart it to use the new "
+                                         "version.")
+        return self.stale
+
+    def _restart(self):
+        if self.busy:
+            QtWidgets.QMessageBox.information(self, APP_NAME, "Wait for the current job to "
+                                                              "finish, then restart.")
+            return
+        self._updated(None)
+
+    def _refuse_stale(self):
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Warning, APP_NAME,
+                                    "pipingHot was updated after this window opened, and it is "
+                                    "still running the old code.\n\nRestart it to use the new "
+                                    "version. Nothing was done.", parent=self)
+        restart = box.addButton("Restart now", QtWidgets.QMessageBox.AcceptRole)
+        box.addButton("Not now", QtWidgets.QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is restart:
+            self._restart()
+
     def run(self, fn, *args, done=None, failed=None, log=None):
+        # Refuse, with a fix (pipeDev/CLAUDE.md 6): never act with old code
+        # once the files have changed (2026-12-14, edits v005 + v006).
+        if self._check_stale():
+            if failed:      # puts the tab back as it was; Restart is in the status bar
+                failed("pipingHot was updated after this window opened, and it is still "
+                       "running the old code. Nothing was done: restart it (the button at "
+                       "the bottom right), then try again.")
+            else:
+                self._refuse_stale()
+            return
         job = _Job(fn, *args)
         self._jobs.add(job)
         self.busy += 1

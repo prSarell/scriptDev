@@ -468,6 +468,18 @@ check("a failed movie upload is reported; the Cut is still published and the mov
       and any("cut's movie wasn't uploaded" in line for line in said))
 check("no movie: none goes to H", sg_edit.publish_names(H, "TST_SHF", "e131988", edl_path)["movie"] is None)
 
+# pipingHot updated while open (2026-12-14: edits v005 and v006 went out
+# with the old code from a window opened a minute before the update): its
+# code fingerprint changes, so the window refuses to act until restarted.
+import updater
+code_dir = os.path.join(tmp, "app_code")
+os.makedirs(code_dir)
+open(os.path.join(code_dir, "sg_edit.py"), "w").write("old = 1\n")
+stamp = updater.code_stamp(code_dir)
+check("pipingHot's code unchanged: not stale", not updater.code_changed(stamp, code_dir))
+open(os.path.join(code_dir, "sg_edit.py"), "w").write("new = 1\n")
+check("... its files replaced while open: stale", updater.code_changed(stamp, code_dir))
+
 # ---------------------------------------------------------------------------
 # Pull movies for the edit
 # ---------------------------------------------------------------------------
