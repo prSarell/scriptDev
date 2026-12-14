@@ -100,7 +100,7 @@ for label, fn, args in (
         ("make Tasks", desktop_tabs.make_missing_tasks, (pid, [], [], print)),
         ("save people", desktop_tabs.save_people, (pid, [jo["id"]], [], [], {}, None, None, print)),
         ("publish an edit", desktop_tabs.publish_edit,
-         (pid, None, None, "s1", None, [], 24, None, "t", False, print)),
+         (pid, None, None, "s1", None, [], 24, None, "t", False, None, print)),
         ("class list", desktop_tabs.check_owner, (pid, "read a class list onto it", print))):
     check("not an owner: %s refused" % label, refused(fn, *args))
 check("not an owner: nothing written to ShotGrid", len(sg.writes) == writes)

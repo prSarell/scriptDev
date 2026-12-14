@@ -2423,6 +2423,8 @@ def playblast_frames(plan, frame_count, objects=None, camera=None):
         elif isolated:
             cmds.isolateSelect(panel, state=False)
         cmds.select(selection, replace=True) if selection else cmds.select(clear=True)
+    # The movie's frames, for its ShotGrid Version (record_movie_frames).
+    plan["movie_range"] = [start, start + len(files) - 1]
     return folder, files
 
 
@@ -2639,8 +2641,37 @@ def upload_with_audio(sg, plan, audio_path, audio_offset, *args, **kwargs):
     if plan.get("movie_path") and "movie_path" in inspect.signature(sg.upload_playblast).parameters:
         kwargs["movie_path"] = plan["movie_path"]
     version = sg.upload_playblast(*args, **kwargs)
+    if plan.get("movie_range"):
+        problem = record_movie_frames(sg, version, *plan["movie_range"])
+        if problem:
+            plan.setdefault("warnings", []).append(problem)
     upload_bordered_thumbnail(sg, plan, version, args[0], args[1], kwargs.get("files"))
     return version
+
+
+# A movie's frames on its ShotGrid Version (user, 2026-12-14: "We aim to
+# have every shot start at 1001 but not every shot will"). An EDL only
+# says which frames of a movie the edit uses (frames 74-139 of it); the
+# movie's first frame turns that into the shot's own frames (1075-1140),
+# which renderSub, Set Range and the caches then use (pipingHot's edit
+# publish, sg_edit.place_cuts).
+def record_movie_frames(sgc, version, first, last):
+    """Put a movie's first/last frame on its Version. Best effort: returns
+    an error text or None."""
+    if not (version and version.get("id")) or first is None or last is None:
+        return None
+    try:
+        sg = sgc.get_connection() if hasattr(sgc, "get_connection") else sgc
+        sg.update("Version", version["id"], movie_frame_fields(first, last))
+    except Exception as e:      # noqa: BLE001 (the publish doesn't depend on it)
+        return "The movie's frame range wasn't recorded on ShotGrid: %s" % e
+    return None
+
+
+def movie_frame_fields(first, last):
+    first, last = int(first), int(last)
+    return {"sg_first_frame": first, "sg_last_frame": last,
+            "frame_count": last - first + 1, "frame_range": "%d-%d" % (first, last)}
 
 
 # Publish thumbnail borders (user, 2026-10-28): a pipe publish's ShotGrid

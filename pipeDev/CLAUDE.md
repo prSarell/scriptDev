@@ -121,6 +121,15 @@ full, is `pipelinePhilosophy_2026-11-30.md`.
 - Departments and Build's dropdowns are locked: fix things where they were
   made, never reshape the dropdowns.
 
+## 7. Frame ranges come from the edit, in the shot's own frames
+
+- "We aim to have every shot start at 1001 but not every shot will"
+  (2026-12-14). Never assume the cut starts at 1001: the edit says which
+  of the shot's frames it uses, and only those are rendered and cached by
+  default ("save render time by only rendering the correct number of
+  frames"). The artist can always override ("there are times when we need
+  to over ride that like with 170 or 010"). Spec §4q.
+
 ## How to work on the pipe
 
 - When the project lead states a principle in passing, add it here (and

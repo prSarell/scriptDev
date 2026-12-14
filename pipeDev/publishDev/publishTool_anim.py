@@ -846,17 +846,25 @@ def check_roll(roll, start):
 # timeline (user, 2026-12-01: "the tool needs to not depend on the
 # framerange in the scene, it needs to get that data from somewhere else";
 # chose "ShotGrid edit", caches only: the movie still follows the timeline).
-# Shots start at frame 1001 in the pipe; the edit gives the length.
+# Shots aim to start at frame 1001, but not every shot does (user,
+# 2026-12-14: "We aim to have every shot start at 1001 but not every shot
+# will. We want to save render time by only rendering the correct number
+# of frames"): an edit published since then gives the shot's own frames
+# (SEQ010_170: 1075-1140); an older one only a length, counted from 1001.
 FIRST_FRAME = 1001
 
 
 def edit_shot_range(edit):
     """(start, end) of the shot from a ShotGrid edit range
-    (publishTool_camera.shot_edit_range), counted from FIRST_FRAME, or None
-    when ShotGrid has no length for it."""
+    (publishTool_camera.shot_edit_range): the shot's own frames when the
+    Cut has them, else its length from FIRST_FRAME; None when ShotGrid has
+    no length for it."""
     edit = edit or {}
     if edit.get("source", cam.EDIT_NONE) == cam.EDIT_NONE:
         return None
+    if edit.get("shotFrames") and edit.get("cutIn") is not None \
+            and edit.get("cutOut") is not None and edit["cutOut"] >= edit["cutIn"]:
+        return int(edit["cutIn"]), int(edit["cutOut"])
     length = edit.get("cutDuration")
     if not length and edit.get("cutIn") is not None and edit.get("cutOut") is not None:
         length = edit["cutOut"] - edit["cutIn"] + 1
@@ -1227,7 +1235,38 @@ def copy_movie_for_edit(plan):
     dest = os.path.join(folder, plan["shot"] + ".mp4")
     _writable_remove(dest)
     shutil.copy2(movies[-1], dest)
+    record_movie_for_edit(folder, plan["shot"], dest, plan.get("sg_version"),
+                          plan.get("movie_range"))
     return dest
+
+
+# What each movie in shotgridMovs is (pipingHot's sg_movies.RECORD, same
+# layout): its ShotGrid Version, its size (to tell when another movie has
+# replaced it) and its first frame, which pipingHot's edit publish adds to
+# the EDL's cut points to get the shot's own frames.
+EDIT_MOVIE_RECORD = ".pulled.json"
+
+
+def record_movie_for_edit(folder, shot, path, version, movie_range):
+    """Best effort: the record is only a help for the edit publish."""
+    record_path = os.path.join(folder, EDIT_MOVIE_RECORD)
+    try:
+        try:
+            with open(record_path, "r", encoding="utf-8") as f:
+                record = json.load(f)
+        except (OSError, ValueError):
+            record = {}
+        if not isinstance(record, dict):
+            record = {}
+        record[shot] = {"version": (version or {}).get("id"),
+                        "code": (version or {}).get("code") or (version or {}).get("name"),
+                        "size": os.path.getsize(path),
+                        "first": movie_range[0] if movie_range else None}
+        with open(record_path + ".part", "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=1, sort_keys=True)
+        os.replace(record_path + ".part", record_path)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 # ---------------------------------------------------------------------------

@@ -121,6 +121,19 @@ check("no caches ticked: full file + keys/map for keyed items", names == [
     "EAP_010_010_scout_ball_anim_v001.json", "EAP_010_010_scout_ball_anim_v001.ma"])
 check("no caches ticked: no caches", not listing(caches) and plan["stage"] == "animation")
 check("every publish makes a ShotGrid Version", plan["sg_version"] == {"type": "Version", "id": 55})
+_first, _last = plan["movie_range"]
+check("the movie's frames go on its Version (the edit's cut points need them)",
+      ("Version", 55, {"sg_first_frame": _first, "sg_last_frame": _last,
+                       "frame_count": _last - _first + 1,
+                       "frame_range": "%d-%d" % (_first, _last)}) in updates
+      and _first == int(cmds.playbackOptions(q=True, minTime=True)))
+_movs = tempfile.mkdtemp()
+_clip = os.path.join(_movs, "EAP_010_010.mp4")
+open(_clip, "wb").write(b"movie")
+anim.record_movie_for_edit(_movs, "EAP_010_010", _clip, {"id": 55, "code": "v"}, [990, 1020])
+check("the movie copied for the edit is recorded with its Version and first frame",
+      json.load(open(os.path.join(_movs, ".pulled.json")))["EAP_010_010"]
+      == {"version": 55, "code": "v", "size": 5, "first": 990})
 m = json.load(open(os.path.join(h_scenes, "EAP_010_010_scout_backpack_anim_v001.json")))
 check("keys map: names without namespace, stamp and stage recorded",
       list(m["curves"].values()) == [["backPack_geo", "translateX"]]
@@ -364,6 +377,9 @@ check("... the note says ShotGrid edit",
 check("edit_shot_range: no edit -> None; cut 0-80 -> 1001-1081",
       anim.edit_shot_range({"source": "none"}) is None
       and anim.edit_shot_range({"source": "shot", "cutIn": 0, "cutOut": 80}) == (1001, 1081))
+check("edit_shot_range: an edit with the shot's own frames -> those frames (not from 1001)",
+      anim.edit_shot_range({"source": "cut", "shotFrames": True, "cutIn": 1075, "cutOut": 1140,
+                            "cutDuration": 66}) == (1075, 1140))
 cmds.file(scene, open=True, force=True)
 cmds.playbackOptions(minTime=1, maxTime=10)
 cmds.file(save=True, force=True)

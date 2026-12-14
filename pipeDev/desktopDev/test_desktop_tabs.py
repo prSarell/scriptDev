@@ -1,6 +1,7 @@
 # pipingHot's People, Shots & assets and Edit logic (sg_people, sg_shots,
 # sg_edit): plain Python, no Maya, no Qt. ShotGrid is faked, so nothing
 # touches the real site. Run with any Python 3:  python test_desktop_tabs.py
+import json
 import os
 import sys
 import stat
@@ -327,9 +328,12 @@ check("a CutItem per shot, linked to the Cut and its Shot",
       [("SEQ010_020", cut_rows[0]["id"]), ("SEQ010_030", cut_rows[0]["id"]),
        ("SEQ020_010", cut_rows[0]["id"])])
 s20 = sg.find_one("Shot", [["code", "is", "SEQ010_020"]])
-check("shot cut fields follow the edit", (s20.get("sg_cut_in"), s20.get("sg_cut_out"),
-                                          s20.get("sg_cut_duration"), s20.get("sg_cut_order"))
-      == (0, 83, 84, 1))
+check("no movies yet: the shot's frames count from 1001; shot cut fields follow the edit",
+      (s20.get("sg_cut_in"), s20.get("sg_cut_out"), s20.get("sg_cut_duration"),
+       s20.get("sg_cut_order")) == (1001, 1084, 84, 1)
+      and (items[0]["cut_item_in"], items[0]["cut_item_out"]) == (1001, 1084))
+check("the Cut says its items are the shots' own frames",
+      sg_edit.SHOT_FRAMES_MARK in (cut_rows[0].get("description") or ""))
 check("EDL attached to the Cut", len([w for w in sg.writes if w[0] == "upload"]) == 1)
 again = sg_edit.publish_names(H, "TST_SHF", "e131988", edl_path)
 check("next publish is v002; EDL only goes to premiere", again["version"] == 2
@@ -382,6 +386,50 @@ check("a movie the cut doesn't use keeps its paths",
 again = sg_edit.link_movies(sg, PID, newest, log=lambda *_: None)
 check("relinking again changes nothing", again["linked"] == [] and again["cleared"] == [] and
       sorted(again["current"]) == ["SEQ010_020", "SEQ010_030"])
+# RV plays each item's frames against its Version's First Frame (2026-12-14:
+# 170's short render of the wrong frames played one frame): a movie that
+# doesn't hold the cut's frames (SEQ010_020: 1001-1084) is passed over.
+sg.update("Version", light20["id"], {"sg_first_frame": 1001, "sg_last_frame": 1050})
+sg.update("Version", anim20["id"], {"sg_first_frame": 1001, "sg_last_frame": 1200})
+short = sg_edit.link_movies(sg, PID, newest, log=lambda *_: None)
+linked = dict((i["code"], (i.get("version") or {}).get("id")) for i in sg.find("CutItem", []))
+check("relink: the most finished movie that holds the cut's frames (anim over a short render)",
+      linked["SEQ010_020"] == anim20["id"])
+check("covers: known frames must hold the cut; unknown ones count",
+      sg_movies.covers({"sg_first_frame": 1001, "sg_last_frame": 1066}, (1075, 1140)) is False
+      and sg_movies.covers({}, (1075, 1140)) and sg_movies.covers({"sg_first_frame": 1001}, (1075, 1140)))
+sg.update("Version", light20["id"], {"sg_last_frame": 1200})
+sg_edit.link_movies(sg, PID, newest, log=lambda *_: None)
+
+# The shots' own frames (user 2026-12-14: "We aim to have every shot start
+# at 1001 but not every shot will"). SEQ010_020's clip is a movie recorded
+# in shotgridMovs as starting at 1075; SEQ010_030's has no record, so its
+# most finished Version's first frame (anim30, 980) is used; SEQ020_010 has
+# no movie: from 1001.
+sg.update("Version", anim30["id"], {"sg_first_frame": 980})
+edit_movies = tempfile.mkdtemp(prefix="shotgridMovs_")
+with open(os.path.join(edit_movies, "SEQ010_020.mp4"), "wb") as f:
+    f.write(b"clip")
+with open(os.path.join(edit_movies, "SEQ010_030.mp4"), "wb") as f:
+    f.write(b"another movie since")
+with open(os.path.join(edit_movies, sg_movies.RECORD), "w") as f:
+    json.dump({"SEQ010_020": {"version": anim20["id"], "code": anim20["code"], "size": 4,
+                              "first": 1075},
+               "SEQ010_030": {"version": 1, "size": 999, "first": 5}}, f)
+starts = sg_edit.clip_starts(sg, PID, ["SEQ010_020", "SEQ010_030", "SEQ020_010"], edit_movies)
+check("clip starts: the pulled movie's record, else the shot's newest movie, else 1001",
+      dict((c, (v["first"], (v["version"] or {}).get("id"))) for c, v in starts.items()) ==
+      {"SEQ010_020": (1075, anim20["id"]), "SEQ010_030": (980, anim30["id"]),
+       "SEQ020_010": (1001, None)})
+placed = sg_edit.place_cuts(sg_edit.plan_cuts(matched, shots, 24, picked), starts)
+got = [(i["code"], i["cut_item_in"], i["cut_item_out"], i["cut_item_duration"],
+        (i.get("version") or {}).get("id")) for i in placed[0]["items"]]
+check("cut points become the shot's own frames, each item on the movie it was cut with",
+      got == [("SEQ010_020", 1075, 1158, 84, anim20["id"]),
+              ("SEQ010_030", 980, 1027, 48, anim30["id"]),
+              ("SEQ020_010", 1006, 1029, 24, None)])
+sg_edit.place_cuts(placed, starts)
+check("placing twice doesn't add twice", placed[0]["items"][0]["cut_item_in"] == 1075)
 
 # ---------------------------------------------------------------------------
 # Pull movies for the edit

@@ -264,8 +264,11 @@ class FakeSG(object):
     def upload_playblast(self, *args, **kwargs):
         self.calls.append((args, kwargs))
         return {"id": 99}
+    updates = []
     def get_connection(self):
         return self
+    def update(self, entity_type, entity_id, data):
+        self.updates.append((entity_type, entity_id, data))
     def upload_thumbnail(self, entity_type, entity_id, path):
         self.thumbs.append((entity_type, entity_id, os.path.isfile(path)))
 rs.pub.newest_approved = lambda shot, task: False       # iterative: blue
@@ -347,6 +350,7 @@ rs.delete_version(cut["folder"])
 
 if has_rvio:
     FakeSG.thumbs[:] = []
+    FakeSG.updates[:] = []
     result = rs.publish(ctx, info["folder"], "first light", lookup=lookup, shotgrid=sg)
     check("a render publish gets the pipe's bordered thumbnail, on the Version and the Shot",
           FakeSG.thumbs == [("Version", 99, True), ("Shot", 7, True)])
@@ -373,6 +377,10 @@ if has_rvio:
                                      "Animation: 3 frame(s)" % info["render_id"]))
     check("marked published locally, with the ShotGrid id",
           rs.read_info(info["folder"])["published"]["sg_version_id"] == 99)
+    check("a render with gaps (1001, 1003, 1005) puts no frame range on its Version: "
+          "its movie doesn't play frame for frame",
+          rs.finished_frames(info) == [1001, 1003, 1005]
+          and not [u for u in sg.updates if "sg_first_frame" in u[2]])
     again = rs.publish(ctx, info["folder"], lookup=lookup, shotgrid=sg)
     check("publishing again (e.g. after a ShotGrid failure) reuses the H copy",
           again["sg_error"] is None and len(sg.calls) == 2)
@@ -501,6 +509,9 @@ if has_rvio:
     FakeSG.calls[:] = []
     FakeSG.thumbs[:] = []
     mo_pub = rs.publish(ctx, mo["folder"], "too dark", lookup=lookup, shotgrid=sg, movie_only=True)
+    check("a gap-free render (1001-1002): its movie's frames go on its Version (the edit's "
+          "cut points need them)",
+          ("Version", 99, rs.pub.movie_frame_fields(1001, 1002)) in sg.updates)
     check("movie only: no border (a test render stays plain, like shotSub)", FakeSG.thumbs == [])
     args, kwargs = FakeSG.calls[-1]
     check("movie only: nothing goes to H",

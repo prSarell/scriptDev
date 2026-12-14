@@ -130,6 +130,13 @@ If a rule here gets in the way of a fix, **stop and ask the project lead**
     a version is no use. A render upload that stopped (Maya closed) offers
     Restart, or Kill > Delete to take its frames off H
     (`hfs.take_back_folder`: only an unfinished, unpublished version).
+16. **A shot's frames are the ones the edit uses, wherever it starts.**
+    (Project lead, 2026-12-14: "We aim to have every shot start at 1001
+    but not every shot will.") pipingHot's edit publish turns the EDL's
+    cut points into the shot's own frames (the clip's first frame, from
+    its ShotGrid Version, plus the cut point); renderSub, Set Range, Build
+    and the caches use them by default, and the artist can override. No
+    tool assumes the cut starts at 1001. Spec §4q.
 
 ## Storage targets
 

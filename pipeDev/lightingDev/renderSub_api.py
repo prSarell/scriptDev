@@ -430,7 +430,7 @@ _SHOT_RANGES = {}       # shot folder -> (start, end) or None, asked once a sess
 
 def shotgrid_range(scene=None):
     """(start, end) of the open scene's shot from its edit on ShotGrid
-    (publishTool_anim.shotgrid_shot_range: the edit's length from 1001), or
+    (publishTool_anim.shotgrid_shot_range: the shot's own frames in the edit), or
     None (not a pipe shot, no edit range, ShotGrid not reachable)."""
     place = pub.pipe_place(scene or cmds.file(query=True, sceneName=True))
     if not place or place["kind"] != "shot":
@@ -2064,6 +2064,14 @@ def publish(ctx, folder, notes="", lookup=find_shot_and_task, shotgrid=None, run
                                  "movie_only": True, "frames": frames}
         info["published"]["sg_version_id"] = (version or {}).get("id")
         write_info(folder, info)
+        # The movie's frames, so the edit's cut points become the shot's own
+        # frames (pub.record_movie_frames). Only a gap-free render: a step
+        # or list render's movie doesn't play frame for frame.
+        ordered = sorted(frames)
+        if ordered and ordered == list(range(ordered[0], ordered[-1] + 1)):
+            problem = pub.record_movie_frames(sgc, version, ordered[0], ordered[-1])
+            if problem:
+                result.setdefault("warnings", []).append(problem)
         if not movie_only:
             # The pipe's blue (iterative) / green (Final) thumbnail border,
             # as the Publish window's; a movie-only test render stays plain.

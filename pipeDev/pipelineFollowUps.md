@@ -8,6 +8,34 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 
 ---
 
+## 2026-12-14: the shot's own frames from the edit (spec §4q)
+
+- [x] **SEQ010_170 rendered the wrong frames.** The edit used 1075-1140
+      (frames 74-139 of its movie) but the pipe only took the length from
+      1001, so renderSub rendered 1001-1066. Rule loosened (lead: "We aim to
+      have every shot start at 1001 but not every shot will"; PIPE_RULES 16,
+      principle 7). BUILT: movies record their frames on the Version; the
+      edit publish turns cut points into the shot's own frames; renderSub,
+      Set Range, Build and the caches use them.
+- [x] **dsc fixed the same day**: 24 Versions got first frames (render
+      records, published scenes' timelines), the pipe's 5 Cuts on project 91
+      moved to the shots' own frames and marked, 17 shots' cut fields. 170 in
+      edit v004 set to 1075-1140 by hand (v004 had 0-65 of the short render).
+      Now: 020 = 1017-1078, 040 = 1042-1145, 140 = 1042-1118, 050 = 1025-1173,
+      010 = 1001-1511.
+- [ ] **HAND TEST:** renderSub on 170 shows 1075-1140 "from the ShotGrid
+      edit"; render it, pull the movie, publish the edit: its log should list
+      170 as 1075-1140 (frames 0-65 of its movie).
+- [ ] **RV cut:** lead's Mac test after the change: the cut LOADED but played
+      one frame per shot. RV 2025 (`shotgrid_mode.mu`) numbers a streamed
+      movie from the Version's First Frame (frame 1 when empty, minus 1 when
+      "Movie Has Slate"), and plays each CutItem's in/out as those numbers.
+      Fixed: the 40 movies with no First Frame got 1001 (what the conversion
+      assumed); 170's item linked to its cam_v001 movie (holds 1001-1140) until
+      the 1075-1140 render; Relink now picks the most finished movie that
+      holds the cut's frames (`sg_movies.covers`). RETEST on the Mac, and the
+      website route.
+
 ## 2026-12-13 night: handover for tomorrow
 
 Working files (scripts, logs, comparison images) are kept in

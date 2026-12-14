@@ -501,6 +501,11 @@ SHOT_EDIT_FIELDS = (("cutIn", "sg_cut_in"), ("cutOut", "sg_cut_out"),
                     ("cutDuration", "sg_cut_duration"), ("cutOrder", "sg_cut_order"),
                     ("headIn", "sg_head_in"), ("tailOut", "sg_tail_out"))
 EDIT_NONE, EDIT_CUT, EDIT_SHOT = "none", "cut", "shot"
+# A Cut whose CutItems are in the shot's own frames (1075-1140), not the
+# frames of the movie the editor cut with (74-139): pipingHot's edit
+# publishes from 2026-12-14 (sg_edit.SHOT_FRAMES_MARK, the same text) put
+# this in the Cut's description. Older Cuts give only a length, from 1001.
+SHOT_FRAMES_MARK = "[shot frames]"
 
 
 def shot_edit_range(sg, shot):
@@ -511,14 +516,16 @@ def shot_edit_range(sg, shot):
                             [f for _, f in SHOT_EDIT_FIELDS]) or {}
     items = sg.find("CutItem", [["shot", "is", {"type": "Shot", "id": shot["id"]}]],
                     [f for _, f in EDIT_FIELDS] + ["cut", "cut.Cut.code",
-                                                   "cut.Cut.created_at"])
+                                                   "cut.Cut.created_at",
+                                                   "cut.Cut.description"])
     items = [i for i in items if i.get("cut") and i.get("cut.Cut.created_at")]
     found = {"source": EDIT_NONE, "cut": ""}
     if items:
         item = max(items, key=lambda i: i["cut.Cut.created_at"])
         found.update(source=EDIT_CUT, cut=item.get("cut.Cut.code") or "",
                      cutId=item["cut"]["id"],
-                     cutDate=item["cut.Cut.created_at"].isoformat(timespec="seconds"))
+                     cutDate=item["cut.Cut.created_at"].isoformat(timespec="seconds"),
+                     shotFrames=SHOT_FRAMES_MARK in (item.get("cut.Cut.description") or ""))
         fields = EDIT_FIELDS
         data = item
         for name, field in SHOT_EDIT_FIELDS:
@@ -542,6 +549,15 @@ def edit_range_warning(edit, start, end):
     if edit.get("source", EDIT_NONE) == EDIT_NONE:
         return ("ShotGrid has no edit range for this shot yet (no EDL/Cut with it), so "
                 "none was recorded on the camera.")
+    if edit.get("shotFrames") and edit.get("cutIn") is not None \
+            and edit.get("cutOut") is not None:
+        # The shot's own frames: a timeline with more is fine (handles, or
+        # a shot that doesn't start at 1001); one missing some isn't.
+        if start > edit["cutIn"] or end < edit["cutOut"]:
+            return ("The timeline is %d-%d but the edit (%s) uses frames %d-%d of this "
+                    "shot. Check the frame range." % (start, end, edit.get("cut") or "ShotGrid",
+                                                      edit["cutIn"], edit["cutOut"]))
+        return None
     length = end - start + 1
     if edit.get("cutDuration") and edit["cutDuration"] != length:
         return ("The timeline is %d frames (%d-%d) but the shot is %d frames in the edit "

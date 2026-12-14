@@ -2244,7 +2244,7 @@ The tools are developed side by side:
                 too (`pipe_frameStart`/`pipe_frameEnd`). A warning when the
                 timeline's length differs from `cutDuration` (lengths only:
                 EDL frames count from 0, Maya shots may start at 1001; how
-                they map is OPEN). On 2026-10-20 ShotGrid had three SEQ010
+                they map: DECIDED 2026-12-14, see §4q). On 2026-10-20 ShotGrid had three SEQ010
                 Cuts; EAP_010_010 is in none (EAP_010_140 is).
                 `publishTool_camera.shot_edit_range`; test
                 `test_cameraEditRange_mayapy`.
@@ -4565,6 +4565,45 @@ OPEN (ask the project lead):
 4. **Not yet tested:** Maya's viewport drawing UDIMs on a USD stage (hand
    test), the Mudbox `_u1_v1` file-node modes through USD export (USD only
    knows `<UDIM>`), and Houdini / Gaffer reading the published patterns.
+
+### 4q. The shot's own frames from the edit — DECIDED + BUILT (2026-12-14)
+
+The user (2026-12-14, after SEQ010_170 rendered 1001-1066 while the edit
+used 1075-1140): "We need to loosen that rule. We aim to have every shot
+start at 1001 but not every shot will. We want to save render time by only
+rendering the correct number of frames, however there are times when we
+need to over ride that like with 170 or 010." Then: "just build and fix it".
+
+- An EDL only says which frames *of a movie* the edit uses (74-139). Every
+  movie the pipe uploads now records its first/last frame on its Version
+  (`sg_first_frame`, `sg_last_frame`, `frame_count`, `frame_range`):
+  Publish's playblast (`publishTool_api.record_movie_frames`) and
+  renderSub's gap-free renders (a step/list render's movie isn't frame for
+  frame, so it records none).
+- pipingHot's edit publish adds the clip's first frame to the EDL's cut
+  points (`sg_edit.clip_starts`, `place_cuts`): the movie in the edit
+  software's `shotgridMovs` when `.pulled.json` still matches it (the pull
+  and Animation's publish write each movie's Version and first frame
+  there), else the shot's movie the pull would pick, else 1001. The
+  CutItems and the shots' `sg_cut_in/out` hold the shot's own frames
+  (1075-1140, ShotGrid's own convention), each CutItem is linked to the
+  movie it was cut with, and the Cut's description carries `[shot frames]`
+  (`SHOT_FRAMES_MARK`). The publish log lists each shot's frames.
+- renderSub, Set Range, Build and the caches use those frames
+  (`publishTool_anim.edit_shot_range`); a Cut without the mark still gives
+  only a length, counted from 1001. renderSub's Custom / Frame list stay
+  the override.
+- The camera publish's warning: with the shot's own frames, a longer
+  timeline is fine; one missing frames the edit uses warns.
+- Existing data fixed on dsc the same day: Versions' first frames from the
+  render records and the published scenes' timelines; the pipe's Cuts on
+  project 91 moved to the shot's own frames and marked.
+- RV plays a Cut the same way: each CutItem's in/out against its Version's
+  First Frame (RV 2025 `shotgrid_mode.mu`: a streamed movie starts at
+  `sg_first_frame`, frame 1 when it's empty). So every pipe movie needs its
+  First Frame (the 40 without one got 1001), and Relink links the most
+  finished movie that holds the cut's frames (`sg_movies.covers`), never a
+  shorter one (170's 66-frame render played one frame).
 
 ## 5. Context: what the existing tools assume
 

@@ -10,7 +10,8 @@ the edit picks up a new one without relinking:
 These are working copies and are replaced (ShotGrid keeps every version);
 H is never written. Publish saves its own movie to the Premiere folder
 under the same name. .pulled.json beside them records which ShotGrid
-Version each one is.
+Version each one is, and its first frame (Version.sg_first_frame), which
+the edit publish adds to the EDL's cut points (sg_edit.clip_starts).
 """
 
 import json
@@ -44,9 +45,27 @@ def department_of(version):
     return TASKS.get((version.get("sg_task") or {}).get("name"), OTHER)
 
 
-def pick(versions, which=MOST_FINISHED):
+def covers(version, frames):
+    """Whether a Version's movie holds these (first, last) shot frames, as
+    far as ShotGrid says (a movie whose frames aren't known counts)."""
+    if not frames:
+        return True
+    first, last = version.get("sg_first_frame"), version.get("sg_last_frame")
+    return not ((first is not None and first > frames[0])
+                or (last is not None and last < frames[1]))
+
+
+def pick(versions, which=MOST_FINISHED, frames=None):
     """The Version to pull from one shot's: the newest of the most finished
-    department with a movie, or the newest of one department. None if none."""
+    department with a movie, or the newest of one department. None if none.
+    frames (first, last): prefer a movie that holds those frames of the shot
+    (a cut's; 2026-12-14: SEQ010_170's 66-frame render of the wrong frames
+    played one frame in RV's cut), else the same pick without."""
+    if frames:
+        found = pick([v for v in versions if covers(v, frames)], which)
+        if found:
+            return found
+
     def newest(department):
         rows = [v for v in versions if v.get("sg_uploaded_movie")
                 and department_of(v) == department]
@@ -92,6 +111,20 @@ def _state(folder, record, shot, version):
     return OLD
 
 
+def record_entry(folder, record, shot):
+    """The record of the movie in the folder for this shot, if it's still
+    the one recorded (same size), else None: {"version", "code", "size",
+    "first"}."""
+    had = record.get(shot)
+    if not isinstance(had, dict):
+        return None
+    for ext in (".mp4", ".mov"):
+        path = os.path.join(folder, shot + ext)
+        if os.path.isfile(path) and had.get("size") == os.path.getsize(path):
+            return had
+    return None
+
+
 def sequence_of(shot):
     """The shot's sequence on ShotGrid, else the start of its name
     (SEQ010_010 -> SEQ010)."""
@@ -104,7 +137,8 @@ def plan(sg, project_id, folder, which=MOST_FINISHED):
     project = {"type": "Project", "id": project_id}
     shots = sg.find("Shot", [["project", "is", project]], ["code", "sg_status_list", "sg_sequence"])
     versions = sg.find("Version", [["project", "is", project], ["entity", "type_is", "Shot"]],
-                       ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at"])
+                       ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at",
+                        "sg_first_frame"])
     by_shot = {}
     for v in versions:
         by_shot.setdefault(v["entity"]["id"], []).append(v)
@@ -141,7 +175,8 @@ def pull(sg, rows, folder, log=print):
             os.replace(part, dest)
             record = read_record(folder)
             record[shot] = {"version": version["id"], "code": version["code"],
-                            "size": os.path.getsize(dest)}
+                            "size": os.path.getsize(dest),
+                            "first": version.get("sg_first_frame")}
             _write_record(folder, record)
         except Exception as e:      # noqa: BLE001 (reported; the other shots carry on)
             why = ("it's open in another program: close it there and pull again"

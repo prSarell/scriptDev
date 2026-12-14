@@ -1208,12 +1208,12 @@ def film_sequences(project_id, log):
 
 
 def publish_edit(project_id, h_root, film, login, edl, cuts, fps, project_file, title,
-                 update_shots, log):
+                 update_shots, movie_folder, log):
     sg = h_sync.connect()
     sg_owners.require_owner(sg, project_id, "publish an edit")
     return sg_edit.publish_edit(sg, project_id, h_root, film, login, edl, cuts, fps,
                                 project_file=project_file, title=title,
-                                update_shots=update_shots, log=log)
+                                update_shots=update_shots, movie_folder=movie_folder, log=log)
 
 
 def relink_movies(project_id, log):
@@ -1721,9 +1721,13 @@ class EditTab(FilmBoundTab):
                         ", and the shots' cut in/out" if self.update_shots.isChecked() else "")):
             return
         self.out.appendPlainText("\nPublishing...")
+        # Which movie each clip is: the edit software's shotgridMovs on scratch.
+        scratch = self.scratch.text().strip() or default_scratch()
+        movie_folder = os.path.normpath(sg_movies.movie_folder(
+            scratch, self.film, sg_edit.editor_for(project_file))) if scratch else None
         self.work(publish_edit, self.project_id, self.h_root, self.film, login, edl, cuts,
                   self.fps.value(), project_file, self.plan["title"],
-                  self.update_shots.isChecked(), done=self._published,
+                  self.update_shots.isChecked(), movie_folder, done=self._published,
                   say="Publishing the edit...")
 
     def relink(self):
@@ -1743,7 +1747,7 @@ class EditTab(FilmBoundTab):
         self.out.appendPlainText("Published %s." % names["base"])
         self.sequence.setCurrentIndex(0)        # the next edit's sequence is picked afresh
         self.status.setText("Published %s. Publish and renderSub now read these shots' "
-                            "ranges from it." % names["base"])
+                            "frames from it (listed below)." % names["base"])
         self.plan = None
         self._show_dest()
         self.update_buttons()

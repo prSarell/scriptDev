@@ -5,7 +5,8 @@ shots frame range to the range defined in shotgrid", on the mpAnim,
 mpLayout and mpLighting shelves; "range and time line").
 
 The range is the pipe's shot range everywhere else (caches, renderSub,
-Build): the shot's length in the edit on ShotGrid, from frame 1001
+Build): the shot's own frames in the edit on ShotGrid (spec 4q; an edit
+published before 2026-12-14 gives only a length, from frame 1001)
 (publishTool_anim.shotgrid_shot_range). It sets:
 
     the timeline      playback and animation start/end

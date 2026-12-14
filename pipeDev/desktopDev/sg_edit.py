@@ -19,10 +19,16 @@ desktop tool's job):
      the rule the movie pull uses), so RV plays the Cut (user 2026-12-09:
      it didn't; nothing was linked). Relink (link_movies) brings an
      existing Cut up to the newest movies without publishing again.
-Frames: source in/out as the EDL gives them (the shot movies start at 0,
-like the shots' existing cut fields); edit in/out count from 1 at the
-start of the edit. Clips that aren't shots (music, titles, slates) are
-listed and left out.
+Frames: the EDL gives the frames of each shot's movie the edit uses
+(74-139: the movies start at 0). The publish adds the movie's first frame
+(clip_starts: the pulled movie's record, else its ShotGrid Version) to
+get the shot's own frames (1075-1140), which the CutItems and the shots'
+cut fields hold (user 2026-12-14: "We aim to have every shot start at
+1001 but not every shot will"; renderSub renders just those). The Cut's
+description carries SHOT_FRAMES_MARK to say so: Cuts published before
+only give a length, which the pipe counts from 1001. Edit in/out count
+from 1 at the start of the edit. Clips that aren't shots (music, titles,
+slates) are listed and left out.
 """
 
 import os
@@ -35,6 +41,9 @@ import sg_movies
 EDITORS = {".prproj": "premiere", ".drp": "davinciResolve"}
 DEFAULT_EDITOR = "premiere"
 EDIT_CODE = "edit"
+# The same text as publishTool_camera.SHOT_FRAMES_MARK (Maya reads it).
+SHOT_FRAMES_MARK = "[shot frames]"
+FIRST_FRAME = 1001          # a movie whose first frame isn't known
 _TC = r"(\d{1,2}[:;.]\d{2}[:;.]\d{2}[:;.]\d{2})"
 _EVENT = re.compile(r"^\s*(\d+)\s+(\S+)\s+(\S+)\s+(C|D|W\d+|K\s*B?|K\s*O?)\s*(\d+)?\s+"
                     + r"\s+".join([_TC] * 4) + r"\s*$", re.IGNORECASE)
@@ -119,6 +128,64 @@ def plan_cuts(matched, shots, fps, sequence):
                       "timecode_edit_out_text": frames_tc(event["rec_out"], fps),
                       "clip": event.get("clip") or event.get("reel")})
     return [{"sequence": sequence, "items": items}]
+
+
+def clip_starts(sg, project_id, codes, folder=None):
+    """{shot code: {"first", "version", "how"}}: the first frame of each
+    shot's movie in the edit, which turns the EDL's cut points into the
+    shot's own frames. The movie in the edit software's shotgridMovs folder
+    when its record still matches it (the pull and Animation's publish
+    write it), else the shot's movie the pull would pick; a movie whose
+    first frame isn't known counts from FIRST_FRAME. version: the Version
+    ({type, id}) or None."""
+    codes = sorted(set(codes))
+    record = sg_movies.read_record(folder) if folder else {}
+    shots = sg.find("Shot", [["project", "is", {"type": "Project", "id": project_id}],
+                             ["code", "in", codes]], ["code"]) if codes else []
+    ids = dict((s["code"], s["id"]) for s in shots)
+    versions = sg.find("Version", [["entity", "in", [{"type": "Shot", "id": i}
+                                                     for i in ids.values()]]],
+                       ["code", "entity", "sg_task", "sg_uploaded_movie", "sg_first_frame"]
+                       ) if ids else []
+    by_id = dict((v["id"], v) for v in versions)
+    by_shot = {}
+    for v in versions:
+        by_shot.setdefault(v["entity"]["id"], []).append(v)
+    starts = {}
+    for code in codes:
+        had = sg_movies.record_entry(folder, record, code) if folder else None
+        version = by_id.get((had or {}).get("version")) if had else None
+        if had and had.get("first") is not None:
+            first, how = int(had["first"]), "the movie in the edit"
+        elif version and version.get("sg_first_frame") is not None:
+            first, how = int(version["sg_first_frame"]), "the movie in the edit"
+        else:
+            if not had:
+                version = sg_movies.pick(by_shot.get(ids.get(code), []))
+            if version and version.get("sg_first_frame") is not None:
+                first, how = int(version["sg_first_frame"]), "its newest movie on ShotGrid"
+            else:
+                first, how = FIRST_FRAME, "its movie's first frame isn't known: from %d" \
+                    % FIRST_FRAME
+        starts[code] = {"first": first, "how": how,
+                        "version": {"type": "Version", "id": version["id"]} if version else None}
+    return starts
+
+
+def place_cuts(cuts, starts):
+    """The cuts with each item's cut in/out moved from the movie's frames
+    to the shot's own (the movie's first frame added) and linked to that
+    movie's Version. Returns the cuts (changed in place)."""
+    for cut in cuts:
+        for item in cut["items"]:
+            start = starts.get(item["code"]) or {"first": FIRST_FRAME, "version": None}
+            if "movie_in" not in item:
+                item["movie_in"], item["movie_out"] = item["cut_item_in"], item["cut_item_out"]
+            item["cut_item_in"] = start["first"] + item["movie_in"]
+            item["cut_item_out"] = start["first"] + item["movie_out"]
+            if start.get("version"):
+                item["version"] = start["version"]
+    return cuts
 
 
 def shot_sequences(matched, shots):
@@ -235,8 +302,9 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
                 "duration": items[-1]["edit_out"] - items[0]["edit_in"] + 1,
                 "timecode_start_text": items[0]["timecode_edit_in_text"],
                 "timecode_end_text": items[-1]["timecode_edit_out_text"],
-                "description": "%s from %s (%s), files on H: %s" % (
-                    title or "Edit", login, os.path.basename(names["edl"]), names["folder"])}
+                "description": "%s from %s (%s), files on H: %s %s" % (
+                    title or "Edit", login, os.path.basename(names["edl"]), names["folder"],
+                    SHOT_FRAMES_MARK)}
         if seq.get("id"):
             data["entity"] = {"type": "Sequence", "id": seq["id"]}
         new = sg.create("Cut", data)
@@ -248,6 +316,8 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
                 "timecode_edit_in_text", "timecode_edit_out_text"))
             fields.update(project=project, cut={"type": "Cut", "id": new["id"]},
                           shot={"type": "Shot", "id": item["shot"]["id"]})
+            if item.get("version"):
+                fields["version"] = item["version"]
             batch.append({"request_type": "create", "entity_type": "CutItem", "data": fields})
         sg.batch(batch)
         try:
@@ -276,15 +346,22 @@ def record_cuts(sg, project_id, cuts, names, fps, title="", login="", update_sho
 
 def link_movies(sg, project_id, cuts, log=print):
     """Link each CutItem of these Cuts to its shot's most finished movie
-    (sg_movies.pick), so RV plays the Cut. Items already on that Version
+    that holds the item's frames (sg_movies.pick), so RV plays the Cut (RV
+    plays each item's cut in/out against the Version's First Frame). Items already on that Version
     are left alone; a shot with no movie stays a gap. A linked Version's
     local paths (frames / movie, written by publishes before 2026-12-09)
     are cleared: RV tries them before ShotGrid's movie, and they only
     exist on one machine. Returns {"linked": [shot], "current": [shot],
     "no_movie": [shot], "cleared": [version code]}."""
     items = sg.find("CutItem", [["cut", "in", [{"type": "Cut", "id": c["id"]} for c in cuts]]],
-                    ["code", "shot", "version", "cut_order"],
+                    ["code", "shot", "version", "cut_order", "cut", "cut_item_in",
+                     "cut_item_out"],
                     order=[{"field_name": "cut_order", "direction": "asc"}])
+    # In a Cut with the shots' own frames, each item gets a movie that holds
+    # them (sg_movies.pick frames=...); an older Cut's are the movie's frames.
+    own = set(c["id"] for c in sg.find(
+        "Cut", [["id", "in", [c["id"] for c in cuts]]], ["description"])
+        if SHOT_FRAMES_MARK in (c.get("description") or ""))
     shot_ids = sorted(set(i["shot"]["id"] for i in items if i.get("shot")))
     by_shot = {}
     if shot_ids:
@@ -292,12 +369,18 @@ def link_movies(sg, project_id, cuts, log=print):
                                      ["entity", "in", [{"type": "Shot", "id": sid}
                                                        for sid in shot_ids]]],
                          ["code", "entity", "sg_task", "sg_uploaded_movie", "created_at",
-                          "sg_path_to_frames", "sg_path_to_movie"]):
+                          "sg_path_to_frames", "sg_path_to_movie", "sg_first_frame",
+                          "sg_last_frame"]):
             by_shot.setdefault(v["entity"]["id"], []).append(v)
     result, updates = {"linked": [], "current": [], "no_movie": [], "cleared": []}, []
     for item in items:
         shot = (item.get("shot") or {}).get("name") or item["code"]
-        version = sg_movies.pick(by_shot.get((item.get("shot") or {}).get("id"), []))
+        frames = ((item["cut_item_in"], item["cut_item_out"])
+                  if (item.get("cut") or {}).get("id") in own
+                  and item.get("cut_item_in") is not None
+                  and item.get("cut_item_out") is not None else None)
+        version = sg_movies.pick(by_shot.get((item.get("shot") or {}).get("id"), []),
+                                 frames=frames)
         if not version:
             result["no_movie"].append(shot)
             continue
@@ -344,11 +427,22 @@ def newest_edit(sg, project_id):
 
 
 def publish_edit(sg, project_id, h_root, film, login, edl_path, cuts, fps, project_file=None,
-                 title="", update_shots=True, log=print):
+                 title="", update_shots=True, movie_folder=None, log=print):
     """Copy to H, then record on ShotGrid (H first, like the pipe's
-    publishes: a ShotGrid failure leaves the files on H and is reported)."""
+    publishes: a ShotGrid failure leaves the files on H and is reported).
+    movie_folder: the edit software's shotgridMovs, which says which movie
+    each shot's clip is (clip_starts)."""
     names = publish_names(h_root, film, login, edl_path, project_file)
+    starts = clip_starts(sg, project_id, [i["code"] for c in cuts for i in c["items"]],
+                         movie_folder)
+    place_cuts(cuts, starts)
     copy_to_h(names, edl_path, project_file, log=log)
+    log("The shots' frames in this edit:")
+    for cut in cuts:
+        for item in cut["items"]:
+            log("  %s: %d-%d (frames %d-%d of %s)" % (
+                item["code"], item["cut_item_in"], item["cut_item_out"], item["movie_in"],
+                item["movie_out"], starts[item["code"]]["how"]))
     record_cuts(sg, project_id, cuts, names, fps, title=title, login=login,
                 update_shots=update_shots, log=log)
     return names
