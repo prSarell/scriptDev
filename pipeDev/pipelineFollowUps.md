@@ -26,7 +26,8 @@ Status: **[ ]** to do · **[?]** needs your decision · **[x]** done
 - [ ] **HAND TEST:** renderSub on 170 shows 1075-1140 "from the ShotGrid
       edit"; render it, pull the movie, publish the edit: its log should list
       170 as 1075-1140 (frames 0-65 of its movie).
-- [ ] **RV cut:** lead's Mac test after the change: the cut LOADED but played
+- [x] **RV cut: HAND-TESTED 2026-12-14 on the lead's Mac ("tested perfectly"),
+      after the First Frame fix below.** Lead's first Mac test after the change: the cut LOADED but played
       one frame per shot. RV 2025 (`shotgrid_mode.mu`) numbers a streamed
       movie from the Version's First Frame (frame 1 when empty, minus 1 when
       "Movie Has Slate"), and plays each CutItem's in/out as those numbers.
