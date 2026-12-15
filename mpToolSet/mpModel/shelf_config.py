@@ -68,4 +68,21 @@ BUTTONS = [
             "accessGen_ui.show()"
         ),
     },
+    {
+        "label": "Pipes",
+        "tooltip": "Pipes and Ducts: select a surface or some of its faces and cover it in pipes, electrical "
+                   "conduit or air conditioning ducts, with bends, supports, valves and vents. Select doors "
+                   "and windows with it to go round them, or a curve to follow it. Select some made earlier "
+                   "to change them.",
+        "icon": "iconModelPipes.png",
+        "command": (
+            "import importlib\n"
+            "for _n in ('panelGen_surface', 'panelGen_core', 'panelGen_api', 'panelGen_ui', 'modelKit_beams',\n"
+            "           'modelKit_plan', 'modelKit_scene', 'modelKit_ui', 'frameGen_core', 'frameGen_api',\n"
+            "           'pipeGen_route', 'pipeGen_core', 'pipeGen_api', 'pipeGen_ui'):\n"
+            "    importlib.reload(importlib.import_module(_n))\n"
+            "import pipeGen_ui\n"
+            "pipeGen_ui.show()"
+        ),
+    },
 ]

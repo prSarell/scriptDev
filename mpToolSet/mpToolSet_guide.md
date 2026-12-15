@@ -80,6 +80,23 @@ Adds ladders, stairs or scaffolding to any object, in building site, oil refiner
 - Sizes follow common practice so it looks right, but it isn't real engineering
 - It only keeps clear of the object you selected, not others nearby. Use **Position**, or pick fewer walls, to avoid them
 
+### Pipes and Ducts (WIP Testing)
+
+Runs pipes or air conditioning ducts over any surface: refinery pipes, cast iron, copper plumbing, electrical conduit, square or round ducts, and sci-fi. **1 Maya unit = 1 cm**, and objects modelled in metres are noticed and scaled.
+
+1. Select an object, or only the faces you want covered, then click **Create**. Your object is never changed
+2. Select its doors and windows (separate objects) at the same time and the pipes go round them
+3. Pick a **Style**. **Where** chooses walls, roofs and floors, or ceilings. **Runs** and **Side by side** set how many
+4. To decide the route yourself, draw a curve near the surface and select both, or select the curve later and click **Add selected curve, or objects to go round**
+5. **Size** sets the thickness, spacing and bends. **Parts** has joints, clamps, valves, vents and branches. For ducts, **Start at an air con unit** adds the unit on the roof
+6. To change some you made earlier, select them in the scene or choose them in the **Editing** list
+
+**Tips**
+- Don't like the layout? Change **Seed**
+- Pipes carry on round the corners of a building, but not from a wall onto a roof
+- If it says some runs had no room, use a smaller **Size**, fewer **Runs**, or less **Keep from edges**
+- Two sets made separately don't know about each other, so check where they cross
+
 ---
 
 ## mpRig Shelf

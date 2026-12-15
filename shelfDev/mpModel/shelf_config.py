@@ -23,6 +23,10 @@ FRAME_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_u
 ACCESS_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
                  "modelKit_beams", "modelKit_plan", "modelKit_scene", "modelKit_ui",
                  "accessGen_core", "accessGen_scaffold", "accessGen_api", "accessGen_ui")
+PIPE_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
+               "modelKit_beams", "modelKit_plan", "modelKit_scene", "modelKit_ui",
+               "frameGen_core", "frameGen_api",
+               "pipeGen_route", "pipeGen_core", "pipeGen_api", "pipeGen_ui")
 
 
 def _command(module, call, order=RELOAD_ORDER):
@@ -127,4 +131,15 @@ BUTTONS.append({
                "to change it.",
     "icon": "iconModelLadders.png",
     "command": _command("accessGen_ui", "show", ACCESS_RELOAD),
+})
+
+# Source: modelDev/pipeGen/ and modelDev/modelKit/ (user 2026-12-15).
+BUTTONS.append({
+    "label": "Pipes",
+    "tooltip": "Pipes and Ducts: select a surface or some of its faces and cover it in pipes, electrical "
+               "conduit or air conditioning ducts, with bends, supports, valves and vents. Select doors "
+               "and windows with it to go round them, or a curve to follow it. Select some made earlier "
+               "to change them.",
+    "icon": "iconModelPipes.png",
+    "command": _command("pipeGen_ui", "show", PIPE_RELOAD),
 })

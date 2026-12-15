@@ -153,6 +153,13 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       - Select one wall face and make scaffolding: only that wall gets it.
       - Select two vertices at different heights and click Create: the ladder joins them.
 
+- [ ] **H7 Pipes and Ducts.** Select the H5 shed with its door, click Pipes on the mpModel shelf and click Create. Try each Style.
+      Check:
+      - Pipes go round the corners of the shed and never cross the door.
+      - Set Where to Roofs and floors, Style to square duct, and turn on Start at an air con unit.
+      - Draw a curve along a wall, select it and click "Add selected curve": the pipes follow it.
+      - Clicking another set, then back, switches the sliders. Undo steps back cleanly.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.
