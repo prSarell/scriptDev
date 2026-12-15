@@ -62,6 +62,7 @@ def clean(params):
         p[key] = min(max(float(p[key]), 0.0), 1.0)
     for key in ('gap', 'bevel', 'overlap', 'endLap', 'waveDepth', 'winGap'):
         p[key] = max(float(p[key]), 0.0)
+    p['original'] = 'auto' if p['original'] == 'hide' else p['original']
     p['missing'] = min(max(float(p['missing']), 0.0), 100.0)
     p['winLevel'] = min(max(float(p['winLevel']), 0.0), 100.0)
     p['cornerAngle'] = min(max(float(p['cornerAngle']), 5.0), 90.0)
@@ -71,6 +72,8 @@ def clean(params):
     p['detail'] = min(max(int(p['detail']), 0), 2)
     for key, top in (('winCount', 200), ('winRows', 50), ('panesX', 30), ('panesY', 30)):
         p[key] = min(max(int(p[key]), 1), top)
+    p['bevelSteps'] = min(max(int(p['bevelSteps']), 1), 12)
+    p['vents'] = min(max(int(p['vents']), 0), core.MAX_PANELS)
     p['seed'] = max(int(p['seed']), 0)
     return p
 
@@ -508,7 +511,9 @@ def describe(params, info):
     bits.append('{:,} faces'.format(info['faces']))
     line = ',  '.join(bits)
     if not info['keep']:
-        line += '.  The original is hidden'
+        line += '.  Your original is hidden behind them'
+    if params['style'] == 'scifi' and info['vents'] < params['vents']:
+        line += '.  Only %d vent%s fitted' % (info['vents'], '' if info['vents'] == 1 else 's')
     if info['skipped']:
         line += '.  Left out %d narrow piece%s of the surface' % (info['skipped'], '' if info['skipped'] == 1 else 's')
     return line

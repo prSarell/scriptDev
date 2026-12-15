@@ -31,14 +31,16 @@ Builds ropes, cables and chains. **1 Maya unit = 1 cm**, so a length of 1000 is 
 Covers any surface in panels: sci-fi plating, riveted steel plates, shipping container sides, corrugated iron or flat panels. It can also cut in rows of windows. **1 Maya unit = 1 cm**.
 
 1. Select an object, a NURBS surface or just some faces, then click **Create**
-2. Pick a **Style**, then move any slider and the model updates. For corrugated iron, **Side overlap** and **End overlap** set how far the sheets lap
+2. Pick a **Style**, then move any slider and the model updates. For corrugated iron, **Side overlap** and **End overlap** set how far the sheets lap. Sci-fi plating has a **Vents** slider for how many you want, down to none. **Bevel roundness** rounds off the panel edges
 3. **Bolts & trims** adds rivets, bolts or screws, corner trims and steel beams
-4. **Wear** adds dents, bends and lifted corners, and makes the panels messy or drops some out
-5. **Windows** adds factory, arched, porthole, sci-fi or sawtooth roof windows. Your original object is hidden while there are windows, never deleted
+4. **Wear** adds dents, bends and lifted corners, and makes the panels messy or drops some out. The layout stays the same
+5. **Windows** adds factory, arched, porthole, sci-fi or sawtooth roof windows. For windows without panels, set **Style** to **No panels (windows only)**
 6. To panel something else, select it and click **Create** again
 7. To change panels you made earlier, select them in the scene or choose them in the **Editing** list. To move the ones you were just editing on to another surface, select it and click **Move to selection**
 
 **Tips**
+- The panels take the place of your original object, so thicker panels don't make it bigger. The original is hidden, never deleted. To build outwards from it instead, change **Original surface** on the Model tab
+- **UVs:** nothing overlaps, and everything is at real size (1 UV = 1 metre), so the layout runs outside 0-1. Pack it yourself, or choose the 0-1 option on the Model tab
 - If you edit or move the original object, nudge a slider and the panels follow it. Don't delete it while you still want to make changes
 - If the panels appear on the inside, tick **Other side of the surface** on the Panels tab
 - Small props get a small **Scale** automatically. Raise or lower it to resize everything together

@@ -220,6 +220,8 @@ class PanelGenUI(QtWidgets.QDialog):
         self._add(form, 'thickness', 'Thickness', _Number(0.05, 20, 2, curve=2.0, limit=500))
         self._add(form, 'gap', 'Gap', _Number(0, 10, 2, curve=1.6, limit=200))
         self._add(form, 'bevel', 'Bevel', _Number(0, 5, 2, curve=1.6, limit=100))
+        self._add(form, 'bevelSteps', 'Bevel roundness', _Number(1, 8, 0, suffix='', limit=12, tip=(
+            'How many faces go round each bevelled edge. 1 is a plain chamfer, 3 or more looks smooth')))
         self._add(form, 'overlap', 'Side overlap', _Number(0, 60, 1, curve=1.6, limit=1000))
         self._add(form, 'endLap', 'End overlap', _Number(0, 100, 1, curve=1.6, limit=1000, tip=(
             'How far each row of sheets comes down over the one below')))
@@ -227,7 +229,9 @@ class PanelGenUI(QtWidgets.QDialog):
         self._add(form, 'waveDepth', 'Wave depth', _Number(0, 15, 1, curve=1.6, limit=500))
         self._add(form, 'stagger', 'Stagger', _Percent('In line', 'Like bricks'))
         self._add(form, 'vary', 'Randomness', _Percent('Regular', 'Random', tip='How much the panel sizes and depths vary'))
-        self._add(form, 'extras', 'Extra detail', _Percent('Plain', 'Busy', tip='Vents, hatches, pipes and equipment'))
+        self._add(form, 'extras', 'Extra detail', _Percent('Plain', 'Busy', tip='Hatches, pipes, equipment and raised plates'))
+        self._add(form, 'vents', 'Vents', _Number(0, 60, 0, suffix='', curve=1.6, limit=999, tip=(
+            'How many, over the whole object. 0 for none')))
         seed = _Whole(1, 99999)
         shuffle = QtWidgets.QPushButton('Try another')
         shuffle.setToolTip('Same settings, a different roll of the dice')
@@ -284,8 +288,9 @@ class PanelGenUI(QtWidgets.QDialog):
         self._add(form, 'detail', 'Detail', _Choice([(0, 'Low'), (1, 'Medium'), (2, 'High')]))
         self._add(form, 'uvMode', 'UVs', _Choice(list(core.UV_MODES.items())))
         self._add(form, 'original', 'Original surface', _Choice([
-            ('auto', 'Hide it if there are windows'), ('keep', 'Keep it'), ('hide', 'Hide it')], tip=(
-                'It is never changed or deleted. Hidden, it is replaced by a plain skin behind the panels')))
+            ('auto', 'Hide it: panels take its place'), ('keep', 'Keep it: panels sit on top')], tip=(
+                'It is never changed or deleted. Hidden, the panels stay inside its size, however thick\n'
+                'they are. Kept, they are built outwards from it')))
         self._add(form, 'cornerAngle', 'Corner angle', _Number(5, 90, 0, suffix=' deg', tip=(
             'Edges sharper than this count as corners, where panels stop and trims go')))
         self._add(form, 'separate', '', _Check('Each panel a separate object', 'For breaking things apart. Slower to update'))
@@ -346,9 +351,9 @@ class PanelGenUI(QtWidgets.QDialog):
         paned = glazed
         show = dict(
             width=panels, height=panels, thickness=panels, gap=style in ('scifi', 'plates', 'flat'),
-            bevel=style in ('scifi', 'plates', 'flat'), overlap=style in ('iron', 'plates'), endLap=style == 'iron',
+            bevel=style in ('scifi', 'plates', 'flat'), bevelSteps=style in ('scifi', 'plates', 'flat') and v['bevel'] > 0, overlap=style in ('iron', 'plates'), endLap=style == 'iron',
             waveWidth=waves, waveDepth=waves, stagger=panels and style != 'container', vary=panels and style != 'container',
-            extras=style == 'scifi', doors=style == 'container',
+            extras=style == 'scifi', vents=style == 'scifi', doors=style == 'container',
             fixing=panels, fixSize=panels and v['fixing'] != 'none', fixSpacing=panels and v['fixing'] != 'none',
             trim=panels, trimWidth=panels and (v['trim'] or v['doors']), ribs=panels, ribSpacing=panels and v['ribs'],
             ribSize=panels and v['ribs'], dents=v['wear'] > 0, bends=v['wear'] > 0, lifted=v['wear'] > 0 and style != 'container',

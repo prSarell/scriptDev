@@ -132,7 +132,9 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
 - [ ] **H4 Panels.** In a new scene, select a cube about 600 wide, click Panels on the mpModel shelf and click Create. Try each Style, then Wear, then each kind of window. Repeat on a cylinder and on a few picked faces.
       Check:
       - The model updates in place as sliders move, and undo steps back cleanly.
-      - With windows on, the original is hidden and you can see through the openings. Setting Windows to None brings it back.
+      - The original is hidden, and thicker panels don't make the object bigger. With windows on, you can see through the openings.
+      - Moving Wear keeps the same panels in the same places. Vents at 0 removes them all.
+      - In the UV Editor, nothing overlaps.
       - Move or edit the original, then nudge a slider: the panels follow it.
       - After saving and reopening, selecting them picks their settings up again.
       - Panel a second object. Selecting either set switches the sliders to it and leaves the other alone.

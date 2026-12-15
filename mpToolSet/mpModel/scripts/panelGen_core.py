@@ -4,6 +4,7 @@ No Maya in here, only numpy. build(params, surface) gives {part: Mesh}.
 Everything is drawn flat on a patch, in real cm round each panel's middle,
 then panelGen_surface lifts it all on to the surface in one go.
 """
+import functools
 import math
 
 import numpy as np
@@ -44,7 +45,8 @@ WINDOWS = {
     'sawtooth': dict(label='Sawtooth roof lights', width=350, height=180, gap=0, panesX=6, panesY=3, frame=6, bar=2.2),
 }
 WINDOW_ORDER = ['none', 'factory', 'arched', 'porthole', 'viewport', 'sawtooth']
-UV_MODES = {'tile': 'Tiling (1 UV = 1 metre)', 'unique': 'Unique (no overlaps, 0-1)'}
+UV_MODES = {'spread': 'No overlaps, real size (1 UV = 1 metre)', 'unique': 'No overlaps, each part fills 0-1',
+            'tile': 'Tiling, pieces overlap (1 UV = 1 metre)'}
 
 # what a style or window type sets when you pick it
 STYLE_KEYS = ('width', 'height', 'thickness', 'gap', 'bevel', 'stagger', 'vary', 'extras', 'overlap', 'endLap',
@@ -55,11 +57,11 @@ WINDOW_KEYS = dict(winWidth='width', winHeight='height', winGap='gap', panesX='p
 DEFAULTS = dict(
     {k: STYLES['scifi'][k] for k in STYLE_KEYS},
     style='scifi', cornerAngle=40.0, flip=False, turn=False, scale=1.0, seed=1,
-    messy=0.0, missing=0.0, wear=0.0, dents=0.6, bends=0.5, lifted=0.5,
+    bevelSteps=1, vents=8, messy=0.0, missing=0.0, wear=0.0, dents=0.6, bends=0.5, lifted=0.5,
     ribs=False, ribSpacing=300.0, ribSize=16.0, doors=False,
     window='none', winFill=True, winCount=3, winRows=1, winLevel=50.0, winGlass=True, winOpen=0.0,
     winBroken=0.0,
-    detail=1, uvMode='tile', separate=False, original='auto',
+    detail=1, uvMode='spread', separate=False, original='auto',
     **{k: WINDOWS['factory'][v] for k, v in WINDOW_KEYS.items()})
 
 
@@ -120,8 +122,9 @@ def join(meshes):
                 np.concatenate([m.piece + o for m, o in zip(meshes, po)]))
 
 
-def pack_uvs(mesh):
-    """Every UV shell in its own space, filling 0-1, all at one scale."""
+def pack_uvs(mesh, fill=True):
+    """Every UV shell in its own space, all at one scale. fill squeezes the lot into 0-1;
+    without it they keep their size and which way up they are."""
     owner = np.repeat(np.arange(mesh.faces), mesh.counts)
     start = np.cumsum(mesh.counts) - mesh.counts
     first = mesh.uv_conn[start][owner]
@@ -132,7 +135,7 @@ def pack_uvs(mesh):
     np.minimum.at(lo, shell, mesh.uvs)
     np.maximum.at(hi, shell, mesh.uvs)
     size = hi - lo
-    tall = size[:, 1] > size[:, 0]                      # lay them all on their side
+    tall = (size[:, 1] > size[:, 0]) & fill             # lay them all on their side
     uv = mesh.uvs - lo[shell]
     spin = tall[shell]
     uv[spin] = np.stack([size[shell[spin], 1] - uv[spin, 1], uv[spin, 0]], 1)
@@ -164,7 +167,7 @@ def pack_uvs(mesh):
     for k, end, y in rows(b)[0]:
         at[order[k:end], 0] = gap + run[k:end] - run[k]
         at[order[k:end], 1] = y
-    out = Mesh(mesh.verts, mesh.counts, mesh.conn, (uv + at[shell]) / b, mesh.uv_conn, mesh.piece)
+    out = Mesh(mesh.verts, mesh.counts, mesh.conn, (uv + at[shell]) / (b if fill else 1.0), mesh.uv_conn, mesh.piece)
     return out
 
 
@@ -322,6 +325,30 @@ def outward(xy):
     return (n + m) / np.maximum(1 + (n * m).sum(1), 0.35)[:, None]
 
 
+def inset(xy, by):
+    """Get a closed loop ready to be moved in by this much. Sides too short to survive
+    are merged. Returns the loop, and how far it can really go."""
+    while by > 0 and len(xy) > 3:
+        d = np.roll(xy, -1, 0) - xy
+        size = np.maximum(np.linalg.norm(d, axis=1), 1e-12)
+        u = d / size[:, None]
+        before = np.roll(u, 1, 0)
+        # how much each corner eats into the sides next to it
+        eats = cross2(before, u) / np.maximum(1 + (before * u).sum(1), 0.05)
+        loses = (eats + np.roll(eats, -1)) * by
+        over = loses / size
+        k = int(np.argmax(over))
+        if over[k] <= 0.9:
+            return xy, by
+        if size[k] > 1.5 * by:
+            return xy, by * 0.9 / over[k]
+        j = (k + 1) % len(xy)
+        xy = xy.copy()
+        xy[k] = (xy[k] + xy[j]) / 2
+        xy = np.delete(xy, j, 0)
+    return xy, by
+
+
 def loop_edges(xy):
     return np.stack([xy, np.roll(xy, -1, 0)], 1)
 
@@ -410,9 +437,13 @@ class _Sheet(object):
         self.keepouts = []
         self.step = patch.step((15.0, 10.0, 6.0)[job.p['detail']])
         self.edges = patch.outline_pieces(shrink if shrink is not None else np.zeros(len(patch.edge_uv)))
-        self.raise_by, rise = patch.sunk() if job.keep else (0.0, 0.0)
-        self.raise_by += job.room
-        self.low = low - rise - self.raise_by             # where the sides of panels stop
+        if job.keep:                                      # the panels sit on top of the surface
+            self.raise_by, rise = patch.sunk()
+            self.raise_by += job.room
+            self.low = low - rise - self.raise_by         # where the sides of panels stop
+        else:                                             # they take its place: thickness goes inwards
+            self.raise_by = -_face(job.p)
+            self.low = low - job.room
         self.eps = 1e-4 * float(patch.size.max())
 
     def bucket(self, part):
@@ -485,10 +516,10 @@ class _Sheet(object):
         if state == 'out':
             return False
         if state == 'in' and loop is None and holes is None:
-            gx, gy = xs.copy(), ys.copy()
-            if bevel:
-                gx[0], gx[-1], gy[0], gy[-1] = x0 + bevel, x1 - bevel, y0 + bevel, y1 - bevel
-                gx, gy = np.maximum.accumulate(gx), np.maximum.accumulate(gy)
+            gx, gy = xs, ys
+            if bevel:                                      # only the lines that are still on top
+                gx, gy = (np.concatenate([[a + bevel], g[(g > a + 1.3 * bevel) & (g < b - 1.3 * bevel)], [b - bevel]])
+                          for a, b, g in ((x0, x1, xs), (y0, y1, ys)))
             top = np.stack([np.tile(gx, len(gy)), np.repeat(gy, len(gx))], 1)
             conn, rim = _grid(len(gx) - 1, len(gy) - 1)
             self._raise(part, frame, top, np.full(len(conn) // 4, 4), conn, [rim], hi, lo, bevel, shape, under, wear)
@@ -498,32 +529,43 @@ class _Sheet(object):
         else:
             a, b = frame.local(self.edges), frame.local(self.holes)
         simple = shape is None and len(xs) == 2 and len(ys) == 2 and fine >= BIG and not (wear and wear.bumps)
-        cut = region(rect, a, b, () if simple else xs[1:-1], () if simple else ys[1:-1])
+        if not simple and not bevel:
+            cut = region(rect, a, b, xs[1:-1], ys[1:-1])
+        else:                                             # the bare outline first, then move it in for the bevel
+            cut = region(rect, a, b)
+            if cut is None:
+                return False
+            loops = [simplify(cut[0][r]) for r in rims(cut[1]) if len(r) > 2]
+            loops = [(q, cross2(q, np.roll(q, -1, 0)).sum() / 2) for q in loops if len(q) > 2]
+            good = []
+            for q, ar in loops:
+                round_ = np.linalg.norm(np.roll(q, -1, 0) - q, axis=1).sum()
+                if ar > 0 and 2 * ar / round_ < max(0.5 * bevel, 0.01 * (x1 - x0), 1e-3):
+                    continue                              # a sliver
+                if ar > 0:
+                    bevel = min(bevel, 0.4 * ar / round_)
+                good.append((q, ar))
+            if not any(ar > 0 for _, ar in good):
+                return False
+            good = [(q, ar) + inset(q, bevel) for q, ar in good]
+            bevel = min(g[3] for g in good)
+            tops = [q - outward(q) * bevel for _, _, q, _ in good]
+            if simple and min(g[1] for g in good) > 0:
+                for top in tops:
+                    self._raise(part, frame, top, np.array([len(top)]), np.arange(len(top)), [np.arange(len(top))],
+                                hi, lo, bevel, None, under, wear)
+                return True
+            cut = region(rect, np.concatenate([loop_edges(q) for q in tops]), None,
+                         () if simple else xs[1:-1], () if simple else ys[1:-1])
         if cut is None:
             return False
         pts, faces = cut
-        done = False
-        if simple:
-            loops = [pts[r] for r in rims(faces)]
-            area = [cross2(q, np.roll(q, -1, 0)).sum() / 2 for q in loops]
-            if min(area) > 0:
-                for q, ar in zip(loops, area):
-                    q = simplify(q)
-                    side = np.linalg.norm(np.roll(q, -1, 0) - q, axis=1)
-                    if len(q) < 3 or 2 * ar / side.sum() < max(0.5 * bevel, 0.01 * (x1 - x0), 1e-3):
-                        continue                          # a sliver
-                    b = min(bevel, 0.3 * side.min(), 0.4 * ar / side.sum())
-                    top = q - outward(q) * b
-                    self._raise(part, frame, top, np.array([len(q)]), np.arange(len(q)), [np.arange(len(q))],
-                                hi, lo, b, None, under, wear)
-                    done = True
-                return done
         around = rims(faces)
         area = sum(cross2(pts[r], np.roll(pts[r], -1, 0)).sum() / 2 for r in around)
         if area < 0.004 * (x1 - x0) * (y1 - y0):
             return False
         self._raise(part, frame, pts, np.array([len(f) for f in faces]), np.concatenate([np.array(f) for f in faces]),
-                    [np.array(r) for r in around if len(r) > 2], hi, lo, 0.0, shape, under, wear)
+                    [np.array(r) for r in around if len(r) > 2], hi, lo, bevel, shape, under, wear)
         return True
 
     def _raise(self, part, frame, top, counts, conn, loops, hi, lo, bevel, shape, under, wear):
@@ -531,49 +573,91 @@ class _Sheet(object):
         h = np.full(len(top), float(hi))
         if shape is not None:
             h = h + shape(top[:, 0], top[:, 1])
-        pts = [np.column_stack([top, h])]
-        tex = [top]
-        cs, cn = [counts], [conn]
-        n = len(top)
+        pts, tex = [np.column_stack([top, h])], [top]
+        cs, cn, tn = [counts], [conn], [conn]
+        n = nt = len(top)
         deep = h - under if under is not None else np.full(len(top), float(lo))
+        steps = int(self.job.p['bevelSteps']) if part in ('panels', 'accents') else 1
+        turn = np.arange(1, steps + 1) * (math.pi / 2 / steps)
+        chord = 2 * math.sin(math.pi / 4 / steps) * bevel  # along each facet of the bevel
+        span = np.ptp(top, axis=0).max()
+        beside = top[:, 0].max() + 0.05 * span
+        remap = np.arange(len(top))                        # where the underside joins the sides
         for rim in loops:
-            xy = top[rim]
+            xy, m = top[rim], len(rim)
             out = outward(xy)
-            levels = [(bevel, h[rim] - bevel, bevel * 1.4142), (bevel, deep[rim], bevel * 1.4142)] if bevel else \
-                [(0.0, deep[rim], 0.0)]
-            above, m = rim, len(rim)
-            for step, height, flat in levels:
-                below = np.arange(m) + n
-                drop = np.abs(h[rim] - bevel - height) if len(levels) > 1 else np.abs(h[rim] - height)
+            levels = [(bevel * math.sin(a), h[rim] - bevel * (1 - math.cos(a)), np.full(m, (k + 1) * chord))
+                      for k, a in enumerate(turn)] if bevel else []
+            start = levels[-1] if bevel else (0.0, h[rim], np.zeros(m))
+            levels.append((start[0], deep[rim], start[2] + np.abs(start[1] - deep[rim])))
+            # sides of a simple shape fold out flat all round it. Any others would land on
+            # each other, so they become a strip of their own
+            d = np.roll(xy, -1, 0) - xy
+            size = np.linalg.norm(d, axis=1)
+            bend = cross2(np.roll(d, 1, 0), d) > -1e-6 * size * np.roll(size, 1)
+            fans = bend.all() and cross2(xy, np.roll(xy, -1, 0)).sum() > 0
+            ring = np.arange(m)
+            if fans:
+                t_above = rim, np.roll(rim, -1)
+            else:
+                # in rows about as long as the panel, broken at corners where possible
+                deepest = levels[-1][2].max() + 0.05 * span
+                left, right, owner, at, x, row = [], [], [], [], 0.0, 0
+                for k in range(m):
+                    if not k or x + size[k] > span * 1.05 and x > 0:
+                        x, row = 0.0, row + bool(k)
+                        owner.append(k)
+                        at.append((0.0, row))
+                    left.append(len(at) - 1)
+                    x += size[k]
+                    owner.append((k + 1) % m)
+                    at.append((x, row))
+                    right.append(len(at) - 1)
+                left, right, owner, at = (np.array(q) for q in (left, right, owner, at))
+                strip = np.column_stack([beside + at[:, 0], top[:, 1].max() - at[:, 1] * deepest])
+                tex.append(strip)
+                t_above = left + nt, right + nt
+                nt += len(strip)
+            above = rim
+            for step, height, run in levels:
+                below = ring + n
                 pts.append(np.column_stack([xy + out * step, height]))
-                tex.append(xy + out * (flat + drop)[:, None])
+                if fans:
+                    tex.append(xy + out * run[:, None])
+                    t_below = ring + nt, np.roll(ring, -1) + nt
+                    nt += m
+                else:
+                    tex.append(strip - np.column_stack([np.zeros(len(strip)), run[owner]]))
+                    t_below = left + nt, right + nt
+                    nt += len(strip)
                 cs.append(np.full(m, 4))
                 cn.append(np.stack([above, below, np.roll(below, -1), np.roll(above, -1)], 1).reshape(-1))
+                tn.append(np.stack([t_above[0], t_below[0], t_below[1], t_above[1]], 1).reshape(-1))
                 n += m
-                above = below
+                above, t_above = below, t_below
+            if not fans:
+                beside += at[:, 0].max() + 0.05 * span
+            remap[rim] = above
         p, t = np.concatenate(pts), np.concatenate(tex)
-        cs, cn = np.concatenate(cs), np.concatenate(cn)
-        tc = None
+        cs, cn, tn = np.concatenate(cs), np.concatenate(cn), np.concatenate(tn)
         if under is not None:
             base = np.column_stack([top, deep])
-            start = np.cumsum(counts) - counts
-            back = np.concatenate([conn[s:s + c][::-1] for s, c in zip(start, counts)]) if len(set(counts.tolist())) > 1 \
+            at = np.cumsum(counts) - counts
+            back = np.concatenate([conn[s:s + c][::-1] for s, c in zip(at, counts)]) if len(set(counts.tolist())) > 1 \
                 else conn.reshape(-1, counts[0])[:, ::-1].reshape(-1)
-            # its sides are already there: join on to their bottom edge
-            remap = np.arange(len(top)) + n
-            at = len(top)
+            rimmed = np.zeros(len(top), bool)
             for rim in loops:
-                at += len(rim) * (2 if bevel else 1)
-                remap[rim] = np.arange(at - len(rim), at)
+                rimmed[rim] = True
+            remap = np.where(rimmed, remap, np.arange(len(top)) + n)
             size = t[:, 0].max() - t[:, 0].min()
-            tc = np.concatenate([cn, back + len(t)])
+            tn = np.concatenate([tn, back + len(t)])
             t = np.concatenate([t, np.column_stack([-top[:, 0] + size * 1.05 + 2 * top[:, 0].max(), top[:, 1]])])
             cn = np.concatenate([cn, remap[back]])
             cs = np.concatenate([cs, counts])
             used = np.unique(cn)
             p = np.concatenate([p, base])[used]
             cn = np.searchsorted(used, cn)
-        self.put(part, frame, p, t, cs, cn, tc, wear)
+        self.put(part, frame, p, t, cs, cn, tn, wear)
 
     def put(self, part, frame, p, t, counts, conn, tconn=None, wear=None):
         if wear:
@@ -690,7 +774,7 @@ def fixing_mesh(sheets, kind, job):
         return None
     p, n, x, r, uv = (np.concatenate(a) for a in (spots, ups, sides, radii, uvs))
     y = np.cross(n, x)
-    spin = job.rng.uniform(0, 2 * math.pi, len(p)) if kind != 'rivet' else np.zeros(len(p))
+    spin = job.dice(2).uniform(0, 2 * math.pi, len(p)) if kind != 'rivet' else np.zeros(len(p))
     x, y = x * np.cos(spin)[:, None] + y * np.sin(spin)[:, None], y * np.cos(spin)[:, None] - x * np.sin(spin)[:, None]
     k = len(p)
     verts = p[:, None] + r[:, None, None] * (v[None, :, :1] * x[:, None] + v[None, :, 1:2] * y[:, None] +
@@ -716,7 +800,9 @@ class _Job(object):
             self.p[k] = params[k] * params['scale']
         self.keep = keep
         self.rng = np.random.default_rng(params['seed'])
-        self.fixed = self.panels = self.windows = 0
+        self.fixed = self.panels = self.windows = self.worn = self.glazed = self.vents = 0
+        self.later = []
+        self.relief = 4.0 * params['scale']                # sci-fi details have their own depth, whatever the panels'
         # worn panels stand off the surface a little, so there's somewhere to dent to
         p = self.p
         knocks = p['wear'] * max(p['dents'], p['bends'])
@@ -728,36 +814,51 @@ class _Job(object):
         if self.panels > MAX_PANELS:
             raise PanelGenError('That needs more than {:,} panels. Make them bigger, or raise Scale.'.format(MAX_PANELS))
 
+    def dice(self, *key):
+        """Dice of their own for one job, so using them never changes anything else."""
+        return np.random.default_rng((self.p['seed'],) + key)
+
     def wear(self, w, h, room, loose=1.0, at=(0, 0)):
-        """Roll the dice for one panel. room is how far it can stray, in cm."""
-        p, rng = self.p, self.rng
-        roll = rng.random(12)
+        """What has happened to one panel. room is how far it can stray, in cm.
+
+        Everything is rolled every time, whatever the sliders say: they only set
+        how much of it shows. So more wear adds to what's there already.
+        """
+        p = self.p
+        self.worn += 1
+        rng = self.dice(1, self.worn)
+        roll, stray, lots = rng.random(16), rng.uniform(-1, 1, 5), rng.random((12, 7))
+        arrive = np.cumsum(rng.exponential(size=12))       # how worn it is when each dent turns up
         if roll[0] < p['missing'] / 100.0:
             return None
         messy, wear = p['messy'], p['wear']
         if messy == 0 and wear == 0:
             return False
-        far = math.hypot(w, h) / 2
-        stray = messy * room * loose
+        far, small = math.hypot(w, h) / 2, min(w, h)
         # two neighbours straying towards each other still only just meet
-        shift = (rng.uniform(-1, 1) * stray * 0.25, rng.uniform(-1, 1) * stray * 0.25)
-        spin = rng.uniform(-1, 1) * stray * 0.22 / far
-        tilt = rng.uniform(-1, 1, 2) * messy * min(p['thickness'] * 0.35, 0.02 * min(w, h)) / (max(w, h) / 2)
+        shift = tuple(stray[:2] * messy * room * loose * 0.25)
+        spin = stray[2] * messy * room * loose * 0.22 / far
+        tilt = stray[3:] * messy * min(p['thickness'] * 0.35, 1.2 * p['scale'], 0.02 * small) / (max(w, h) / 2)
         bumps = []
-        small = min(w, h)
-        for _ in range(rng.poisson(3.0 * wear * p['dents'])):
-            r = small * rng.uniform(0.06, 0.22)
-            bumps.append((rng.uniform(-0.42, 0.42) * w, rng.uniform(-0.42, 0.42) * h, r, r * rng.uniform(0.7, 1.5),
-                          rng.uniform(0, math.pi), r * rng.uniform(0.12, 0.35) * (0.4 + 0.6 * wear)))
-        if roll[1] < wear * p['bends'] * 1.2:              # a crease or bow right across
-            a = rng.uniform(-0.35, 0.35) + (math.pi / 2 if roll[2] < 0.5 else 0)
-            r = small * rng.uniform(0.12, 0.35)
-            bumps.append((rng.uniform(-0.3, 0.3) * w, rng.uniform(-0.3, 0.3) * h, r, 6 * max(w, h), a,
-                          r * rng.uniform(0.08, 0.3) * (0.4 + 0.6 * wear) * (1 if roll[3] < 0.75 else -0.6)))
+        much = 3.0 * wear * p['dents']
+        for k in np.flatnonzero(arrive < much):
+            x, y, r, long_, a, deep, _ = lots[k]
+            r = small * (0.06 + 0.16 * r)
+            grown = min((much - arrive[k]) / 0.8, 1.0)     # starts shallow
+            bumps.append(((x - 0.5) * 0.84 * w, (y - 0.5) * 0.84 * h, r, r * (0.7 + 0.8 * long_), a * math.pi,
+                          r * (0.12 + 0.23 * deep) * (0.4 + 0.6 * wear) * grown))
+        much = wear * p['bends'] * 1.2
+        if roll[1] < much:                                 # a crease or bow right across
+            a = (roll[7] - 0.5) * 0.7 + (math.pi / 2 if roll[2] < 0.5 else 0)
+            r = small * (0.12 + 0.23 * roll[8])
+            bumps.append(((roll[9] - 0.5) * 0.6 * w, (roll[10] - 0.5) * 0.6 * h, r, 6 * max(w, h), a,
+                          r * (0.08 + 0.22 * roll[11]) * (0.4 + 0.6 * wear) * (1 if roll[3] < 0.75 else -0.6) *
+                          min((much - roll[1]) / 0.2, 1.0)))
         corner = None
-        if roll[4] < wear * p['lifted'] * 0.9:
-            corner = (1 if roll[5] < 0.5 else -1, 1 if roll[6] < 0.5 else -1, rng.uniform(0.25, 0.6),
-                      small * rng.uniform(0.04, 0.22) * wear)
+        much = wear * p['lifted'] * 0.9
+        if roll[4] < much:
+            corner = (1 if roll[5] < 0.5 else -1, 1 if roll[6] < 0.5 else -1, 0.25 + 0.35 * roll[12],
+                      small * (0.04 + 0.18 * roll[13]) * wear * min((much - roll[4]) / 0.2, 1.0))
         return _Wear(shift, spin, tuple(tilt), bumps, corner, (w, h), at, self.room + 0.7 * p['thickness'])
 
 
@@ -905,10 +1006,17 @@ def panels_iron(sheet):
     under_row = None
     cover = max(int(round(p['width'] / p['waveWidth'])), 2)
     rows, _ = _rows(sheet, p['height'], p['vary'] * 0.5, job.rng)
+    domed = not sheet.patch.flat and sheet.patch.turn[1] > 0 and sheet.patch.kind != 'flat'
+    if not job.keep:                                       # line the outside up with the original
+        neat = t * 1.6 + depth * 0.02
+        climb = 0.0
+        if p['endLap'] and len(rows) > 2:
+            climb = max(2.2 * neat, neat + depth + 2 * t) if domed else 2.2 * neat
+        sheet.raise_by = -(t + depth + (neat if p['overlap'] else 0.0) + climb)
     for r in range(len(rows) - 1):
         us, _ = _columns(sheet, (rows[r] + rows[r + 1]) / 2, p['width'], p['stagger'] if r % 2 else 0.0)
         # on a dome each row has its own number of waves, so they can't nest
-        rough = r and (len(us) != under_row or not sheet.patch.flat and sheet.patch.turn[1] > 0 and sheet.patch.kind != 'flat')
+        rough = r and (len(us) != under_row or domed)
         drop = max(2.2 * rise, rise + depth + 2 * t) if rough else 2.2 * rise
         under_row = len(us)
         for c in range(len(us) - 1):
@@ -917,7 +1025,8 @@ def panels_iron(sheet):
             pitch = 2 * w / waves
             side = int(math.ceil(p['overlap'] / pitch - 0.25)) if p['overlap'] > 0 else 0
             end = p['endLap'] if r else 0.0
-            wear = job.wear(2 * w, 2 * h, 0.35 * pitch + 2.0 * p['scale'], at=(0, 0))
+            wear = job.wear(2 * w + side * pitch, 2 * h + end, 0.35 * pitch + 2.0 * p['scale'],
+                            at=(side * pitch / 2, -end / 2))
             if wear is None:
                 continue
             x, wave = _wave('sine', pitch, waves + side, p['detail'])
@@ -1053,12 +1162,13 @@ def panels_scifi(sheet):
             roll = rng.random(8)                           # always rolled, so sliders don't reshuffle
             if wear is None:
                 continue
-            level = t * (1.0 + p['vary'] * (0, 0, 0, 0.5, 0.9, -0.4)[int(roll[0] * 6)])
+            level = t + p['vary'] * job.relief * (0, 0, 0, 0.5, 0.9, -0.4 * min(t / job.relief, 1.0))[int(roll[0] * 6)]
+            sheet.dice = job.dice(3, job.worn)
             part = 'accents' if roll[1] < 0.16 else 'panels'
             status = sheet.status((a, b, f0.v + y0 / f0.sv, f0.v + y1 / f0.sv))
             size = min(w, h)
             loop = None
-            if status == 'in' and roll[2] < 0.35 * p['vary'] and size > 5 * g and not wear:
+            if status == 'in' and roll[2] < 0.35 * p['vary'] and size > 5 * g:
                 cut = size * (0.18 + 0.3 * roll[3])
                 which = [(True, False, True, False), (False, True, False, True), (True,) * 4, (False, False, True, True),
                          (False, True, False, False)][int(roll[4] * 5)]
@@ -1070,31 +1180,51 @@ def panels_scifi(sheet):
             job.count()
             if status != 'in':
                 continue
-            busy = roll[5] < p['extras'] * 0.85 and size > 6 * k
-            kind = roll[6]
-            if busy and kind < 0.24:
-                _vent(sheet, f, w, h, level, wear, roll[7])
-            elif busy and kind < 0.40:
-                _hatch(sheet, f, w, h, level, wear, roll[7])
-            elif busy and kind < 0.62:
-                _boxes(sheet, f, w, h, level, wear)
-            elif busy and kind < 0.74:
-                _pipes(sheet, f, w, h, level, wear)
-            elif busy:                                     # a second, smaller plate on top
-                i = size * (0.16 + 0.14 * roll[7])
-                q = None if loop is None else _cut_corners(w - i, h - i, size * 0.2, (True, False, True, False))
-                sheet.plate(part, f, (-w + i, w - i, -h + i, h - i), level + t * 0.4, bevel=p['bevel'] * 0.7, wear=wear,
-                            loop=q, clip=False, fine=_fine(job, 2 * w, 2 * h, wear))
-            if p['fixing'] != 'none' and loop is None and size > 4 * p['fixSize']:
-                inset = max(p['fixSize'] * 1.3, p['bevel'] * 2)
-                if not busy or kind >= 0.4:
-                    inset = min(inset, 0.12 * size + p['fixSize'] * 0.5)
-                sheet.fixings(f, _perimeter(w, h, inset, p['fixSpacing']), level, wear, clip=False)
+            # what goes on it waits until every panel is known, so the vents can be counted out
+            job.later.append((size > 6 * k, job.dice(6, job.worn).random(), functools.partial(
+                _scifi_detail, sheet, f, w, h, level, wear, roll, loop, part, sheet.dice)))
 
 
-def _vent(sheet, f, w, h, level, wear, roll):
+def _scifi_detail(sheet, f, w, h, level, wear, roll, loop, part, dice, vent):
+    """A vent, something else, or nothing much on one panel."""
+    job, p = sheet.job, sheet.job.p
+    sheet.dice = dice
+    size = min(w, h)
+    busy = not vent and roll[5] < p['extras'] * 0.7 and size > 6 * p['scale']
+    kind = roll[6]
+    if vent:
+        _vent(sheet, f, w, h, level, wear)
+    elif busy and kind < 0.21:
+        _hatch(sheet, f, w, h, level, wear)
+    elif busy and kind < 0.50:
+        _boxes(sheet, f, w, h, level, wear)
+    elif busy and kind < 0.66:
+        _pipes(sheet, f, w, h, level, wear)
+    elif busy:                                             # a second, smaller plate on top
+        i = size * (0.16 + 0.14 * roll[7])
+        q = None if loop is None else _cut_corners(w - i, h - i, size * 0.2, (True, False, True, False))
+        sheet.plate(part, f, (-w + i, w - i, -h + i, h - i), level + job.relief * 0.4, bevel=p['bevel'] * 0.7, wear=wear,
+                    loop=q, clip=False, fine=_fine(job, 2 * w, 2 * h, wear))
+    if p['fixing'] != 'none' and loop is None and size > 4 * p['fixSize']:
+        inset = max(p['fixSize'] * 1.3, p['bevel'] * 2)
+        if not vent and (not busy or kind >= 0.21):
+            inset = min(inset, 0.12 * size + p['fixSize'] * 0.5)
+        sheet.fixings(f, _perimeter(w, h, inset, p['fixSpacing']), level, wear, clip=False)
+
+
+def finish_scifi(job):
+    """Exactly as many vents as asked for, if there are panels for them. Each extra one
+    joins those already there."""
+    fits = sorted((score, k) for k, (big, score, _) in enumerate(job.later) if big)
+    chosen = {k for _, k in fits[:job.p['vents']]}
+    for k, (_, _, detail) in enumerate(job.later):
+        detail(vent=k in chosen)
+    job.vents, job.later = len(chosen), []
+
+
+def _vent(sheet, f, w, h, level, wear):
     """Louvred grille in a raised frame."""
-    k, t = sheet.job.p['scale'], sheet.job.p['thickness']
+    k, t = sheet.job.p['scale'], sheet.job.relief
     a, b = w * 0.72, h * 0.72
     if w > 2.2 * h:
         a = w * 0.5
@@ -1110,8 +1240,8 @@ def _vent(sheet, f, w, h, level, wear, roll):
                     shape=lambda _, q, Y=y, S=step: 0.3 * t * np.clip(0.5 - (q - Y) / S, 0, 1))
 
 
-def _hatch(sheet, f, w, h, level, wear, roll):
-    k, t = sheet.job.p['scale'], sheet.job.p['thickness']
+def _hatch(sheet, f, w, h, level, wear):
+    k, t = sheet.job.p['scale'], sheet.job.relief
     s = min(w, h)
     a, b = min(w, 1.5 * s) * 0.7, min(h, 1.5 * s) * 0.7
     c = 0.25 * min(a, b)
@@ -1130,7 +1260,7 @@ def _hatch(sheet, f, w, h, level, wear, roll):
 
 def _boxes(sheet, f, w, h, level, wear):
     """Small equipment boxes, never two in the same place."""
-    rng, t = sheet.job.rng, sheet.job.p['thickness']
+    rng, t = sheet.dice, sheet.job.relief
     cells = _split_cell(rng, -w * 0.86, w * 0.86, -h * 0.86, h * 0.86, min(w, h) * 0.22, 0.95)
     for x0, x1, y0, y1 in cells:
         r = rng.random(3)
@@ -1147,7 +1277,7 @@ def _boxes(sheet, f, w, h, level, wear):
 
 
 def _pipes(sheet, f, w, h, level, wear):
-    rng, t = sheet.job.rng, sheet.job.p['thickness']
+    rng, t = sheet.dice, sheet.job.relief
     long_x = w > h
     a, b = (w, h) if long_x else (h, w)                    # a runs along the pipes
     n = int(rng.integers(2, 5))
@@ -1249,8 +1379,17 @@ def ribs(sheet):
 
 def _top(p):
     """Highest the panels themselves get."""
-    return {'scifi': p['thickness'] * (1 + 0.9 * p['vary']), 'plates': 2 * p['thickness'], 'flat': p['thickness'],
-            'iron': p['waveDepth'] * (1.06 + 2.8 * min(p['messy'] + 0.6 * p['wear'] * max(p['bends'], p['dents']), 0.75)) + p['thickness'] * 5, 'container': p['waveDepth'] + p['thickness'], 'none': 0.0}[p['style']]
+    return {'scifi': p['thickness'] + 3.6 * p['scale'] * p['vary'], 'plates': 2 * p['thickness'], 'flat': p['thickness'],
+            'iron': p['waveDepth'] * 1.07 + p['thickness'] * 6.2, 'container': p['waveDepth'] + p['thickness'], 'none': 0.0}[p['style']]
+
+
+def _face(p):
+    """Height of the panels' outer face, which lines up with the original surface."""
+    if p['style'] == 'scifi':
+        return p['thickness']                              # raised ones stand proud by a set amount
+    if p['style'] == 'container' and p['trim']:
+        return _top(p) + 0.2 * p['trimWidth']              # set back inside its frame
+    return _top(p)
 
 
 def backing(sheet):
@@ -1263,7 +1402,7 @@ def backing(sheet):
         if patch.poles[key]:                               # the pole itself is under a round plate
             end = _rows(sheet, sheet.job.p['height'], 0.0, np.random.default_rng(0))[1][key]
             rect = rect[:2 + key] + (end,) + rect[3 + key:]
-    sheet.plate('backing', f, rect, -sheet.raise_by, under=1.0 * k)
+    sheet.plate('backing', f, rect, sheet.low, under=1.0 * k)
 
 
 # ── windows ──────────────────────────────────────────────────────────────────
@@ -1341,11 +1480,13 @@ def cut_openings(sheet, windows):
 
 
 def build_window(sheet, f, loop):
-    job, p, rng = sheet.job, sheet.job.p, sheet.job.rng
+    job, p = sheet.job, sheet.job.p
+    job.glazed += 1
+    rng = job.dice(4, job.glazed)
     style, fw, bar = p['window'], p['winFrame'], p['winBar']
     w, h = np.abs(loop).max(0)
     top = _top(p)
-    deep = -max(2.0 * fw, 0.0) - sheet.raise_by
+    deep = min(-2.0 * fw - sheet.raise_by, sheet.low - 1.5 * p['scale'])
     fine = sheet.along(loop, f)
     face = top + {'viewport': 0.55, 'porthole': 0.5}.get(style, 0.3) * fw
     if style == 'viewport':                                # a thick, sloping surround
@@ -1401,6 +1542,7 @@ def build_window(sheet, f, loop):
     thick = 0.4 * p['scale']
     for i in range(len(xs) - 1):
         for j in range(len(ys) - 1):
+            rng = job.dice(5, job.glazed, i, j)
             r = rng.random(3)
             if r[0] < p['winBroken'] * 0.35:
                 continue                                   # gone altogether
@@ -1474,7 +1616,6 @@ def sawtooth(job, patch):
     sheets = []
     for glass, slope, ends in out:
         s = _Sheet(job, glass)
-        s.raise_by, s.low = job.room, -job.room
         q = dict(p, window='factory', winGap=0.0)
         wide = glass.size[0]
         bays = max(int(round(wide / (2.2 * tall))), 1)
@@ -1488,7 +1629,6 @@ def sawtooth(job, patch):
         job.p = was
         sheets.append(s)
         s = _Sheet(job, slope)
-        s.raise_by, s.low = job.room, -job.room
         (PANELS.get(p['style']) or panels_flat)(s)
         backing(s)
         sheets.append(s)
@@ -1496,7 +1636,6 @@ def sawtooth(job, patch):
             t = np.array(tri)
             face = Surface(t, [[0, 1, 2]], [0], [3], [0, 1, 2])
             s = _Sheet(job, split(face)[0])
-            s.raise_by, s.low = job.room, -job.room
             (PANELS.get(p['style']) or panels_flat)(s)
             backing(s)
             sheets.append(s)
@@ -1597,8 +1736,9 @@ def trims(job, patches, sheets):
     """Angle iron, ridge caps or a box frame along every corner."""
     p, bucket, spots = job.p, _Bucket(), []
     w, style = p['trimWidth'], p['style']
-    top = _top(p) + max(s.raise_by for s in sheets)
-    thick = {'iron': 0.12, 'container': 0.45, 'scifi': 0.3}.get(style, 0.14) * w
+    top = max(_top(p) + max(s.raise_by for s in sheets), 0.0)
+    under = min(min(s.low + s.raise_by for s in sheets), 0.0) if not job.keep else 0.0
+    thick = {'iron': 0.12, 'container': 0.12 if not job.keep else 0.45, 'scifi': 0.3 if job.keep else 0.15}.get(style, 0.14) * w
     runs = _corner_runs(patches, sheets)
     corners = {}
     for r, (pts, na, nb, closed, loose) in enumerate(runs):
@@ -1627,7 +1767,9 @@ def trims(job, patches, sheets):
         near = min(wide, 0.45 * job.reach)
         other = near if not loose else 0.0
         mid = lambda d: (na + nb) * (d / np.maximum(1 + seen, 0.3))[:, None]
-        low = -0.02 * w
+        low = under - 0.02 * w
+        if not loose:                                      # deeper than it's wide, its ends would poke out
+            low = max(low, -0.7 * near)
         if loose:
             lipped = min(near, max(ho, 0.3 * w))
             sec = [pts + ta * near + na * low, pts + ta * near + na * ho, pts + na * ho + nb * thick, pts + nb * thick - na * lipped,
@@ -1747,7 +1889,7 @@ def build(params, surface):
         surface = surface.flipped()
     patches = split(surface, params['cornerAngle'])
     windowed = params['window'] != 'none'
-    keep = params['original'] == 'keep' or (params['original'] == 'auto' and not windowed)
+    keep = params['original'] == 'keep'
     job = _Job(params, keep)
     p = job.p
     biggest = max(q.area for q in patches)
@@ -1770,13 +1912,15 @@ def build(params, surface):
         for e, ids in enumerate(q.edge_ids.tolist()):
             owner[tuple(ids)] = (k, e)
     sheets = []
-    deep = _top(p)
+    deep = _top(p) + (job.room if keep else -_face(p))
     for k, q in enumerate(used):
         shrink = np.zeros(len(q.edge_uv))
         for e, (a, b) in enumerate(q.edge_ids.tolist()):
             other = owner.get((b, a))
             if other and other[0] != k:
                 o = used[other[0]]
+                if not keep:
+                    q.meet(e, o.vnormal[o.edge_tri[other[1]], o.edge_corner[other[1]]])
                 t = unit(surface.verts[b] - surface.verts[a])
                 into = np.cross(q.vnormal[q.edge_tri[e], q.edge_corner[e]], t)
                 if into @ o.vnormal[o.edge_tri[other[1]], o.edge_corner[other[1]]] > 0.3:
@@ -1822,6 +1966,7 @@ def build(params, surface):
         for f, loop in getattr(sheet, 'windows', []):
             build_window(sheet, f, loop)
         groups.append(sheet)
+    finish_scifi(job)
 
     parts = {}
     for sheet in groups:
@@ -1843,7 +1988,12 @@ def build(params, surface):
     out = {k: join(v) for k, v in parts.items()}
     if params['uvMode'] == 'unique':
         out = {k: pack_uvs(m) for k, m in out.items()}
-    info = dict(panels=job.panels, windows=job.windows, fixings=job.fixed, skipped=skipped, patches=len(used),
+    elif params['uvMode'] == 'spread':                     # one layout for the lot, so parts can be combined
+        tex = pack_uvs(join(list(out.values())), fill=False).uvs
+        at = 0
+        for m in out.values():
+            m.uvs, at = tex[at:at + len(m.uvs)], at + len(m.uvs)
+    info = dict(panels=job.panels, vents=job.vents, windows=job.windows, fixings=job.fixed, skipped=skipped, patches=len(used),
                 faces=sum(m.faces for m in out.values()), keep=keep,
                 lumpy=sum(q.kind == 'chart' for q in used))
     return out, info

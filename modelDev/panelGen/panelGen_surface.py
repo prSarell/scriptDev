@@ -89,6 +89,7 @@ class Patch(object):
                 self.lo[k], self.hi[k] = 0.0, self.period[k]
         self.size = self.hi - self.lo
         self.up = 1.0 - abs(self.mean[1])         # 1 for a wall, 0 for floor or roof
+        self.corners = []
         self._outline()
         self._bins()
         self._bend()
@@ -174,6 +175,45 @@ class Patch(object):
             uv = np.concatenate([uv + [j * pu, 0] for j in (-1, 0, 1)])
         return uv
 
+    def meet(self, e, normal):
+        """Edge e is a corner shared with a side facing along normal. Whatever goes
+        below the surface there is cut back to the mitre between the two."""
+        t, c = self.edge_tri[e], self.edge_corner[e]
+        mine = self.vnormal[t, c]
+        along = self.pos[t, (c + 1) % 3] - self.pos[t, c]
+        if np.cross(mine, unit(along)) @ normal > 0:
+            return                                         # an inside corner: they lean apart
+        a, b = self.edge_uv[e]
+        d = unit(b - a)
+        lean = math.sqrt(max(1 - mine @ normal, 0) / max(1 + mine @ normal, 0.05))     # tan of half the turn
+        for k, (p, q, f, g) in enumerate(self.corners):    # carry on a straight run
+            if f @ d > 0.99999 and abs(g - lean) < 1e-3 and abs(cross2(d, a - p)) < 1e-5 * self.size.max():
+                if np.linalg.norm(q - a) < 1e-6 * self.size.max():
+                    self.corners[k] = (p, b, d, lean)
+                    return
+                if np.linalg.norm(p - b) < 1e-6 * self.size.max():
+                    self.corners[k] = (a, q, d, lean)
+                    return
+        self.corners.append((a, b, d, lean))
+
+    def _mitred(self, uvh):
+        """Move anything below the surface in from the corners it would stick out of."""
+        low = np.flatnonzero(uvh[:, 2] < -1e-9)
+        if not self.corners or not len(low):
+            return uvh
+        uvh = uvh.copy()
+        q, deep = uvh[low, :2], -uvh[low, 2]
+        for _ in range(2):                                 # twice, for where three sides meet
+            for a, b, d, lean in self.corners:
+                need = np.minimum(deep * lean, 0.45 * self.size.min())
+                for j in ((-1, 0, 1) if self.period[0] else (0,)):
+                    x = q - (a + [j * self.period[0], 0])
+                    s, away = x @ d, cross2(d, x)
+                    on = (away < need) & (away > -need - 1e-6) & (s > -1e-6) & (s < np.linalg.norm(b - a) + 1e-6)
+                    q[on] += (need - away)[on, None] * np.array([-d[1], d[0]])
+        uvh[low, :2] = q
+        return uvh
+
     # point lookup
 
     def _bins(self):
@@ -241,7 +281,7 @@ class Patch(object):
 
     def lift(self, uvh, normals=False):
         """Points (u, v, height) to 3D."""
-        uvh = np.asarray(uvh, float)
+        uvh = self._mitred(np.asarray(uvh, float))
         out, nrm = np.empty_like(uvh), np.empty_like(uvh)
         for s in range(0, len(uvh), 200000):
             q = self._wrap(uvh[s:s + 200000, :2])
