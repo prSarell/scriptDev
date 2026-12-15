@@ -80,6 +80,12 @@ SCRIPTS = [
     ("modelDev/panelGen", "panelGen_core.py"),
     ("modelDev/panelGen", "panelGen_api.py"),
     ("modelDev/panelGen", "panelGen_ui.py"),
+    ("modelDev/modelKit", "modelKit_beams.py"),   # shared by the procedural tools
+    ("modelDev/modelKit", "modelKit_scene.py"),
+    ("modelDev/modelKit", "modelKit_ui.py"),
+    ("modelDev/frameGen", "frameGen_core.py"),
+    ("modelDev/frameGen", "frameGen_api.py"),
+    ("modelDev/frameGen", "frameGen_ui.py"),
     ("pipeDev/lightingDev", "renderSub_api.py"),
     ("pipeDev/lightingDev", "renderSub_ui.py"),
     ("pipeDev/lightingDev", "renderSub_flow.py"),

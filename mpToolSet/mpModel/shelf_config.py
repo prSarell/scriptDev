@@ -35,4 +35,20 @@ BUTTONS = [
             "panelGen_ui.show()"
         ),
     },
+    {
+        "label": "Frame",
+        "tooltip": "Building Frame: select a low-poly building with its doors and windows and get its "
+                   "structure: steel I-beams, riveted lattice iron, timber or box steel, with trusses or "
+                   "rafters, rails, bracing and bolts. Can add rows of windows. Select a frame made "
+                   "earlier to change it.",
+        "icon": "iconModelFrame.png",
+        "command": (
+            "import importlib\n"
+            "for _n in ('panelGen_surface', 'panelGen_core', 'panelGen_api', 'panelGen_ui', 'modelKit_beams',\n"
+            "           'modelKit_scene', 'modelKit_ui', 'frameGen_core', 'frameGen_api', 'frameGen_ui'):\n"
+            "    importlib.reload(importlib.import_module(_n))\n"
+            "import frameGen_ui\n"
+            "frameGen_ui.show()"
+        ),
+    },
 ]

@@ -16,6 +16,10 @@ RELOAD_ORDER = ("publishTool_api", "publishTool_textures", "publishTool_env", "p
 # ropeGen uses none of the pipe's modules, so it reloads only its own.
 ROPE_RELOAD = ("ropeGen_knots", "ropeGen_core", "ropeGen_api", "ropeGen_ui")
 PANEL_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui")
+# frameGen builds on panelGen and the shared kit (modelDev/modelKit).
+FRAME_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
+                "modelKit_beams", "modelKit_scene", "modelKit_ui",
+                "frameGen_core", "frameGen_api", "frameGen_ui")
 
 
 def _command(module, call, order=RELOAD_ORDER):
@@ -98,4 +102,15 @@ BUTTONS.append({
                "Select panels made earlier and click Edit selected to change them.",
     "icon": "iconModelPanels.png",
     "command": _command("panelGen_ui", "show", PANEL_RELOAD),
+})
+
+# Source: modelDev/frameGen/ and modelDev/modelKit/ (user 2026-12-15).
+BUTTONS.append({
+    "label": "Frame",
+    "tooltip": "Building Frame: select a low-poly building with its doors and windows and get its "
+               "structure: steel I-beams, riveted lattice iron, timber or box steel, with trusses or "
+               "rafters, rails, bracing and bolts. Can add rows of windows. Select a frame made "
+               "earlier to change it.",
+    "icon": "iconModelFrame.png",
+    "command": _command("frameGen_ui", "show", FRAME_RELOAD),
 })

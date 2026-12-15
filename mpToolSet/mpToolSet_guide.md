@@ -47,6 +47,23 @@ Covers any surface in panels: sci-fi plating, riveted steel plates, shipping con
 - Panels stop at sharp corners. Change **Corner angle** on the Model tab if they break in the wrong places
 - Simple shapes with clean quads work best. Very lumpy sculpted shapes get split into pieces
 
+### Building Frame (WIP Testing)
+
+Builds the structure inside (or outside) a simple low-poly building: steel I-beams, riveted lattice iron, timber, or sci-fi box steel. **1 Maya unit = 1 cm**, and buildings modelled in metres are noticed and scaled.
+
+1. Model the building simply: walls, roof and ideally a floor. Doors and windows should be separate objects
+2. Select the building together with its doors and windows, then click **Create**. Your building is hidden, never changed
+3. Pick a **Style**, rafters or trusses, and whether the frame is seen from inside, outside or both
+4. If it mistook a face, select that face and click **Roof**, **Wall**, **Floor** or **Ignore** (set **The building** to **Show it** on the Model tab first). To add a door later, select it and click **Add as doors or windows**
+5. **Parts** turns pieces on and off and sets their spacing. **Windows** adds rows of windows between the posts
+6. To change a frame you made earlier, select it in the scene or choose it in the **Editing** list
+
+**Tips**
+- Frames shift a little along the building to stay out of doorways
+- To clad it, use **Panels** on the same building. **Room for cladding** sets the space left for them
+- Sizes follow common building practice so it looks right, but it isn't real engineering
+- Works best on gabled, sloping, flat, arched and hipped roofs. Very irregular buildings may need some faces set to **Ignore**
+
 ---
 
 ## mpRig Shelf

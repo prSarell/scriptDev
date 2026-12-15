@@ -139,6 +139,13 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       - After saving and reopening, selecting them picks their settings up again.
       - Panel a second object. Selecting either set switches the sliders to it and leaves the other alone.
 
+- [ ] **H5 Building Frame.** Model a simple gabled shed about 1200 x 2400 with a separate door, select both, click Frame on the mpModel shelf and click Create. Try each Style, Seen from, and Windows.
+      Check:
+      - The frame fits inside the walls and nothing crosses the doorway.
+      - Clicking another building, then back, switches the sliders. Undo steps back cleanly.
+      - Select a wall face and click Ignore: that wall loses its rails.
+      - Panels on the same shed sit outside the frame.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.
