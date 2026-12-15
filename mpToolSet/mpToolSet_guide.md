@@ -3,9 +3,28 @@
 ## Installation
 
 1. Drag `install.py` onto the Maya viewport
-2. All three shelves (mpRig, mpAnim, mpFX) are built automatically
+2. All four shelves (mpModel, mpRig, mpAnim, mpFX) are built automatically
 3. To uninstall, drag `uninstall.py` onto the viewport
 4. If you need ngSkinTools (see below), separately drag `ngSkinTools2/install.py` onto the viewport — it's not installed by step 1
+
+---
+
+## mpModel Shelf
+
+### Rope (WIP Testing)
+
+Builds ropes, cables and chains. **1 Maya unit = 1 cm**, so a length of 1000 is ten metres.
+
+1. Pick a **Type**, then set the **Length** and **Thickness**. Ropes also let you set the strands, twist and weave
+2. Pick a **Pattern**: straight, coiled, figure-eight, hanging from a hook, or along a curve you've selected
+3. Click **Create**, then move any slider and the model updates. **Tidiness** goes from neat to messy, and **Try another** gives a different tangle
+4. **Knots and joiners** adds knots to a rope, or joiners to a cable or chain. Turn off **Evenly spaced** to choose and place each one
+5. To change one you made earlier, select it and click **Edit selected**
+
+**Tips**
+- **UVs:** use Tiling for repeating textures, and Unique for painting or baking
+- Fine braids get heavy: use Low detail for anything in the background
+- If something looks tangled into itself, click **Try another** or make the coil wider
 
 ---
 

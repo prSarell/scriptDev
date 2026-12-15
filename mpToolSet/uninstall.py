@@ -110,6 +110,18 @@ def _clean_pyc(path):
                     pass
 
 
+def _pipe_lines():
+    """What the film pipeline (mpPipe) has installed, as manifest lines. A few
+    files and the mpModel shelf are in both packages; those stay for the pipe."""
+    path = os.path.join(
+        cmds.internalVar(userPrefDir=True), "mpPipe_manifest.txt")
+    if not os.path.isfile(path):
+        return set()
+    with open(path, "r", encoding="utf-8") as f:
+        return {line.strip().replace("\\", "/") for line in f
+                if line.startswith(("file:", "shelf:"))}
+
+
 def _remove_installed(lines):
     """Delete all files, dirs, and shelves listed in the manifest.
     Returns (files_removed, dirs_removed, shelves_removed, errors)."""
@@ -120,8 +132,9 @@ def _remove_installed(lines):
 
     top_shelf = mel.eval("$tmpVar=$gShelfTopLevel")
 
+    shared = _pipe_lines()
     for line in lines:
-        if not line.strip():
+        if not line.strip() or line.strip().replace("\\", "/") in shared:
             continue
 
         if line.startswith("shelf:"):

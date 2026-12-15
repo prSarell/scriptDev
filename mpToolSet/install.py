@@ -2,7 +2,7 @@
 mpToolSet Installer
 ===================
 Drag and drop this file onto the Maya viewport to install the
-mpRig, mpAnim and mpFX shelves with all their tools.
+mpModel, mpRig, mpAnim and mpFX shelves with all their tools.
 
 Before overwriting anything the installer snapshots every file it is
 about to replace into a versioned backup folder:
@@ -148,7 +148,18 @@ def _copy_dir(src_dir, dst_parent, backup_dir):
 
 # -- shelf ------------------------------------------------------------------
 
+def _pipe_has_shelf(shelf_name):
+    """True if the film pipeline (mpPipe) put this shelf here: both packages
+    have an mpModel, and rebuilding the pipe's would lose its other tools."""
+    manifest = os.path.join(_maya_prefs_dir(), "mpPipe_manifest.txt")
+    if not os.path.isfile(manifest) or not cmds.shelfLayout(shelf_name, exists=True):
+        return False
+    with open(manifest, "r", encoding="utf-8") as f:
+        return "shelf:{}".format(shelf_name) in f.read().splitlines()
+
+
 def _build_shelf(shelf_config_path, backup_dir):
+    """Returns (shelf name, number of buttons, whether the shelf is ours)."""
     config_ns = {}
     with open(shelf_config_path, "r", encoding="utf-8") as f:
         exec(f.read(), config_ns)
@@ -161,11 +172,20 @@ def _build_shelf(shelf_config_path, backup_dir):
     ).replace("\\", "/")
     _backup_file(shelf_mel, backup_dir, "shelves")
 
-    if cmds.shelfLayout(shelf_name, exists=True):
-        cmds.deleteUI(shelf_name, layout=True)
-
     top_shelf = mel.eval("$tmpVar=$gShelfTopLevel")
-    cmds.shelfLayout(shelf_name, parent=top_shelf)
+    ours = not _pipe_has_shelf(shelf_name)
+    if ours:
+        if cmds.shelfLayout(shelf_name, exists=True):
+            cmds.deleteUI(shelf_name, layout=True)
+        cmds.shelfLayout(shelf_name, parent=top_shelf)
+    else:
+        # keep the pipe's shelf, and only add what it hasn't got
+        have = {
+            cmds.shelfButton(b, query=True, label=True)
+            for b in cmds.shelfLayout(shelf_name, query=True, childArray=True) or []
+            if cmds.objectTypeUI(b) == "shelfButton"
+        }
+        buttons = [b for b in buttons if b["label"] not in have]
 
     icons_dir = _maya_icons_dir()
 
@@ -185,7 +205,7 @@ def _build_shelf(shelf_config_path, backup_dir):
         )
 
     cmds.saveAllShelves(top_shelf)
-    return shelf_name, len(buttons)
+    return shelf_name, len(buttons), ours
 
 
 # -- manifest ---------------------------------------------------------------
@@ -264,7 +284,7 @@ def _install(root):
     shelves_built = []
     shelf_names = []
 
-    for shelf_dir_name in ("mpRig", "mpAnim", "mpFX"):
+    for shelf_dir_name in ("mpModel", "mpRig", "mpAnim", "mpFX"):
         shelf_path = os.path.join(root, shelf_dir_name)
         if not os.path.isdir(shelf_path):
             cmds.warning(
@@ -313,9 +333,13 @@ def _install(root):
 
         config_file = os.path.join(shelf_path, "shelf_config.py")
         if os.path.isfile(config_file):
-            name, btn_count = _build_shelf(config_file, backup_dir)
-            shelves_built.append("{} ({} buttons)".format(name, btn_count))
-            shelf_names.append(name)
+            name, btn_count, ours = _build_shelf(config_file, backup_dir)
+            if ours:
+                shelves_built.append("{} ({} buttons)".format(name, btn_count))
+                shelf_names.append(name)
+            else:
+                # not in our manifest, so our uninstaller leaves it alone
+                shelves_built.append("{} (kept the pipeline's, {} added)".format(name, btn_count))
 
     usersetup_path = _patch_usersetup(scripts_dst, backup_dir)
     _write_manifest(all_files, all_dirs, shelf_names, usersetups=[usersetup_path])
