@@ -258,14 +258,14 @@ def _fill(grp, params, path, info):
 
     mesh, extras, info['links'] = core.build_mesh(params, path, info['fittings'])
     info['faces'] = mesh.faces + sum(m.faces for _, m in extras)
+    for part in ('geo', 'hook', 'curve', 'fittings'):      # gone first, so the new ones get their names
+        node = _child(grp, part)
+        if node:
+            cmds.delete(node)
     if core.is_chain(params) and params['separateLinks']:
         geo = _links(params, path, grp, info['fittings'])
     else:
         geo = _make_mesh(mesh, 'geo_GEO', grp)
-    for part in ('geo', 'hook', 'curve', 'fittings'):
-        node = _child(grp, part)
-        if node:
-            cmds.delete(node)
     _tag(geo, 'geo')
     cmds.sets(geo, edit=True, forceElement=shade)
 

@@ -1,7 +1,7 @@
 SHELF_NAME = "mpModel"
 SHELF_VERSION = "1.0"
 # The film pipeline installs an mpModel shelf of its own (shelfDev/mpModel),
-# with Rope on it too. install.py keeps that one if it's there.
+# with these buttons on it too. install.py keeps that one if it's there.
 BUTTONS = [
     {
         "label": "Rope",
@@ -17,6 +17,22 @@ BUTTONS = [
             "    importlib.reload(importlib.import_module(_n))\n"
             "import ropeGen_ui\n"
             "ropeGen_ui.show()"
+        ),
+    },
+    {
+        "label": "Panels",
+        "tooltip": "Panels & Windows: select an object, a NURBS surface or some faces and cover it in "
+                   "sci-fi plating, riveted steel, container sides, corrugated iron or flat panels, with "
+                   "bolts, trims and beams, and rows of industrial windows. Works on flat and curved "
+                   "surfaces (1 unit = 1 cm), with sliders for overlap, randomness, messiness and wear. "
+                   "Select panels made earlier and click Edit selected to change them.",
+        "icon": "iconModelPanels.png",
+        "command": (
+            "import importlib\n"
+            "for _n in ('panelGen_surface', 'panelGen_core', 'panelGen_api', 'panelGen_ui'):\n"
+            "    importlib.reload(importlib.import_module(_n))\n"
+            "import panelGen_ui\n"
+            "panelGen_ui.show()"
         ),
     },
 ]

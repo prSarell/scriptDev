@@ -76,6 +76,10 @@ SCRIPTS = [
     ("modelDev/ropeGen", "ropeGen_core.py"),
     ("modelDev/ropeGen", "ropeGen_api.py"),
     ("modelDev/ropeGen", "ropeGen_ui.py"),
+    ("modelDev/panelGen", "panelGen_surface.py"),   # nor is panelGen, same shelf
+    ("modelDev/panelGen", "panelGen_core.py"),
+    ("modelDev/panelGen", "panelGen_api.py"),
+    ("modelDev/panelGen", "panelGen_ui.py"),
     ("pipeDev/lightingDev", "renderSub_api.py"),
     ("pipeDev/lightingDev", "renderSub_ui.py"),
     ("pipeDev/lightingDev", "renderSub_flow.py"),

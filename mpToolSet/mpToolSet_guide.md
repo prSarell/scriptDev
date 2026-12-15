@@ -26,6 +26,24 @@ Builds ropes, cables and chains. **1 Maya unit = 1 cm**, so a length of 1000 is 
 - Fine braids get heavy: use Low detail for anything in the background
 - If something looks tangled into itself, click **Try another** or make the coil wider
 
+### Panels (WIP Testing)
+
+Covers any surface in panels: sci-fi plating, riveted steel plates, shipping container sides, corrugated iron or flat panels. It can also cut in rows of windows. **1 Maya unit = 1 cm**.
+
+1. Select an object, a NURBS surface or just some faces, then click **Create**
+2. Pick a **Style**, then move any slider and the model updates. For corrugated iron, **Side overlap** and **End overlap** set how far the sheets lap
+3. **Bolts & trims** adds rivets, bolts or screws, corner trims and steel beams
+4. **Wear** adds dents, bends and lifted corners, and makes the panels messy or drops some out
+5. **Windows** adds factory, arched, porthole, sci-fi or sawtooth roof windows. Your original object is hidden while there are windows, never deleted
+6. To change panels you made earlier, select them and click **Edit selected**. To move them on to another surface, select it and click **Use selection**
+
+**Tips**
+- If you edit or move the original object, nudge a slider and the panels follow it. Don't delete it while you still want to make changes
+- If the panels appear on the inside, tick **Other side of the surface** on the Panels tab
+- Small props get a small **Scale** automatically. Raise or lower it to resize everything together
+- Panels stop at sharp corners. Change **Corner angle** on the Model tab if they break in the wrong places
+- Simple shapes with clean quads work best. Very lumpy sculpted shapes get split into pieces
+
 ---
 
 ## mpRig Shelf

@@ -15,6 +15,7 @@ RELOAD_ORDER = ("publishTool_api", "publishTool_textures", "publishTool_env", "p
 
 # ropeGen uses none of the pipe's modules, so it reloads only its own.
 ROPE_RELOAD = ("ropeGen_knots", "ropeGen_core", "ropeGen_api", "ropeGen_ui")
+PANEL_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui")
 
 
 def _command(module, call, order=RELOAD_ORDER):
@@ -85,4 +86,16 @@ BUTTONS.append({
                "to messy. Adds knots to ropes and joiners to cables and chains. Select one made earlier and click Edit selected to change it.",
     "icon": "iconModelRope.png",
     "command": _command("ropeGen_ui", "show", ROPE_RELOAD),
+})
+
+# Same again: its source is modelDev\panelGen\ (user 2026-12-15).
+BUTTONS.append({
+    "label": "Panels",
+    "tooltip": "Panels & Windows: select an object, a NURBS surface or some faces and cover it in "
+               "sci-fi plating, riveted steel, container sides, corrugated iron or flat panels, with "
+               "bolts, trims and beams, and rows of industrial windows. Works on flat and curved "
+               "surfaces (1 unit = 1 cm), with sliders for overlap, randomness, messiness and wear. "
+               "Select panels made earlier and click Edit selected to change them.",
+    "icon": "iconModelPanels.png",
+    "command": _command("panelGen_ui", "show", PANEL_RELOAD),
 })

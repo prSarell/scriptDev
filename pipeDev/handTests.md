@@ -128,6 +128,13 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       - Add knots to a rope and joiners to a cable. Each is its own object; turn off Evenly spaced and slide one along.
       - Clicking the shelf button again leaves only one window open.
 
+- [ ] **H4 Panels.** In a new scene, select a cube about 600 wide, click Panels on the mpModel shelf and click Create. Try each Style, then Wear, then each kind of window. Repeat on a cylinder and on a few picked faces.
+      Check:
+      - The model updates in place as sliders move, and undo steps back cleanly.
+      - With windows on, the original is hidden and you can see through the openings. Setting Windows to None brings it back.
+      - Move or edit the original, then nudge a slider: the panels follow it.
+      - After saving and reopening, Edit selected picks its settings up again.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.
