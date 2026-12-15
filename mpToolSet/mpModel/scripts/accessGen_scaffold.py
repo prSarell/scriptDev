@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from modelKit_beams import UP, rect_section, round_section, spread
+from modelKit_beams import UP, rect_section, round_section, spread, subtract
 from panelGen_surface import cross2, unit
 
 # sizes: uprights, rails along, rails across, braces. side: how far rails sit off the uprights
@@ -42,6 +42,7 @@ class Scaffold(object):
         self.lift = self.p['lift'] * self.k
         self.base = self.plan.base + self.p['bottom'] * self.k
         self.t = job.thick(self.p['deck'])
+        self.open, self.gaps, self.grow = set(), {}, None  # unfloored (bay, level)s, and gaps in the rails
 
     # ── setting it out ───────────────────────────────────────────────────────
 
@@ -151,7 +152,10 @@ class Scaffold(object):
                 if p['fit'] and not p['follow']:
                     tall = self.plan.top - self.base
                 b.m = int(p['levels']) or max(int(math.ceil((tall - 130 * k) / self.lift - 0.05)), 1)
-                most = max(most, b.m)
+        if self.grow and not int(p['levels']):
+            self.grow.heights()
+        for chain, closed in self.chains:
+            most = max([most] + [b.m for b in chain if not b.corner])
             for i, b in enumerate(chain):                  # a corner matches the lower side
                 if b.corner:
                     near = [chain[i - 1].m] + ([chain[(i + 1) % len(chain)].m] if closed or i + 1 < len(chain) else [])
@@ -187,8 +191,14 @@ class Scaffold(object):
 
     def run(self):
         self.set_out()
+        if self.p['grown'] > 0:
+            import accessGen_grow
+            self.grow = accessGen_grow.Growth(self)
         self.levels()
         self.pick_way_up()
+        if self.grow:
+            self.grow.openings()
+            self.grow.plan_all()
         self.uprights()
         self.joints = []
         for chain, closed in self.chains:
@@ -203,6 +213,8 @@ class Scaffold(object):
         self.clamps()
         if self.p['ties']:
             self.ties()
+        if self.grow:
+            self.grow.draw()
         self.j.bays = sum(len(c) for c, _ in self.chains)
 
     def pick_way_up(self):
@@ -334,7 +346,7 @@ class Scaffold(object):
                     self.bar('transoms', look['across'], self.w(a - e * 0.5, y), self.w(c + e, y))
             if not lev:
                 continue
-            if p['decked'] == 'all' or lev == b.m:
+            if self.has(b, lev):
                 holes = self.ladder_hole(b, lev, long_) if b.way_up and self.up_kind == 'ladder' else []
                 # clear of the uprights either side
                 i_, o_ = (n * (look['post'] + 1.5 * k), -n * (look['post'] + 1.5 * k))
@@ -346,7 +358,7 @@ class Scaffold(object):
                     trim = d * 0.5 * k
                     q = [q[0] + trim, q[1] - trim, q[2] + trim, q[3] - trim]
                 j.deck(*[self.w(x, top) for x in q], p['deck'], holes=holes, key=(24, b.run, index, lev))
-            if p['guards'] and (p['decked'] == 'all' or lev == b.m):
+            if p['guards'] and self.has(b, lev):
                 self.guards(b, lev, prv, nxt, key)
         self.braces(b, index, d, n, long_)
         if b.way_up:
@@ -365,9 +377,9 @@ class Scaffold(object):
         if b.corner:
             sides.append((b.b.i, b.b.o, d))                # the far side looks out too
         else:
-            if nxt is None or nxt.m < lev:
+            if nxt is None or nxt.m < lev or (id(nxt), lev) in self.open:
                 sides.append((b.b.i, b.b.o, d))
-        if prv is None or prv.m < lev:
+        if prv is None or prv.m < lev or (id(prv), lev) in self.open:
             sides.append((b.a.i, b.a.o, -d))
         if b.corner and nxt is None:
             pass
@@ -387,11 +399,26 @@ class Scaffold(object):
                     self.kit.beam('lights', rect_section(0.8 * k, 2 * self.h), a + g + UP * (100 * k - 2.8 * self.h), c - g + UP * (100 * k - 2.8 * self.h))
             thick = 0.5 if style in ('refinery', 'scifi') else 3.2
             in_ = -out * (look['post'] + thick * self.h / 2 + 0.2 * k)
-            self.kit.beam('toeboards', rect_section(15 * k, thick * self.h, 0.3 * k if thick > 1 and self.p['detail'] else 0),
-                          self.w(q0 + in_, top + 7.7 * k), self.w(q1 + in_, top + 7.7 * k))
+            for u, v in self.split(q0 + in_, q1 + in_, lev) if out is b.n else ((q0 + in_, q1 + in_),):
+                self.kit.beam('toeboards', rect_section(15 * k, thick * self.h, 0.3 * k if thick > 1 and self.p['detail'] else 0),
+                              self.w(u, top + 7.7 * k), self.w(v, top + 7.7 * k))
+
+    def has(self, b, lev):
+        """Is there a floor here?"""
+        return (b.m >= lev if self.p['decked'] == 'all' else b.m == lev) and (id(b), lev) not in self.open
+
+    def split(self, a, c, lev):
+        """A line along the outside, less any gaps for getting on to something."""
+        d, long_ = unit(c - a), np.linalg.norm(c - a)
+        spans = [(0.0, long_)]
+        for q, half in self.gaps.get(lev, ()):
+            if abs(cross2(d, q - a)) < 40 * self.k:
+                at = (q - a) @ d
+                spans = subtract(spans, [(at - half, at + half)])
+        return [(a + d * s, a + d * t) for s, t in spans if t - s > 8 * self.k]
 
     def guarded(self, b, lev):
-        return (b.m >= lev if self.p['decked'] == 'all' else b.m == lev) and not (b.way_up and self.up_kind == 'stairs')
+        return self.has(b, lev) and not (b.way_up and self.up_kind == 'stairs')
 
     def rail(self, q0, q1, y, middle=False):
         style, h = self.style, self.h
@@ -430,12 +457,17 @@ class Scaffold(object):
                             if now[0][0] == first and prv is not None and prv.corner and prv.m >= lev and self.guarded(prv, lev):
                                 a = prv.b.o                # take in the corner
                             e = unit(c - a) * look['over'] * 0.8
-                            self.rail(a + off - e, c + off + e, self.top_of(lev) + high * k, high == 50)
+                            for u, v in self.split(a + off - e, c + off + e, lev):
+                                self.rail(u, v, self.top_of(lev) + high * k, high == 50)
                         now = []
+
+    def braced(self, b, index):
+        p, long_ = self.p, np.linalg.norm(b.b.o - b.a.o)
+        return not (p['brace'] == 'none' or b.corner or long_ < 90 * self.k or (p['brace'] == 'some' and index % 3) or (b.way_up and self.up_kind == 'stairs'))
 
     def braces(self, b, index, d, n, long_):
         p, k, look = self.p, self.k, self.look
-        if p['brace'] == 'none' or b.corner or long_ < 90 * k or (p['brace'] == 'some' and index % 3) or (b.way_up and self.up_kind == 'stairs'):
+        if not self.braced(b, index):
             return
         off = n * ((look['post'] + look['brace']) * look['side'])
         for lev in range(b.m):

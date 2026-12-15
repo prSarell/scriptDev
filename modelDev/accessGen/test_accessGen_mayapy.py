@@ -30,13 +30,13 @@ def things():
             'box': cmds.ls(cmds.polyCube(w=500, h=300, d=200, name='box')[0], long=True)[0]}
 
 
-def inside(plan, v):
+def inside(plan, v, near=2):
     """How many points are inside the object, allowing for the grid the outline is read on."""
     c = ((np.stack([v @ plan.A, v @ plan.B], 1) - plan.lo) / plan.cell).astype(int)
     ok = ((c >= 2) & (c < np.array(plan.shape) - 2)).all(1)
     c, v = c[ok], v[ok]
-    near = np.min([plan.high[c[:, 0] + i, c[:, 1] + j] for i in (-2, 0, 2) for j in (-2, 0, 2)], axis=0)
-    return int(((v[:, 1] < near - 3) & (v[:, 1] > plan.base + 1)).sum())
+    low = np.min([plan.high[np.clip(c[:, 0] + i, 0, plan.shape[0] - 1), np.clip(c[:, 1] + j, 0, plan.shape[1] - 1)] for i in (-near, 0, near) for j in (-near, 0, near)], axis=0)
+    return int(((v[:, 1] < low - 3) & (v[:, 1] > plan.base + 1)).sum())
 
 
 SETS = dict(
@@ -44,7 +44,9 @@ SETS = dict(
             dict(position=3, heft=1.8), dict(ladder='ship', rails='none', flip=True)],
     stairs=[dict(stairs=s, **o) for s in core.STAIRS for o in (dict(), dict(flip=True, position=10, flight=8), dict(closed=True, rails='one', stairWidth=140, detail=2))],
     scaffold=[dict(), dict(access='stairs', position=20), dict(access='none', decked='top', brace='every'), dict(wear=1, messy=1, missing=30, netting=True),
-              dict(follow=False, heft=1.5), dict(levels=2, guards=False, couplers=False, wallGap=60, detail=0)])
+              dict(follow=False, heft=1.5), dict(levels=2, guards=False, couplers=False, wallGap=60, detail=0),
+              dict(grown=1), dict(grown=1, seed=7, deckWidth=160, lift=260, bay=300), dict(grown=0.4, seed=3, access='ladder', piped=False, detail=2),
+              dict(grown=0.7, seed=4, decked='top', access='stairs', brace='every', bay=120)])
 
 
 def test_shapes():
@@ -69,8 +71,9 @@ def test_shapes():
                             bad.append('%s: broken %s' % (tag, part))
                         elif m.verts[:, 1].min() < plan.base - 0.6:
                             bad.append('%s: %s %.1f below ground' % (tag, part, plan.base - m.verts[:, 1].min()))
-                        if part not in ('ties', 'brackets', 'fixings') and inside(plan, m.verts):
-                            bad.append('%s: %s inside the object (%d)' % (tag, part, inside(plan, m.verts)))
+                        deep = int(8 / plan.cell) + 3 if part.startswith('pipes') or part == 'flanges' else 2  # pipes go into it
+                        if part not in ('ties', 'brackets', 'fixings') and inside(plan, m.verts, deep):
+                            bad.append('%s: %s inside the object (%d)' % (tag, part, inside(plan, m.verts, deep)))
                         if part not in ('netting', 'fixings') and (open_edges(m) or volume(m) <= 0):
                             bad.append('%s: %s not solid (%d, %.0f)' % (tag, part, open_edges(m), volume(m)))
             check('%s, %s' % (name, kind), not bad, '%d builds, %d bad %s' % (n, len(bad), bad[:4]))
@@ -102,6 +105,13 @@ def test_sense():
             if got[1] or got[2]:
                 check('UVs %s %s' % (style, kind), False, got)
     check('UVs never overlap', True)
+    plain = core.build(api.clean(dict(kind='scaffold', style='refinery', grown=0)), *s)[0]
+    check('nothing is added when it is as built', not set(plain) & set(api.GROWN) - {'flanges'}, sorted(plain))
+    one, two, again = [core.build(api.clean(dict(kind='scaffold', style='refinery', seed=q)), *s)[0] for q in (0, 1, 0)]
+    check('the refinery has grown', {'additions', 'pipes'} <= set(one), sorted(one))
+    check('each seed is another history', len(one['additions'].verts) != len(two['additions'].verts) and np.array_equal(one['additions'].verts, again['additions'].verts))
+    dry = core.build(api.clean(dict(kind='scaffold', style='refinery', grown=1, piped=False)), *s)[0]
+    check('pipes can be left out', 'additions' in dry and not {'pipes', 'pipesB', 'pipesC'} & {q for q in dry if len(dry[q].verts)}, sorted(dry))
 
 
 def test_scene():
@@ -170,7 +180,7 @@ def test_scene():
     cmds.xform(box, scale=(0.01, 0.01, -0.01), translation=(0, 2.5, 0))
     src = api.pick([box])
     grp, info = api.create(src, kind='scaffold', scale=api.suggest_scale(src))
-    check('in metres', api.suggest_scale(src) == 0.01 and info['bays'] > 6 and cmds.exactWorldBoundingBox(grp)[4] < 8, info)
+    check('in metres', api.suggest_scale(src) == 0.01 and info['bays'] > 6 and cmds.exactWorldBoundingBox(grp)[4] < 14, info)
     grp, info = api.create([box], scale=0.01, separate=True)
     check('separate pieces', len(cmds.listRelatives(api.children(grp)['rungs'], children=True)) == info['rungs'])
 

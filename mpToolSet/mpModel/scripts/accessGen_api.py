@@ -26,9 +26,16 @@ MATERIALS = {            # colour, metal, roughness
     'rope': ((0.50, 0.38, 0.20), 0.0, 0.90), 'clamps': ((0.28, 0.27, 0.26), 0.9, 0.45),
     'dark': ((0.08, 0.09, 0.105), 0.4, 0.45), 'netting': ((0.05, 0.22, 0.11), 0.0, 0.80),
     'lights': ((0.10, 0.75, 1.0), 0.0, 0.30),
+    'primer': ((0.24, 0.085, 0.05), 0.2, 0.65), 'lagging': ((0.58, 0.60, 0.61), 1.0, 0.32),
+    'pipeRust': ((0.27, 0.13, 0.07), 0.3, 0.70), 'pipeGreen': ((0.07, 0.22, 0.16), 0.1, 0.45),
+    'valve': ((0.04, 0.16, 0.38), 0.0, 0.40), 'wheel': ((0.55, 0.03, 0.02), 0.0, 0.40), 'lamp': ((0.90, 0.88, 0.78), 0.0, 0.30),
 }
 NAMES = {'ladder': 'Ladder', 'stairs': 'Stairs', 'scaffold': 'Scaffold'}
 TIMBERED = ('standards', 'ledgers', 'transoms', 'braces', 'ties', 'guards')
+
+
+GROWN = {'additions': 'primer', 'pipes': 'lagging', 'pipesB': 'pipeRust', 'pipesC': 'pipeGreen', 'vessels': 'lagging', 'valves': 'valve',
+         'wheels': 'wheel', 'lamps': 'lamp', 'flanges': 'clamps', 'hoist': 'yellow'}
 
 
 def _look(part, params):
@@ -37,6 +44,8 @@ def _look(part, params):
         return part
     if part == 'lashings':
         return 'rope'
+    if part in GROWN:                                      # what was added on over the years
+        return 'timber' if part == 'additions' and style == 'timber' else 'scifi' if part == 'additions' and style == 'scifi' else GROWN[part]
     if part in ('grips', 'panels'):
         return 'dark'
     if part in ('couplers', 'fixings'):
@@ -73,7 +82,7 @@ def clean(params):
         p[key] = max(float(p[key]), LEAST.get(key, 0))
     for key in ('ladderGap', 'stairGap', 'topDeck', 'wallGap'):
         p[key] = max(float(p[key]), 0.0)
-    for key in ('wear', 'messy'):
+    for key in ('wear', 'messy', 'grown'):
         p[key] = min(max(float(p[key]), 0.0), 1.0)
     for key in ('missing', 'position'):
         p[key] = min(max(float(p[key]), 0.0), 100.0)

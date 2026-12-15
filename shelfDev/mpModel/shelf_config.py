@@ -22,7 +22,7 @@ FRAME_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_u
                 "frameGen_core", "frameGen_api", "frameGen_ui")
 ACCESS_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
                  "modelKit_beams", "modelKit_plan", "modelKit_scene", "modelKit_ui",
-                 "accessGen_core", "accessGen_scaffold", "accessGen_api", "accessGen_ui")
+                 "accessGen_core", "accessGen_grow", "accessGen_scaffold", "accessGen_api", "accessGen_ui")
 PIPE_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
                "modelKit_beams", "modelKit_plan", "modelKit_scene", "modelKit_ui",
                "frameGen_core", "frameGen_api",

@@ -26,14 +26,14 @@ class AccessGenError(PanelGenError):
 
 KINDS = {'ladder': 'Ladder', 'stairs': 'Stairs', 'scaffold': 'Scaffolding'}
 STYLES = {
-    'building': dict(label='Building site: tube and boards', deck='planks', bay=240, lift=200, brace='some', access='ladder'),
-    'refinery': dict(label='Oil refinery: steel and grating', deck='grating', bay=250, lift=220, brace='some', access='stairs'),
-    'iron': dict(label='Industrial revolution: iron, poles and rope', deck='planks', bay=280, lift=180, brace='some', access='ladder'),
-    'timber': dict(label='Timber', deck='planks', bay=240, lift=200, brace='every', access='ladder'),
-    'scifi': dict(label='Sci-fi', deck='panel', bay=260, lift=240, brace='every', access='stairs'),
+    'building': dict(label='Building site: tube and boards', deck='planks', bay=240, lift=200, brace='some', access='ladder', grown=0.0),
+    'refinery': dict(label='Oil refinery: steel and grating', deck='grating', bay=250, lift=220, brace='some', access='stairs', grown=0.65),
+    'iron': dict(label='Industrial revolution: iron, poles and rope', deck='planks', bay=280, lift=180, brace='some', access='ladder', grown=0.0),
+    'timber': dict(label='Timber', deck='planks', bay=240, lift=200, brace='every', access='ladder', grown=0.0),
+    'scifi': dict(label='Sci-fi', deck='panel', bay=260, lift=240, brace='every', access='stairs', grown=0.0),
 }
 STYLE_ORDER = ['building', 'refinery', 'iron', 'timber', 'scifi']
-STYLE_KEYS = ('deck', 'bay', 'lift', 'brace', 'access')
+STYLE_KEYS = ('deck', 'bay', 'lift', 'brace', 'access', 'grown')
 LADDERS = {'fixed': 'Fixed to the wall', 'ship': 'Ship\'s ladder: steep, with treads', 'lean': 'Leaning'}
 STAIRS = {'straight': 'Straight', 'switch': 'Switchback', 'corner': 'Turns a corner', 'spiral': 'Spiral'}
 CAGES = {'auto': 'When it\'s tall', 'always': 'Always', 'never': 'Never'}
@@ -48,10 +48,10 @@ DEFAULTS = dict(
     fit=True, height=400.0, bottom=0.0, position=50.0, flip=False,
     ladder='fixed', ladderWidth=45.0, ladderGap=18.0, rungGap=30.0, cage='auto', cageFrom=230.0, over=True, pitch=68.0,
     stairs='straight', stairWidth=90.0, stairGap=8.0, riser=18.0, going=26.0, flight=14, topDeck=120.0, rails='both', closed=False,
-    deckWidth=110.0, wallGap=25.0, levels=0, follow=True, decked='all', guards=True, ties=True, netting=False,
+    deckWidth=110.0, wallGap=25.0, levels=0, follow=True, decked='all', guards=True, ties=True, netting=False, piped=True,
     couplers=True, lights=True, wear=0.0, messy=0.0, missing=0.0, seed=1, detail=1, uvMode='spread', separate=False)
 
-MAX_MEMBERS = 25000
+MAX_MEMBERS = 40000
 
 
 def style_settings(style):

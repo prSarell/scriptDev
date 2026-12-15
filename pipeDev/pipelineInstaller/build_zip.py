@@ -89,6 +89,7 @@ SCRIPTS = [
     ("modelDev/frameGen", "frameGen_ui.py"),
     ("modelDev/accessGen", "accessGen_core.py"),
     ("modelDev/accessGen", "accessGen_scaffold.py"),
+    ("modelDev/accessGen", "accessGen_grow.py"),
     ("modelDev/accessGen", "accessGen_api.py"),
     ("modelDev/accessGen", "accessGen_ui.py"),
     ("modelDev/pipeGen", "pipeGen_route.py"),

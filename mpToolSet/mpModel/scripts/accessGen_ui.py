@@ -67,6 +67,9 @@ class AccessGenUI(kit.KitWindow):
 
         form = self.tab('Scaffolding')
         self.scaffold_tab = self.tabs.count() - 1
+        self.add(form, 'grown', 'Grown over time', Percent('As built', 'Chaos', tip=(
+            'Platforms, ladders, pipes and braces added on over the years. Change Seed for another history')))
+        self.add(form, 'piped', '', Check('Pipes running through it'))
         self.add(form, 'deckWidth', 'Width', Number(60, 250, 0, limit=800))
         self.add(form, 'wallGap', 'Distance from wall', Number(5, 100, 0, limit=1000))
         self.add(form, 'bay', 'Distance between posts', Number(120, 400, 0, limit=1500))
@@ -103,6 +106,7 @@ class AccessGenUI(kit.KitWindow):
                     flip=kind == 'stairs' and not points,
                     pitch=not fixed and not points, ladderGap=fixed, cage=fixed, cageFrom=fixed and v['cage'] != 'never',
                     stairs=not points, flight=not spiral, topDeck=not spiral, closed=not spiral, stairGap=against and not points,
+                    piped=v['grown'] > 0,
                     follow=v['fit'] and not v['levels'],
                     lights=v['style'] == 'scifi', wear=boards, messy=boards or kind == 'scaffold', missing=kind == 'scaffold')
 
