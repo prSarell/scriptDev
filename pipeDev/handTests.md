@@ -120,6 +120,14 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
 - [ ] **H2 Refused.** Try Convert in a shot scene, then in a scene that already has `props_grp`.
       Check: both are refused.
 
+- [ ] **H3 Rope.** In a new scene, click Rope on the mpModel shelf and click Create. Move the neat to messy slider, try each Pattern and a chain, then undo a few times.
+      Check:
+      - The model updates in place as sliders move, and undo steps back cleanly.
+      - Coils don't cut through themselves.
+      - After saving and reopening, Edit selected picks its settings up again.
+      - Add knots to a rope and joiners to a cable. Each is its own object; turn off Evenly spaced and slide one along.
+      - Clicking the shelf button again leaves only one window open.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.

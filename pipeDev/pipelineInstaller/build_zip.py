@@ -72,6 +72,10 @@ SCRIPTS = [
     ("pipeDev/modelDev", "modelTool_usdEdit.py"),
     ("pipeDev/modelDev", "modelTool_usdEdit_ui.py"),
     ("modelDev", "fbxExport.py"),            # not a pipe tool, on the mpModel shelf
+    ("modelDev/ropeGen", "ropeGen_knots.py"),   # nor is ropeGen, same shelf
+    ("modelDev/ropeGen", "ropeGen_core.py"),
+    ("modelDev/ropeGen", "ropeGen_api.py"),
+    ("modelDev/ropeGen", "ropeGen_ui.py"),
     ("pipeDev/lightingDev", "renderSub_api.py"),
     ("pipeDev/lightingDev", "renderSub_ui.py"),
     ("pipeDev/lightingDev", "renderSub_flow.py"),

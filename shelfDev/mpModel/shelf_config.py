@@ -13,11 +13,15 @@ RELOAD_ORDER = ("publishTool_api", "publishTool_textures", "publishTool_env", "p
                 "fbxExport")
 
 
-def _command(module, call):
+# ropeGen uses none of the pipe's modules, so it reloads only its own.
+ROPE_RELOAD = ("ropeGen_knots", "ropeGen_core", "ropeGen_api", "ropeGen_ui")
+
+
+def _command(module, call, order=RELOAD_ORDER):
     return ("import importlib\n"
             "for _n in %r: importlib.reload(importlib.import_module(_n))\n"
             "import %s\n"
-            "%s.%s()" % (RELOAD_ORDER, module, module, call))
+            "%s.%s()" % (order, module, module, call))
 
 
 BUTTONS = [
@@ -69,4 +73,16 @@ BUTTONS.append({
                "v002, ... Camera animation is baked over the playback range.",
     "icon": "iconModelFbxExport.png",
     "command": _command("fbxExport", "run"),
+})
+
+# Not a pipe tool either (user 2026-12-15: "this tool belongs on the mpModel
+# shelf"): its source is modelDev\ropeGen\, and it needs no film project.
+BUTTONS.append({
+    "label": "Rope",
+    "tooltip": "Rope, Cable & Chain: builds ropes (twisted or braided), cables and chains to "
+               "a set length and thickness (1 unit = 1 cm), lying straight, coiled, in a "
+               "figure-eight, hanging from a hook or along a curve, with a slider from neat "
+               "to messy. Adds knots to ropes and joiners to cables and chains. Select one made earlier and click Edit selected to change it.",
+    "icon": "iconModelRope.png",
+    "command": _command("ropeGen_ui", "show", ROPE_RELOAD),
 })
