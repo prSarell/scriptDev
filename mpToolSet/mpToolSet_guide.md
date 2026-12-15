@@ -19,7 +19,7 @@ Builds ropes, cables and chains. **1 Maya unit = 1 cm**, so a length of 1000 is 
 2. Pick a **Pattern**: straight, coiled, figure-eight, hanging from a hook, or along a curve you've selected
 3. Click **Create**, then move any slider and the model updates. **Tidiness** goes from neat to messy, and **Try another** gives a different tangle
 4. **Knots and joiners** adds knots to a rope, or joiners to a cable or chain. Turn off **Evenly spaced** to choose and place each one
-5. To change one you made earlier, select it and click **Edit selected**
+5. Make as many as you like. To change one you made earlier, select it in the scene or choose it in the **Editing** list, and the sliders switch to it
 
 **Tips**
 - **UVs:** use Tiling for repeating textures, and Unique for painting or baking
@@ -35,7 +35,8 @@ Covers any surface in panels: sci-fi plating, riveted steel plates, shipping con
 3. **Bolts & trims** adds rivets, bolts or screws, corner trims and steel beams
 4. **Wear** adds dents, bends and lifted corners, and makes the panels messy or drops some out
 5. **Windows** adds factory, arched, porthole, sci-fi or sawtooth roof windows. Your original object is hidden while there are windows, never deleted
-6. To change panels you made earlier, select them and click **Edit selected**. To move them on to another surface, select it and click **Use selection**
+6. To panel something else, select it and click **Create** again
+7. To change panels you made earlier, select them in the scene or choose them in the **Editing** list. To move the ones you were just editing on to another surface, select it and click **Move to selection**
 
 **Tips**
 - If you edit or move the original object, nudge a slider and the panels follow it. Don't delete it while you still want to make changes

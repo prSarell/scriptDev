@@ -94,6 +94,19 @@ def selected_groups():
     return out
 
 
+def all_groups():
+    """Everything in the scene made by this tool, by name."""
+    return sorted(cmds.ls('*.' + ATTR, recursive=True, objectsOnly=True, long=True) or [],
+                  key=lambda g: g.rpartition('|')[2].lower())
+
+
+def _reselect(picked, was, now):
+    """Put the selection back after a rebuild. Parts of the old one become the new one."""
+    inside = any((n.partition('.')[0] + '|').startswith(was + '|') for n in picked)
+    keep = [now] if inside else [n for n in picked if cmds.objExists(n)]
+    cmds.select(keep) if keep else cmds.select(clear=True)
+
+
 def settings(grp):
     return clean(json.loads(cmds.getAttr('%s.%s' % (grp, ATTR))))
 
@@ -135,6 +148,16 @@ def pick(items=None):
                                 'or select the surface you want to panel.')
         out.append([cmds.ls(node, uuid=True)[0], node.rpartition('|')[2], some.get(node, []) if node not in whole else []])
     return out
+
+
+def panelled(src):
+    """The group already built on exactly these whole objects, or None."""
+    if not src or any(e[2] for e in src):
+        return None
+    for grp in all_groups():
+        if sorted(e[0] for e in source(grp) if not e[2]) == sorted(e[0] for e in src):
+            return grp
+    return None
 
 
 def describe_source(src):
@@ -211,7 +234,7 @@ def read(src):
         node = _node(entry)
         if not node:
             raise PanelGenError('%s has been deleted, so the panels have nothing to follow. Select another '
-                                'surface and click Use selection.' % entry[1])
+                                'surface and click Move to selection.' % entry[1])
         for shape in cmds.listRelatives(node, shapes=True, noIntermediate=True, fullPath=True) or []:
             kind = cmds.nodeType(shape)
             if kind == 'mesh':
@@ -461,6 +484,7 @@ def rebuild(grp, surfaces=None, **kwargs):
     if surfaces:
         src = surfaces if isinstance(surfaces[0], list) else pick(surfaces)
     parts, info = core.build(params, read(src))
+    picked, start_path = cmds.ls(selection=True, long=True) or [], found
     with _undo('panelGen rebuild'):
         _fill(found, params, parts)
         _hide_original(found, src, not info['keep'])
@@ -470,7 +494,7 @@ def rebuild(grp, surfaces=None, **kwargs):
             uid = cmds.ls(found, uuid=True)[0]
             cmds.rename(found, _group_name(params['style']))
             found = cmds.ls(uid, long=True)[0]
-        cmds.select(found)
+        _reselect(picked, start_path, found)
     return found, info
 
 

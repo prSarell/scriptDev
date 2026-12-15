@@ -5,7 +5,7 @@
 import time
 
 from PySide6 import QtCore, QtWidgets
-from shiboken6 import wrapInstance
+from shiboken6 import isValid, wrapInstance
 from maya import OpenMayaUI as omui
 import maya.cmds as cmds
 
@@ -14,6 +14,7 @@ import panelGen_api as api
 
 TITLE = 'Panels & Windows'
 WINDOW_NAME = 'panelGenWindow'
+NEW_LABEL = 'New panels'
 _win = None
 
 
@@ -159,6 +160,15 @@ class _Percent(QtWidgets.QWidget):
         self.slider.setValue(int(round(value * 100)))
 
 
+class _TargetList(QtWidgets.QComboBox):
+    """Everything this tool has made, for switching between them."""
+    opening = QtCore.Signal()
+
+    def showPopup(self):
+        self.opening.emit()                  # up to date each time it's opened
+        super().showPopup()
+
+
 # ── window ───────────────────────────────────────────────────────────────────
 
 class PanelGenUI(QtWidgets.QDialog):
@@ -169,7 +179,8 @@ class PanelGenUI(QtWidgets.QDialog):
         self.setObjectName(WINDOW_NAME)
         self.setMinimumWidth(480)
         self._target = None          # the one being edited, as a UUID
-        self._source = []            # what Use selection picked up
+        self._last = None            # the one before, which Move to selection can still move
+        self._source = []            # the surface it's on, or the one picked for the next
         self._loading = False
         self._scaled = False         # has anyone chosen a scale?
         self._cost = 0.2             # how long the last rebuild took
@@ -179,10 +190,18 @@ class PanelGenUI(QtWidgets.QDialog):
         self.w, self.rows = {}, {}
 
         outer = QtWidgets.QVBoxLayout(self)
+        line = QtWidgets.QHBoxLayout()
+        self.target_box = _TargetList()
+        self.target_box.setToolTip('Which one the sliders change. Selecting one in the scene switches to it too')
+        self.target_box.opening.connect(self._list_targets)
+        self.target_box.activated.connect(self._target_chosen)
+        line.addWidget(QtWidgets.QLabel('Editing'))
+        line.addWidget(self.target_box, 1)
+        outer.addLayout(line)
         pick = QtWidgets.QHBoxLayout()
         self.source_label = QtWidgets.QLabel()
-        self.source_button = QtWidgets.QPushButton('Use selection')
-        self.source_button.setToolTip('Objects, groups, NURBS surfaces, or just some faces')
+        self.source_button = QtWidgets.QPushButton('Move to selection')
+        self.source_button.setToolTip('Takes the panels you were just editing off their surface and puts them on the selected one.\nTo panel something else as well, select it and click Create')
         self.source_button.clicked.connect(self._pick)
         pick.addWidget(QtWidgets.QLabel('Surface'))
         pick.addWidget(self.source_label, 1)
@@ -292,6 +311,8 @@ class PanelGenUI(QtWidgets.QDialog):
         self.w['window'].changed.connect(self._window_picked)
         self.w['scale'].changed.connect(self._scale_picked)
         self._load(core.DEFAULTS)
+        self._list_targets()
+        self._watch()
         self._say('Select an object or some faces, then click Create.')
         self.resize(480, min(690, self.screen().availableGeometry().height() - 80))
 
@@ -344,6 +365,7 @@ class PanelGenUI(QtWidgets.QDialog):
             form, widget = self.rows[key]
             form.labelForField(widget).setText(text)
         self.source_label.setText(api.describe_source(self._source) or 'whatever is selected')
+        self.source_button.setEnabled(bool(self._movable()))
 
     # settings in and out
 
@@ -382,6 +404,118 @@ class PanelGenUI(QtWidgets.QDialog):
         found = cmds.ls(self._target, long=True) if self._target else []
         return found[0] if found else None
 
+    # switching between the ones in the scene
+
+    def _watch(self):
+        """Follow the scene: what's selected, undo and redo, and new scenes."""
+        self._jobs = []
+        for event, job in (('SelectionChanged', self._selection_changed), ('Undo', self._scene_changed),
+                           ('Redo', self._scene_changed), ('SceneOpened', self._scene_changed),
+                           ('NewSceneOpened', self._scene_changed)):
+            self._jobs.append(cmds.scriptJob(event=[event, lambda j=job: isValid(self) and self.isVisible() and j()]))
+
+    def closeEvent(self, event):
+        self._flush()
+        for job in self._jobs:
+            if job and cmds.scriptJob(exists=job):
+                cmds.scriptJob(kill=job, force=True)
+        self._jobs = []
+        super().closeEvent(event)
+
+    def _list_targets(self):
+        """Fill the Editing list, and show which one the sliders belong to."""
+        box = self.target_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem(NEW_LABEL, None)
+        for grp in api.all_groups():
+            box.addItem(grp.rpartition('|')[2], cmds.ls(grp, uuid=True)[0])
+        box.setCurrentIndex(max(box.findData(self._target), 0) if self._target else 0)
+        box.blockSignals(False)
+
+    def _target_chosen(self, *_):
+        uid = self.target_box.currentData()
+        found = cmds.ls(uid, long=True) if uid else []
+        if found:
+            self._edit(found[0])
+            cmds.select(found[0])
+        else:
+            self._release('The next one you create will use these settings.')
+
+    def _flush(self):
+        """Finish a slider change that's still waiting, before moving on."""
+        if self._timer.isActive():
+            self._timer.stop()
+            self._update_target()
+
+    def _scene_changed(self):
+        """After undo, or in another scene, show what's really there."""
+        self._timer.stop()
+        grp = self._target_group()
+        if grp:
+            self._show_settings(grp)
+        else:
+            self._target = None
+        self._list_targets()
+
+    def _show_settings(self, grp):
+        self._source = api.source(grp)
+        p = api.settings(grp)
+        self._load(p)
+        try:                                 # was this scale chosen, or worked out?
+            self._scaled = abs(api.suggest_scale(self._source, **dict(p, scale=1.0)) - p['scale']) > 0.001
+        except api.PanelGenError:
+            self._scaled = True
+
+    def _edit(self, grp):
+        """Point the window at some that are already in the scene."""
+        self._flush()
+        self._target = cmds.ls(grp, uuid=True)[0]
+        self._show_settings(grp)
+        self._list_targets()
+        self._say('Editing %s. Move any slider to change it.' % grp.rpartition('|')[2])
+
+    def _release(self, text):
+        self._flush()
+        self._last = self._target or self._last
+        self._target, self._source = None, []
+        self._list_targets()
+        self._sync()
+        self._say(text)
+
+    def _selection_changed(self):
+        groups = api.selected_groups()
+        if groups:
+            if self._target_group() not in groups:
+                self._edit(groups[-1])
+            return
+        try:
+            src = api.pick()
+        except api.PanelGenError:
+            return
+        if not src:
+            return                           # nothing selected: carry on with this one
+        mine = {e[0] for e in self._source} if self._target_group() else set()
+        if all(e[0] in mine and not e[2] for e in src):
+            return                           # its own original, probably to edit it
+        built = api.panelled(src)
+        if built:
+            self._edit(built)
+            return
+        # something new: let go of the last one, so the sliders can't change it
+        if self._target:
+            self._release('')
+        self._source = src
+        self._sync()
+        self._say('New panels on %s. Set them up, then click Create.' % api.describe_source(src))
+
+    def _movable(self):
+        for uid in (self._target, self._last):
+            found = cmds.ls(uid, long=True) if uid else []
+            if found:
+                return found[0]
+        return None
+
     # actions
 
     def _changed(self, *_):
@@ -409,6 +543,7 @@ class PanelGenUI(QtWidgets.QDialog):
         self._target = cmds.ls(grp, uuid=True)[0]
         self._source = api.source(grp)
         self._sync()
+        self._list_targets()
         self._say('%s:  %s' % (grp.rpartition('|')[2], api.describe(api.settings(grp), info)))
         return True
 
@@ -422,7 +557,7 @@ class PanelGenUI(QtWidgets.QDialog):
         self._loading = False
 
     def _create(self):
-        self._timer.stop()
+        self._flush()
 
         def job():
             src = api.pick()
@@ -439,27 +574,22 @@ class PanelGenUI(QtWidgets.QDialog):
 
     def _pick(self):
         """Move what's being edited on to another surface."""
-        grp = self._target_group()
+        grp = self._movable()
         if not grp:
-            self._create()
             return
-        self._timer.stop()
+        self._flush()
 
         def job():
             src = api.pick()
             if not src:
                 raise api.PanelGenError('Select an object, a NURBS surface or some faces first.')
-            return api.rebuild(grp, src, **self._params())
-        self._run(job)
+            return api.rebuild(grp, src)
+        if self._run(job):
+            self._show_settings(self._target_group())
 
     def _edit_selected(self):
         groups = api.selected_groups()
         if not groups:
             self._say('Select panels made by this tool first.', problem=True)
             return
-        self._timer.stop()
-        self._source = api.source(groups[0])
-        self._scaled = True
-        self._load(api.settings(groups[0]))
-        self._target = cmds.ls(groups[0], uuid=True)[0]
-        self._say('Editing %s. Move any slider to change it.' % groups[0].rpartition('|')[2])
+        self._edit(groups[-1])

@@ -124,7 +124,8 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       Check:
       - The model updates in place as sliders move, and undo steps back cleanly.
       - Coils don't cut through themselves.
-      - After saving and reopening, Edit selected picks its settings up again.
+      - After saving and reopening, selecting it picks its settings up again.
+      - Make a second one. Selecting either in the scene, or in the Editing list, switches the sliders to it and leaves the other alone.
       - Add knots to a rope and joiners to a cable. Each is its own object; turn off Evenly spaced and slide one along.
       - Clicking the shelf button again leaves only one window open.
 
@@ -133,7 +134,8 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       - The model updates in place as sliders move, and undo steps back cleanly.
       - With windows on, the original is hidden and you can see through the openings. Setting Windows to None brings it back.
       - Move or edit the original, then nudge a slider: the panels follow it.
-      - After saving and reopening, Edit selected picks its settings up again.
+      - After saving and reopening, selecting them picks their settings up again.
+      - Panel a second object. Selecting either set switches the sliders to it and leaves the other alone.
 
 ## I. shotSub and Jiffy data
 

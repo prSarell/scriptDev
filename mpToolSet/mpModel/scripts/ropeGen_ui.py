@@ -5,7 +5,7 @@
 import time
 
 from PySide6 import QtCore, QtWidgets
-from shiboken6 import wrapInstance
+from shiboken6 import isValid, wrapInstance
 from maya import OpenMayaUI as omui
 import maya.cmds as cmds
 
@@ -14,6 +14,7 @@ import ropeGen_api as api
 
 TITLE = 'Rope, Cable & Chain'
 WINDOW_NAME = 'ropeGenWindow'
+NEW_LABEL = 'New rope, cable or chain'
 _win = None
 
 
@@ -191,6 +192,15 @@ class _FittingList(QtWidgets.QWidget):
         self._area.setFixedHeight(min(max(len(rows), 1), 5) * 28 + 4)
 
 
+class _TargetList(QtWidgets.QComboBox):
+    """Everything this tool has made, for switching between them."""
+    opening = QtCore.Signal()
+
+    def showPopup(self):
+        self.opening.emit()                  # up to date each time it's opened
+        super().showPopup()
+
+
 # ── window ───────────────────────────────────────────────────────────────────
 
 class RopeGenUI(QtWidgets.QDialog):
@@ -211,6 +221,14 @@ class RopeGenUI(QtWidgets.QDialog):
         self.w = {}
         self.rows = {}
         outer = QtWidgets.QVBoxLayout(self)
+        line = QtWidgets.QHBoxLayout()
+        self.target_box = _TargetList()
+        self.target_box.setToolTip('Which one the sliders change. Selecting one in the scene switches to it too')
+        self.target_box.opening.connect(self._list_targets)
+        self.target_box.activated.connect(self._target_chosen)
+        line.addWidget(QtWidgets.QLabel('Editing'))
+        line.addWidget(self.target_box, 1)
+        outer.addLayout(line)
         # the settings scroll if the screen is short; the buttons never do
         self.scroll = QtWidgets.QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -323,6 +341,8 @@ class RopeGenUI(QtWidgets.QDialog):
         outer.addWidget(self.status)
 
         self._load(core.DEFAULTS)
+        self._list_targets()
+        self._watch()
         self._say('Create one, then move any slider to change it.')
         screen = self.screen().availableGeometry().height()
         self.resize(460, min(self.settings.sizeHint().height() + 330, screen - 80))
@@ -423,6 +443,83 @@ class RopeGenUI(QtWidgets.QDialog):
         found = cmds.ls(self._target, long=True) if self._target else []
         return found[0] if found else None
 
+    # switching between the ones in the scene
+
+    def _watch(self):
+        """Follow the scene: what's selected, undo and redo, and new scenes."""
+        self._jobs = []
+        for event, job in (('SelectionChanged', self._selection_changed), ('Undo', self._scene_changed),
+                           ('Redo', self._scene_changed), ('SceneOpened', self._scene_changed),
+                           ('NewSceneOpened', self._scene_changed)):
+            self._jobs.append(cmds.scriptJob(event=[event, lambda j=job: isValid(self) and self.isVisible() and j()]))
+
+    def closeEvent(self, event):
+        self._flush()
+        for job in self._jobs:
+            if job and cmds.scriptJob(exists=job):
+                cmds.scriptJob(kill=job, force=True)
+        self._jobs = []
+        super().closeEvent(event)
+
+    def _list_targets(self):
+        """Fill the Editing list, and show which one the sliders belong to."""
+        box = self.target_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem(NEW_LABEL, None)
+        for grp in api.all_groups():
+            box.addItem(grp.rpartition('|')[2], cmds.ls(grp, uuid=True)[0])
+        box.setCurrentIndex(max(box.findData(self._target), 0) if self._target else 0)
+        box.blockSignals(False)
+
+    def _target_chosen(self, *_):
+        uid = self.target_box.currentData()
+        found = cmds.ls(uid, long=True) if uid else []
+        if found:
+            self._edit(found[0])
+            cmds.select(found[0])
+        else:
+            self._release('The next one you create will use these settings.')
+
+    def _flush(self):
+        """Finish a slider change that's still waiting, before moving on."""
+        if self._timer.isActive():
+            self._timer.stop()
+            self._update_target()
+
+    def _scene_changed(self):
+        """After undo, or in another scene, show what's really there."""
+        self._timer.stop()
+        grp = self._target_group()
+        if grp:
+            self._show_settings(grp)
+        else:
+            self._target = None
+        self._list_targets()
+
+    def _show_settings(self, grp):
+        self._load(api.settings(grp))
+
+    def _edit(self, grp):
+        """Point the window at one that's already in the scene."""
+        self._flush()
+        self._target = cmds.ls(grp, uuid=True)[0]
+        self._show_settings(grp)
+        self._list_targets()
+        self._say('Editing %s. Move any slider to change it.' % grp.rpartition('|')[2])
+
+    def _release(self, text):
+        self._flush()
+        self._target = None
+        self._list_targets()
+        self._say(text)
+
+    def _selection_changed(self):
+        groups = api.selected_groups()
+        # the last one clicked, unless it's the one already being edited
+        if groups and self._target_group() not in groups:
+            self._edit(groups[-1])
+
     # actions
 
     def _changed(self, *_):
@@ -448,10 +545,11 @@ class RopeGenUI(QtWidgets.QDialog):
             QtWidgets.QApplication.restoreOverrideCursor()
         self._cost = time.time() - start
         self._target = cmds.ls(grp, uuid=True)[0]
+        self._list_targets()
         self._say('%s:  %s' % (grp.rpartition('|')[2], api.describe(api.settings(grp), info)))
 
     def _create(self):
-        self._timer.stop()
+        self._flush()
         self._run(lambda: api.create(**self._params()))
 
     def _update_target(self):
@@ -464,10 +562,7 @@ class RopeGenUI(QtWidgets.QDialog):
         if not groups:
             self._say('Select a rope, cable or chain made by this tool first.', problem=True)
             return
-        self._timer.stop()
-        self._load(api.settings(groups[0]))
-        self._target = cmds.ls(groups[0], uuid=True)[0]
-        self._say('Editing %s. Move any slider to change it.' % groups[0].rpartition('|')[2])
+        self._edit(groups[-1])
 
     def _pick_curve(self):
         curve = api.selected_curve()

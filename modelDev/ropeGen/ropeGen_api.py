@@ -75,6 +75,19 @@ def selected_groups():
     return out
 
 
+def all_groups():
+    """Everything in the scene made by this tool, by name."""
+    return sorted(cmds.ls('*.' + ATTR, recursive=True, objectsOnly=True, long=True) or [],
+                  key=lambda g: g.rpartition('|')[2].lower())
+
+
+def _reselect(picked, was, now):
+    """Put the selection back after a rebuild. Parts of the old one become the new one."""
+    inside = any((n.partition('.')[0] + '|').startswith(was + '|') for n in picked)
+    keep = [now] if inside else [n for n in picked if cmds.objExists(n)]
+    cmds.select(keep) if keep else cmds.select(clear=True)
+
+
 def settings(grp):
     return clean(json.loads(cmds.getAttr('%s.%s' % (grp, ATTR))))
 
@@ -356,6 +369,7 @@ def rebuild(grp, **kwargs):
     params.update(kwargs)
     params = clean(params)
     path, info = _solve(params)
+    picked, start_path = cmds.ls(selection=True, long=True) or [], found
     with _undo('ropeGen rebuild'):
         _fill(found, params, path, info)
         was, lift = cmds.getAttr(found + '.ropeGenLift'), _rest_lift(params, info)
@@ -371,7 +385,7 @@ def rebuild(grp, **kwargs):
             uid = cmds.ls(found, uuid=True)[0]
             cmds.rename(found, params['type'] + '_GRP')
             found = cmds.ls(uid, long=True)[0]
-        cmds.select(found)
+        _reselect(picked, start_path, found)
     return found, info
 
 
