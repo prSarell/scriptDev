@@ -20,7 +20,10 @@ Design: pipeDev/projectSwitcher_brief.md (DECIDED 2026-10-19), spec §3h
 """
 
 import os
+import re
+import json
 import shutil
+import tempfile
 
 import maya.cmds as cmds
 
@@ -28,10 +31,9 @@ import publishTool_api as pub
 import pipeStudioLibrary as slib
 from publishTool_api import PublishError
 
+hfs = pub.hfs        # H as files or Google Drive (storageDev, 2026-12-03)
+
 WORKSPACE = "workspace.mel"
-# Settings key: who to be in ShotGrid on a machine whose Windows login isn't
-# an RMIT login (home testing). Same idea as publish_as, for ShotGrid only.
-SHOTGRID_AS = pub.SHOTGRID_AS
 # Made on scratch by the tools or Maya, never on the H drive: not "extra".
 SCRATCH_ONLY = (("maya", "publish"),)
 
@@ -42,8 +44,9 @@ SCRATCH_ONLY = (("maya", "publish"),)
 
 def rmit_id():
     """The RMIT staff/student number to find the person by in ShotGrid
-    (HumanUser.sg_rmit_id): the shotgrid_as setting, else the login."""
-    return pub.clean_login(pub.load_config().get(SHOTGRID_AS, "")) or pub.who()
+    (HumanUser.sg_rmit_id): whoever is signed in (pipingHot). NotSignedIn
+    otherwise: no guess from the computer (2026-12-09)."""
+    return pub.clean_login(pub.signed_in()["rmit_id"])
 
 
 def shotgrid_user(sg=None):
@@ -73,10 +76,10 @@ def films_by_project(h_root):
     """{ShotGrid project id: film folder name} for every film on the H
     drive with a pipeline.json."""
     found = {}
-    if not h_root or not os.path.isdir(h_root):
+    if not h_root or not hfs.isdir(h_root):
         return found
-    for name in sorted(os.listdir(h_root)):
-        if pub.FILM_FOLDER_RE.match(name) and os.path.isdir(os.path.join(h_root, name)):
+    for name in sorted(hfs.listdir(h_root)):
+        if pub.FILM_FOLDER_RE.match(name) and hfs.isdir(os.path.join(h_root, name)):
             try:
                 config = pub.load_film_config(h_root, name)
             except PublishError:
@@ -104,16 +107,26 @@ def film_projects(h_root, film):
     [{"kind": "asset" | "shot", "group", "name", "rel"}]. rel is the path
     below the drive root, e.g. ["NWF_SHF", "maya", "assets", "prop", "backpack"]."""
     found = []
+    if hfs.is_cloud(h_root):
+        # Google Drive: from the film's saved folder list (_dirs), not by
+        # listing every asset type and sequence (5 s on Drive).
+        dirs, _ = _dirs(h_root, film)
+        rels = [r for r in dirs if len(r) == 5 and r[1] == "maya"]
+        for r in sorted((r for r in rels if r[2] == "assets"), key=lambda r: (r[3], r[4].lower())):
+            found.append({"kind": "asset", "group": r[3], "name": r[4], "rel": list(r)})
+        for r in sorted(r for r in rels if r[2] == "sequences"):
+            found.append({"kind": "shot", "group": r[3], "name": r[4], "rel": list(r)})
+        return found
     for asset_type, asset in pub.list_h_assets(h_root, film):
         found.append({"kind": "asset", "group": asset_type, "name": asset,
                       "rel": [film, "maya", "assets", asset_type, asset]})
     seq_dir = os.path.join(h_root, film, "maya", "sequences")
-    if os.path.isdir(seq_dir):
-        for seq in sorted(os.listdir(seq_dir)):
-            if not os.path.isdir(os.path.join(seq_dir, seq)):
+    if hfs.isdir(seq_dir):
+        for seq in sorted(hfs.listdir(seq_dir)):
+            if not hfs.isdir(os.path.join(seq_dir, seq)):
                 continue
-            for shot in sorted(os.listdir(os.path.join(seq_dir, seq))):
-                if os.path.isdir(os.path.join(seq_dir, seq, shot)):
+            for shot in sorted(hfs.listdir(os.path.join(seq_dir, seq))):
+                if hfs.isdir(os.path.join(seq_dir, seq, shot)):
                     found.append({"kind": "shot", "group": seq, "name": shot,
                                   "rel": [film, "maya", "sequences", seq, shot]})
     return found
@@ -132,19 +145,86 @@ def is_assigned(project, mine):
 # Folder structure: H drive -> scratch, 1:1
 # ---------------------------------------------------------------------------
 
-def _dirs(root, film):
+# H on Google Drive: the film's folders kept in one file on H, so the
+# structure check reads one file, not every folder (user 2026-12-03: "lets
+# do the propper fix now"; searching took 40 s). H is add-only: a change
+# adds the next version, never edits one. Refresh in the Project Tool
+# searches again and adds a version if anything changed.
+STRUCTURE_FILE = "pipe_structure_v%03d.json"
+_STRUCTURE_RE = re.compile(r"^pipe_structure_v(\d{3})\.json$")
+
+
+def _structure_versions(top):
+    try:
+        names = hfs.listdir(top)
+    except OSError:
+        return []
+    return sorted(int(m.group(1)) for m in map(_STRUCTURE_RE.match, names) if m)
+
+
+def _read_structure(top, version):
+    data = hfs.read_json(os.path.join(top, STRUCTURE_FILE % version))
+    return (set(tuple(d) for d in data["folders"]),
+            set(tuple(w) for w in data["workspaces"]))
+
+
+def _save_structure(top, version, dirs, workspaces):
+    """Add the next version of the film's folder list to H. A failure only
+    means the next check searches again."""
+    try:
+        by = pub.who()
+    except Exception:       # noqa: BLE001 (no login set: still save it)
+        by = ""
+    temp = tempfile.mkdtemp(prefix="pipeStructure_")
+    local = os.path.join(temp, STRUCTURE_FILE % version)
+    try:
+        with open(local, "w", encoding="utf-8") as f:
+            json.dump({"folders": sorted(dirs), "workspaces": sorted(workspaces),
+                       "saved_by": by}, f)
+        hfs.send([(local, os.path.join(top, STRUCTURE_FILE % version))])
+    except Exception:       # noqa: BLE001 (someone added it at the same moment, offline...)
+        pass
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def _dirs(root, film, rescan=False):
     """Every folder of the film below root, as relative path tuples
-    (film first), plus the set of those holding a workspace.mel."""
-    dirs, workspaces = set(), set()
+    (film first), plus the set of those holding a workspace.mel. H on
+    Google Drive: from the film's newest pipe_structure file unless
+    rescan (or there's none yet); a search saves a new one if it differs."""
     top = os.path.join(root, film)
-    if not os.path.isdir(top):
+    if hfs.is_cloud(top):
+        versions = _structure_versions(top)
+        kept = None
+        if versions:
+            try:
+                kept = _read_structure(top, versions[-1])
+            except (OSError, ValueError, KeyError, TypeError):
+                kept = None
+        if kept and not rescan:
+            return kept
+        found = _scan_dirs(top, film)
+        if found[0] and found != kept:
+            _save_structure(top, (versions[-1] + 1) if versions else 1, *found)
+        return found
+    return _scan_dirs(top, film)
+
+
+def _scan_dirs(top, film):
+    dirs, workspaces = set(), set()
+    if not hfs.isdir(top):
         return dirs, workspaces
-    for dirpath, dirnames, filenames in os.walk(top):
+    # Google Drive: every folder from a few searches (tree), not one by one.
+    walked = hfs.tree(top, (WORKSPACE,)) if hfs.is_cloud(top) else os.walk(top)
+    for dirpath, dirnames, filenames in walked:
         # Studio Library folders aren't structure: they come and go with
         # people's poses, and set_studio_library brings them down with
         # their files (spec §4b).
         dirnames[:] = [d for d in dirnames if d != slib.FOLDER]
         rel = (film,) + tuple(p for p in os.path.relpath(dirpath, top).split(os.sep) if p != ".")
+        if slib.FOLDER in rel:
+            continue
         dirs.add(rel)
         if WORKSPACE in filenames:
             workspaces.add(rel)
@@ -155,20 +235,35 @@ def _scratch_only(rel):
     return any(rel[1:1 + len(p)] == p for p in SCRATCH_ONLY)
 
 
-def structure_diff(h_root, scratch_root, film):
+# Folders in a project's scenes\ that aren't anyone's: the departments' work
+# folders and Maya's own workspace folder (scenes\edits).
+_NOT_PEOPLE = set(code for _, code in pub.DEPARTMENTS) | {"edits"}
+
+
+def _publish_folder(rel):
+    """True for a person's publish folder on the H drive, or a folder in it:
+    <asset or shot>\\scenes\\<login>\\. H only: the structure copy leaves
+    them off scratch, where working files go in scenes\\<dept>\\<login>\\
+    (user, 2026-11-19: scenes\\e131988 "should not be appearing in this
+    place")."""
+    return (len(rel) >= 7 and rel[1] == "maya" and rel[2] in ("sequences", "assets")
+            and rel[5] == "scenes" and rel[6] not in _NOT_PEOPLE)
+
+
+def structure_diff(h_root, scratch_root, film, rescan=False):
     """How the film's folders on scratch differ from the H drive:
     {"on_scratch": the film exists on scratch,
      "missing": folders on H not on scratch (sorted rel tuples),
      "workspaces": of those + existing ones, where workspace.mel is missing,
      "gone": asset/shot projects on scratch that the H drive no longer has}."""
-    h_dirs, h_ws = _dirs(h_root, film)
+    h_dirs, h_ws = _dirs(h_root, film, rescan)
     s_dirs, s_ws = _dirs(scratch_root, film)
     h_projects = set(tuple(p["rel"]) for p in film_projects(h_root, film))
     s_projects = set(tuple(p["rel"]) for p in film_projects(scratch_root, film)) \
         if s_dirs else set()
     return {
         "on_scratch": bool(s_dirs),
-        "missing": sorted(h_dirs - s_dirs),
+        "missing": sorted(r for r in h_dirs - s_dirs if not _publish_folder(r)),
         "workspaces": sorted(h_ws - s_ws),
         "gone": sorted(r for r in s_projects - h_projects if not _scratch_only(r)),
     }
@@ -186,17 +281,15 @@ def describe_diff(diff):
         parts.append("new shots: " + ", ".join(shots))
     if assets:
         parts.append("new assets: " + ", ".join(assets))
-    # Someone's first publish makes their scenes\<login>\ folder on the H
-    # drive (spec §4 "Personal work folders"): name whose, and where.
-    # Also scenes\model\<login>\ etc. (pub.WORK_FOLDERS) in assets and
-    # scenes\anim\<login>\ etc. (pub.SHOT_WORK_FOLDERS) in shots.
+    # Someone's scenes\model\<login>\ etc. (pub.WORK_FOLDERS) in assets and
+    # scenes\anim\<login>\ etc. (pub.SHOT_WORK_FOLDERS) in shots: name
+    # whose, and where. (Their H publish folder, scenes\<login>\, isn't
+    # copied to scratch: _publish_folder.)
     def person(r):
         if len(r) < 7 or r[1] != "maya" or r[2] not in ("sequences", "assets") \
                 or r[5] != "scenes" or r[:5] in new:
             return None
         work = pub.WORK_FOLDERS if r[2] == "assets" else pub.SHOT_WORK_FOLDERS
-        if len(r) == 7 and r[6] not in work:
-            return r[6]
         if len(r) == 8 and r[6] in work:
             return r[7]
         return None
@@ -227,7 +320,10 @@ def update_structure(h_root, scratch_root, film, diff=None, progress=None):
         src = os.path.join(h_root, *(rel + (WORKSPACE,)))
         dest = os.path.join(scratch_root, *(rel + (WORKSPACE,)))
         if not os.path.exists(dest):
-            shutil.copyfile(src, dest)      # a plain, writable copy
+            if hfs.is_cloud(src):
+                hfs.fetch(src, dest)        # a plain, writable copy
+            else:
+                shutil.copyfile(src, dest)  # a plain, writable copy
     return len(diff["missing"]), len(diff["workspaces"])
 
 
@@ -251,7 +347,7 @@ def set_project(h_root, scratch_root, rel, login=None, progress=None):
     pub.check_roots(h_root, scratch_root)
     film = rel[0]
     done = []
-    if not os.path.isdir(os.path.join(h_root, *rel)):
+    if not hfs.isdir(os.path.join(h_root, *rel)):
         raise PublishError("%s isn't on the H drive any more." % "\\".join(rel))
     project = scratch_project(scratch_root, rel)
     if not os.path.isdir(os.path.join(scratch_root, film)):
@@ -269,9 +365,10 @@ def set_project(h_root, scratch_root, rel, login=None, progress=None):
         folders, _ = update_structure(h_root, scratch_root, film, diff=diff)
         done.append("made %s on scratch (%d folders)" % (rel[-1], folders))
     login = login or pub.who()
-    mine = [os.path.join(project, "scenes", login)]
+    # Only the department work folders: no scenes\<login>\ on scratch (that's
+    # the H drive's publish folder; see _publish_folder).
     work = pub.WORK_FOLDERS if rel[2] == "assets" else pub.SHOT_WORK_FOLDERS
-    mine += [pub.work_folder(project, code, login) for code in work]
+    mine = [pub.work_folder(project, code, login) for code in work]
     for folder in mine:
         if not os.path.isdir(folder):
             os.makedirs(folder)

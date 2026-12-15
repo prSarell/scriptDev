@@ -50,6 +50,18 @@ check("timeline matches the edit length -> no warning", cam.edit_range_warning(e
 check("timeline a different length -> warning names the Cut",
       "new_v002" in (cam.edit_range_warning(e, 1001, 1100) or ""))
 
+# The shot's own frames (user 2026-12-14: "We aim to have every shot start
+# at 1001 but not every shot will"): a Cut marked by pipingHot's edit
+# publish holds them; an older Cut only a length.
+marked = dict(item(4, "edit_v004", 20, 1075, 1140),
+              **{"cut.Cut.description": "Edit from e1 " + cam.SHOT_FRAMES_MARK})
+m = cam.shot_edit_range(FakeSG(SHOT, [marked]), S)
+check("a marked Cut: the shot's own frames", m["shotFrames"] and (m["cutIn"], m["cutOut"]) == (1075, 1140))
+check("an older Cut isn't marked", not e.get("shotFrames"))
+check("own frames: a longer timeline is fine", cam.edit_range_warning(m, 1001, 1140) is None)
+check("own frames: a timeline missing some of them warns with the frames",
+      "1075-1140" in (cam.edit_range_warning(m, 1001, 1100) or ""))
+
 plan = {"shot": "EAP_010_010", "version": 3, "login": "scout", "sg_shot": {"id": 1}, "edit_range": e}
 cam.api.artist_name = lambda login: "Scout Test"
 stamp = dict(cam.camera_stamp(plan, r"D:\x.ma", [], 1001, 1080))

@@ -352,8 +352,8 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
     duplicate.
 
     Publishes a real scrubbable movie (Version.sg_uploaded_movie, encoded
-    via rvio -- see _encode_to_mp4) alongside the thumbnail. Also stores
-    Version.sg_path_to_frames (the local version_folder), and creates a
+    via rvio -- see _encode_to_mp4) alongside the thumbnail. Stores
+    no local path on the Version (RV streams the upload). Creates a
     ShotGrid Note per publish (see _create_note above) if notes are given.
 
     machine_diagnostic (str or None): passed straight through from
@@ -392,11 +392,15 @@ def upload_playblast(entity_type, entity_id, version_folder, files=None, notes=N
         print("shotSub: Version '{0}' already exists on {1} '{2}' (id {3}) — not re-creating".format(
             code, entity_type, entity["code"], existing["id"]))
         version = existing
-        sg.update("Version", version["id"], {"sg_path_to_frames": version_folder_norm})
+        # Older publishes wrote a local folder here; clear it (see below).
+        sg.update("Version", version["id"], {"sg_path_to_frames": None})
     else:
+        # No local path on the Version (2026-12-09): a scratch or H path
+        # only exists on one machine (Google Drive H on none), and RV tries
+        # it before ShotGrid's own movie, so a cut wouldn't play. RV plays
+        # the uploaded movie (its media setting: Streaming).
         version = sg.create("Version", {
             "project": project, "code": code, "entity": entity,
-            "sg_path_to_frames": version_folder_norm,
         })
         print("shotSub: created Version '{0}' on {1} '{2}' (id {3})".format(
             code, entity_type, entity["code"], version["id"]))

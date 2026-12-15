@@ -11,7 +11,7 @@ PY=""
 if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
     PY="python3"
 else
-    for v in 2026 2025; do
+    for v in 2027 2026 2025; do
         m="/Applications/Autodesk/maya$v/Maya.app/Contents/bin/mayapy"
         if [ -x "$m" ]; then PY="$m"; break; fi
     done

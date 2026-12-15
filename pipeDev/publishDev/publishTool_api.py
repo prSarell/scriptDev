@@ -7,11 +7,13 @@ Design: pipeDev/filmPipeline_spec.md §3h (drives, 1:1 mirror) and §3i
 (tabs, department codes, where publishes land).
 
     scratch  G:\\scratch\\NWF_SHF\\maya\\assets\\prop\\backpack\\scenes\\anything\\backPackPrevis.mb
-    H drive  G:\\H\\NWF_SHF\\maya\\assets\\prop\\backpack\\scenes\\s1234567\\backpack_s1234567_model_v001.mb
+    H drive  G:\\H\\NWF_SHF\\maya\\assets\\prop\\backpack\\scenes\\model\\s1234567\\backpack_s1234567_model_v001.mb
 
-Publishes are personal (spec §4 "Personal work folders", 2026-10-15): each
-person's go in scenes\\<login>\\ with the login in the name, so everyone
-has their own version series. Working files can be called anything.
+Publishes are personal: each person's go in scenes\\<department>\\<login>\\,
+the same path as their working folder on scratch (spec §4g, 2026-11-23;
+before that scenes\\<login>\\, still read), with the login in the name, so
+everyone has their own version series. Working files can be called
+anything.
 
 One click publishes: playblast (shotSub-style, default 2 frames) ->
 copy to H drive -> ShotGrid Version on the matching Asset. The local
@@ -29,7 +31,27 @@ import json
 import stat
 import shutil
 import tempfile
+import time
 from datetime import datetime
+
+# H as files or Google Drive (storageDev). From the dev folders, always
+# the dev copy: an installed older hfs.py in Maya's scripts must not win.
+_DEV_STORAGE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "storageDev")
+if os.path.isfile(os.path.join(_DEV_STORAGE, "hfs.py")):
+    import sys as _sys
+    if _DEV_STORAGE not in _sys.path:
+        _sys.path.insert(0, _DEV_STORAGE)
+import hfs  # noqa: E402
+# Publish hands the upload to a background process (user, 2026-12-11).
+import publishTool_handoff as handoff  # noqa: E402
+# The ShotGrid sign-in (sg_signin, shared with pipingHot): the same, from
+# the dev folders the dev copy.
+_DEV_DESKTOP = os.path.join(os.path.dirname(_DEV_STORAGE), "desktopDev")
+if os.path.isfile(os.path.join(_DEV_DESKTOP, "sg_signin.py")):
+    import sys as _sys
+    if _DEV_DESKTOP not in _sys.path:
+        _sys.path.insert(0, _DEV_DESKTOP)
 
 import maya.cmds as cmds
 
@@ -55,6 +77,10 @@ DEPARTMENTS = [
     ("FX", "fx"),
     ("Lighting", "lighting"),
 ]
+# Every department's folder in an asset's or shot's scenes\ (spec §4g):
+# scenes\<code>\<login>\ holds that person's working files on scratch and
+# their publishes on H.
+DEPT_FOLDERS = tuple(code for _, code in DEPARTMENTS)
 
 # Film folders are named <FILM>_<TYPE>, TYPE a three-letter code (§3f).
 FILM_FOLDER_RE = re.compile(r"^[A-Za-z0-9]+_[A-Z]{3}$")
@@ -68,8 +94,23 @@ class PublishError(Exception):
     """A problem the student can fix (unsaved scene, wrong folder...)."""
 
 
+class NotSignedIn(PublishError):
+    """Nobody signed in to ShotGrid in pipingHot (or it expired), or their
+    ShotGrid person has no RMIT ID: the fix is pipingHot (offer_sign_in)."""
+
+
 class PublishCancelled(PublishError):
     """The student watched the movie and chose not to publish."""
+
+
+class NamespaceClash(PublishError):
+    """Taking the namespaces off would rename something (_NoNamespaces).
+    uuids: the namespaced nodes that clash, for the Publish window's Fix
+    button (plan_namespace_fix / fix_namespace_clashes)."""
+
+    def __init__(self, uuids, message):
+        super(NamespaceClash, self).__init__(message)
+        self.uuids = list(uuids)
 
 
 # ---------------------------------------------------------------------------
@@ -124,23 +165,25 @@ SCRATCH = "scratch_root"
 
 
 def get_root(key):
-    return load_config().get(key, "")
+    value = load_config().get(key, "")
+    # A Drive link saved before it was turned into gdrive:<id> still works.
+    return hfs.normal_root(value) if value and key == H_DRIVE else value
 
 
 # Who is publishing. Publishes are personal (spec §4 "Personal work
-# folders", DECIDED 2026-10-15): they go in scenes\<login>\ with the login
-# in the file name, so everyone has their own version series. The login
-# is the Windows login (RMIT logins match ShotGrid logins). "publish_as"
-# in the machine's settings overrides it, for staff testing on a machine
-# whose Windows login isn't their RMIT one; failing that "shotgrid_as" (the
-# Project Tool's RMIT ID setting), so staff set their e-number once and it
-# names their folders too (user, 2026-10-28: "scout" read as the character).
+# folders", DECIDED 2026-10-15; a folder per department since §4g,
+# 2026-11-23): they go in scenes\<dept>\<login>\ with the login in the file
+# name, so everyone has their own version series. The login is the RMIT ID
+# of whoever is signed in to ShotGrid in pipingHot, and nothing else: no
+# Windows login or per-computer setting to fall back on, or work lands in a
+# folder named after the computer's user (user 2026-12-09, Chris testing
+# on his own machine). "publish_as" in the machine's settings still
+# overrides it, deliberately, for staff testing.
 PUBLISH_AS = "publish_as"
-SHOTGRID_AS = "shotgrid_as"
 # Every asset's scenes folder has these working folders, each holding one
 # folder per person (scenes\model\s1234567\): model, rig and lookdev
 # iteration and development (user, 2026-10-28). Named by department code.
-# Publishes still go in scenes\<login>\.
+# On H the same folders hold that person's publishes (spec §4g).
 WORK_FOLDERS = ("model", "rig", "lookDev")
 # Every shot's scenes folder has the same, for shot departments
 # (scenes\anim\s1234567\), so a shot can be built for rendering (user,
@@ -153,24 +196,103 @@ def clean_login(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
+def signed_in():
+    """The ShotGrid sign-in made in pipingHot (sg_signin, user 2026-12-07:
+    the login goes through pipingHot and "filters out to all the tools"),
+    or PublishError saying how to sign in. Says nothing about whether
+    ShotGrid still takes it (sg_signin.check does, with a request)."""
+    try:
+        import sg_signin
+    except ImportError:
+        raise PublishError("The pipe's ShotGrid sign-in (sg_signin) isn't installed: "
+                           "reinstall the pipe.")
+    try:
+        session = sg_signin.require()
+    except sg_signin.NotSignedIn as e:
+        raise NotSignedIn(str(e))
+    if not session.get("rmit_id"):
+        raise NotSignedIn(
+            "You're signed in to ShotGrid as %s, but your ShotGrid person has no RMIT ID, so "
+            "the pipe can't name your work.\nAsk your teacher to put it in (pipingHot > People, "
+            "RMIT ID), then sign out and in again in pipingHot." % session.get("name"))
+    return session
+
+
+def check_signed_in():
+    """signed_in(), and ShotGrid still takes it (one request): for a tool
+    to check as it opens."""
+    session = signed_in()
+    import sg_signin
+    try:
+        return sg_signin.check(session)
+    except sg_signin.NotSignedIn as e:
+        raise NotSignedIn(str(e))
+    except sg_signin.SignInError as e:
+        raise PublishError(str(e))
+
+
+def _signed_in_id():
+    try:
+        import sg_signin
+        return clean_login((sg_signin.load() or {}).get("rmit_id", ""))
+    except ImportError:
+        return ""
+
+
 def who():
-    """The login publishes are made under, e.g. 's1234567'."""
-    import getpass
-    config = load_config()
-    login = clean_login(config.get(PUBLISH_AS, "")) or clean_login(config.get(SHOTGRID_AS, ""))
-    if not login:
+    """The login publishes are made under, e.g. 's1234567': the RMIT ID of
+    whoever is signed in to ShotGrid (pipingHot), unless publish_as says
+    otherwise (staff testing). NotSignedIn when nobody is, or their ShotGrid
+    person has no RMIT ID: never a guess from the computer."""
+    login = clean_login(load_config().get(PUBLISH_AS, ""))
+    return login or clean_login(signed_in()["rmit_id"])
+
+
+def pipinghot_app():
+    """pipingHot's desktop_app.py as the pipe installs it
+    (Documents\\maya\\pipingHot), or None."""
+    path = os.path.join(os.path.normpath(cmds.internalVar(userAppDir=True)), "pipingHot",
+                        "desktop_app.py")
+    return path if os.path.isfile(path) else None
+
+
+def open_pipinghot():
+    """Start pipingHot (it asks you to sign in as it opens), on this Maya's
+    Python, as its desktop icon does. PublishError if it isn't installed."""
+    import subprocess
+    import sys
+    app = pipinghot_app()
+    if not app:
+        raise PublishError("pipingHot isn't installed on this computer: reinstall the pipe "
+                           "(mpPipe's install.py puts it on the desktop).")
+    location = os.environ.get("MAYA_LOCATION") or os.path.dirname(os.path.dirname(sys.executable))
+    mayapy = os.path.join(location, "bin", "mayapy.exe" if os.name == "nt" else "mayapy")
+    subprocess.Popen([mayapy, app], cwd=os.path.dirname(app),
+                     creationflags=0x08000000 if os.name == "nt" else 0)
+
+
+def offer_sign_in(parent, error):
+    """The refusal for not being signed in, with its fix: a button that
+    opens pipingHot (off-pipe is refused with a fix, never just a warning)."""
+    from PySide6 import QtWidgets
+    box = QtWidgets.QMessageBox(parent)
+    box.setWindowTitle("Sign in to ShotGrid")
+    box.setIcon(QtWidgets.QMessageBox.Warning)
+    box.setText(str(error))
+    fix = box.addButton("Open pipingHot", QtWidgets.QMessageBox.AcceptRole)
+    box.addButton(QtWidgets.QMessageBox.Close)
+    box.setDefaultButton(fix)
+    box.exec()
+    if box.clickedButton() is fix:
         try:
-            login = clean_login(getpass.getuser())
-        except Exception:
-            login = clean_login(os.environ.get("USERNAME", ""))
-    if not login:
-        raise PublishError("Couldn't tell who is logged in, so the publish can't be named.")
-    return login
+            open_pipinghot()
+        except (PublishError, OSError) as e:
+            QtWidgets.QMessageBox.warning(parent, "pipingHot", str(e))
 
 
 def set_root(key, path):
     config = load_config()
-    config[key] = os.path.normpath(path)
+    config[key] = hfs.normal_root(path)
     save_config(config)
 
 
@@ -179,7 +301,8 @@ def resolve_root(path):
     that holds it (F:\\): a drive root is always the latter."""
     if not path:
         return path
-    path = os.path.normpath(path)
+    # A Google Drive folder link pasted in becomes gdrive:<id> (hfs).
+    path = hfs.normal_root(path)
     if FILM_FOLDER_RE.match(os.path.basename(path)):
         return os.path.dirname(path)
     return path
@@ -222,6 +345,14 @@ def check_roots(h_root, scratch_root):
         if not path:
             raise PublishError("The %s location isn't set yet.\nSet it at the top of "
                                "the tool (Browse...)." % name)
+        if hfs.is_cloud(path):
+            try:
+                if hfs.isdir(path):
+                    continue
+            except Exception as e:      # noqa: BLE001 (no network, not signed in...)
+                raise PublishError("Couldn't reach the H drive on Google Drive:\n%s" % e)
+            raise PublishError("The H drive on Google Drive (%s) can't be found. Is it "
+                               "shared with your Google account?" % path)
         if not os.path.isdir(path):
             # Students move between classrooms, so a saved drive may not
             # exist on this machine (spec "Scratch drive follows the work").
@@ -316,6 +447,46 @@ def place_label(place):
     return "%s %s" % (place["kind"], place["name"])
 
 
+# ---------------------------------------------------------------------------
+# Versioning up the working scene (renderSub 2026-11-20, Publish 2026-11-24):
+# a scene with changes is offered a save as its next version, and the artist
+# carries on in that one; an unchanged scene goes as it is, so re-publishes
+# and re-renders don't pile up working files. Shared by Publish and renderSub.
+# ---------------------------------------------------------------------------
+
+_NUMBERED = re.compile(r"^(.*?)(\d+)$")
+
+
+def version_up_path(path):
+    """The next free version of a working file: NFW_SEQ010_170_001.ma ->
+    NFW_SEQ010_170_002.ma (past any number already in the folder); a name
+    with no number gets _001."""
+    folder, name = os.path.split(path)
+    stem, ext = os.path.splitext(name)
+    m = _NUMBERED.match(stem)
+    base, width = (m.group(1), len(m.group(2))) if m else (stem + "_", 3)
+    pattern = re.compile(r"^%s(\d+)%s$" % (re.escape(base), re.escape(ext)), re.IGNORECASE)
+    try:
+        used = [int(p.group(1)) for p in map(pattern.match, os.listdir(folder or ".")) if p]
+    except OSError:
+        used = []
+    number = max(used + [int(m.group(2)) if m else 0]) + 1
+    return os.path.join(folder, "%s%0*d%s" % (base, width, number, ext))
+
+
+def save_version_up():
+    """Save the open scene as its next version and carry on in that one.
+    Returns the new path."""
+    scene = cmds.file(query=True, sceneName=True)
+    if not scene:
+        raise PublishError("Save the scene first (File > Save Scene As), then try again.")
+    path = version_up_path(os.path.normpath(scene))
+    kind = "mayaBinary" if path.lower().endswith(".mb") else "mayaAscii"
+    cmds.file(rename=path.replace("\\", "/"))
+    cmds.file(save=True, type=kind)
+    return os.path.normpath(cmds.file(query=True, sceneName=True))
+
+
 def project_mismatch():
     """{"scene": place, "project": place} when the open scene is in one shot
     or asset and the Maya project is set to another, else None. Untitled
@@ -382,10 +553,12 @@ def published_versions(folder, asset, login, code, exts=("ma", "mb")):
         r"^%s_%s_%s_v(\d{3})\.(%s)$" % (re.escape(asset), re.escape(login),
                                         re.escape(code), "|".join(exts)),
         re.IGNORECASE)
-    if not os.path.isdir(folder):
-        return []
+    # A publish still on its way to H holds its number (handoff).
+    names = handoff.pending_names(folder)
+    if hfs.isdir(folder):
+        names += hfs.listdir(folder)
     versions = []
-    for name in os.listdir(folder):
+    for name in names:
         m = pattern.match(name)
         if m:
             versions.append(int(m.group(1)))
@@ -398,20 +571,72 @@ def published_name(asset, login, code, version, ext):
     return "%s_%s_%s_v%03d%s" % (asset, login, code, version, ext)
 
 
-def personal_folder(h_root, rel_project, login):
-    """<H>\\<film>\\maya\\...\\<asset or shot>\\scenes\\<login>: where one
-    person's publishes for an asset or shot go."""
+def personal_folder(h_root, rel_project, login, department):
+    """<H>\\<film>\\maya\\...\\<asset or shot>\\scenes\\<department>\\<login>:
+    where one person's publishes for an asset or shot go, the same path as
+    their working folder on scratch (spec §4g, user 2026-11-23: scratch and
+    H match 1:1, so several artists each have their own folder per
+    department). department is a department code (DEPT_FOLDERS)."""
+    if department not in DEPT_FOLDERS:
+        raise ValueError("not a department folder: %r" % (department,))
+    return os.path.join(h_root, *(list(rel_project) + ["scenes", department, login]))
+
+
+def old_personal_folder(h_root, rel_project, login):
+    """<asset or shot>\\scenes\\<login>: where publishes went before §4g
+    (2026-10-15 to 2026-11-23). Nothing is written there any more; those
+    publishes stay put, and are still read (Build) and counted (versions)."""
     return os.path.join(h_root, *(list(rel_project) + ["scenes", login]))
+
+
+def person_folders(h_root, rel_project, login):
+    """Every folder one person's publishes for an asset or shot can be in:
+    the old scenes\\<login>\\ and each scenes\\<department>\\<login>\\."""
+    return [old_personal_folder(h_root, rel_project, login)] + [
+        personal_folder(h_root, rel_project, login, d) for d in DEPT_FOLDERS]
+
+
+def person_versions(h_root, rel_project, asset, login, code, exts=("ma", "mb")):
+    """published_versions across all of person_folders(): one person's
+    version series for an asset + department, wherever each version is, so
+    a v003 in the old folder makes the next one v004 in the new one."""
+    found = set()
+    for folder in person_folders(h_root, rel_project, login):
+        found.update(published_versions(folder, asset, login, code, exts))
+    return sorted(found)
+
+
+def project_of_publish(path):
+    """The asset or shot folder a published file (or its folder) is in: the
+    folder holding its scenes\\, whether the file sits in
+    scenes\\<dept>\\<login>\\ (spec §4g) or the old scenes\\<login>\\."""
+    folder = os.path.normpath(path)
+    while os.path.basename(folder).lower() != "scenes":
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            raise PublishError("Not inside a scenes folder: %s" % path)
+        folder = parent
+    return os.path.dirname(folder)
+
+
+def scene_department(rel):
+    """The department folder a scene is in, from its film-relative parts
+    (<film>\\maya\\<sequences|assets>\\<x>\\<y>\\scenes\\<dept>\\...), as the
+    department code (case as in DEPT_FOLDERS), or None."""
+    if len(rel) > 7 and rel[5] == "scenes":
+        return next((d for d in DEPT_FOLDERS if d.lower() == rel[6].lower()), None)
+    return None
 
 
 def work_folder(project, code, login):
     """Where one person's working scenes go in an asset or shot project:
-    scenes\\<code>\\<login> for the WORK_FOLDERS departments (model, rig,
-    lookDev) and SHOT_WORK_FOLDERS (layout, anim, fx, render), else
-    scenes\\<login>."""
-    if code in WORK_FOLDERS + SHOT_WORK_FOLDERS:
-        return os.path.join(project, "scenes", code, login)
-    return os.path.join(project, "scenes", login)
+    scenes\\<code>\\<login>, e.g. scenes\\rig\\e131988. The WORK_FOLDERS
+    (model, rig, lookDev) and SHOT_WORK_FOLDERS (layout, anim, fx,
+    lighting) are made ahead; any other department's (creature) is made
+    when first saved to. Never scenes\\<login> on scratch: that's the
+    person's publish folder on the H drive only (user, 2026-11-19: it
+    "should not be appearing in this place")."""
+    return os.path.join(project, "scenes", code, login)
 
 
 def list_h_assets(h_root, film):
@@ -420,38 +645,38 @@ def list_h_assets(h_root, film):
     assets (§3f), so this is the list of assets that can be published to."""
     assets_dir = os.path.join(h_root, film, "maya", "assets")
     found = []
-    if not os.path.isdir(assets_dir):
+    if not hfs.isdir(assets_dir):
         return found
-    for asset_type in sorted(os.listdir(assets_dir)):
+    for asset_type in sorted(hfs.listdir(assets_dir)):
         type_dir = os.path.join(assets_dir, asset_type)
-        if not os.path.isdir(type_dir):
+        if not hfs.isdir(type_dir):
             continue
-        for asset in sorted(os.listdir(type_dir), key=str.lower):
-            if os.path.isdir(os.path.join(type_dir, asset)):
+        for asset in sorted(hfs.listdir(type_dir), key=str.lower):
+            if hfs.isdir(os.path.join(type_dir, asset)):
                 found.append((asset_type, asset))
     return found
 
 
 def list_films(root):
     """Film folders (<FILM>_<TYPE>) under a drive root."""
-    if not root or not os.path.isdir(root):
+    if not root or not hfs.isdir(root):
         return []
-    return sorted(n for n in os.listdir(root)
-                  if FILM_FOLDER_RE.match(n) and os.path.isdir(os.path.join(root, n)))
+    return sorted(n for n in hfs.listdir(root)
+                  if FILM_FOLDER_RE.match(n) and hfs.isdir(os.path.join(root, n)))
 
 
 def list_shots(root, film):
     """[(sequence, shot), ...] from <root>/<film>/maya/sequences."""
     seq_dir = os.path.join(root, film, "maya", "sequences")
     shots = []
-    if not os.path.isdir(seq_dir):
+    if not hfs.isdir(seq_dir):
         return shots
-    for seq in sorted(os.listdir(seq_dir)):
+    for seq in sorted(hfs.listdir(seq_dir)):
         seq_path = os.path.join(seq_dir, seq)
-        if not os.path.isdir(seq_path):
+        if not hfs.isdir(seq_path):
             continue
-        for shot in sorted(os.listdir(seq_path)):
-            if os.path.isdir(os.path.join(seq_path, shot)):
+        for shot in sorted(hfs.listdir(seq_path)):
+            if hfs.isdir(os.path.join(seq_path, shot)):
                 shots.append((seq, shot))
     return shots
 
@@ -479,16 +704,17 @@ def plan_publish(scene_path, h_root, scratch_root, code, target=None):
         ctx["asset_type"], ctx["asset"] = target
         ctx["rel_folder"] = [ctx["film"], "maya", "assets",
                              target[0], target[1], "scenes"]
-        if not os.path.isdir(os.path.join(h_root, *ctx["rel_folder"][:5])):
+        if not hfs.isdir(os.path.join(h_root, *ctx["rel_folder"][:5])):
             raise PublishError("No folder for asset '%s' on the H drive." % target[1])
     ctx["is_source_asset"] = (ctx["asset_type"], ctx["asset"]) == ctx["source_asset"]
 
-    # Wherever the working file sits on scratch, the publish goes in the
-    # person's own folder: <asset>\scenes\<login>\.
+    # The publish goes in the person's own folder for its department:
+    # <asset>\scenes\<code>\<login>\ (spec §4g), whatever the working
+    # file's folder on scratch. Versions count across the old folder too.
     login = who()
-    h_folder = personal_folder(h_root, [ctx["film"], "maya", "assets",
-                                        ctx["asset_type"], ctx["asset"]], login)
-    versions = published_versions(h_folder, ctx["asset"], login, code)
+    project = [ctx["film"], "maya", "assets", ctx["asset_type"], ctx["asset"]]
+    h_folder = personal_folder(h_root, project, login, code)
+    versions = person_versions(h_root, project, ctx["asset"], login, code)
     version = (versions[-1] + 1) if versions else 1
     name = published_name(ctx["asset"], login, code, version, ctx["ext"])
     ctx.update({
@@ -728,11 +954,18 @@ def copy_to_h_drive(scene_path, plan):
 
 def namespaced_nodes():
     """Nodes in the scene with a namespace that the publish can rename:
-    not from a reference, not locked, not Maya's own defaults."""
+    not from a reference, not locked, not Maya's own defaults, and not an
+    unassigned shader. Unassigned shaders are never published (DECIDED
+    2026-10-19; user 2026-11-12: "if the shader is not connected to a mesh
+    of some description it can be excluded from the publish"), so their
+    names can't clash in a publish (fieldA's incameraGrass:fieldA:lambert3SG)."""
+    unused = set(unused_shading_nodes())
     found = []
     for node in cmds.ls(recursive=True) or []:
         short = node.split("|")[-1]
         if ":" not in short.lstrip(":"):
+            continue
+        if node in unused:
             continue
         if cmds.referenceQuery(node, isNodeReferenced=True):
             continue
@@ -766,14 +999,14 @@ class _NoNamespaces(object):
             got = cmds.rename(node, ":" + wanted, ignoreShape=True)
             self.renamed.append((uuid, short))
             if got.split("|")[-1].lstrip(":") != wanted:
-                clashes.append((short.lstrip(":"), wanted))
+                clashes.append((short.lstrip(":"), wanted, uuid))
         if clashes:
             self.__exit__()
-            raise PublishError(
+            raise NamespaceClash([u for _, _, u in clashes],
                 "Taking the namespaces off would give these the same name as something "
                 "else in the scene, so Maya would rename them and connections could break:\n  %s"
                 "\n\nRename one of each pair (or delete the one you don't need), then publish "
-                "again." % "\n  ".join("%s -> %s (taken)" % c for c in clashes[:10]))
+                "again." % "\n  ".join("%s -> %s (taken)" % c[:2] for c in clashes[:10]))
         return self
 
     def __exit__(self, *exc):
@@ -789,6 +1022,81 @@ def check_namespace_clashes():
     namespaces can't come off cleanly: a dry run of _NoNamespaces."""
     with _NoNamespaces():
         pass
+
+
+# The Fix button for namespace clashes (user, 2026-11-12: "can the pipe
+# offer to correct the namespace clashes for the student?"). It changes
+# the working scene, so the window shows this plan and asks first.
+MANUAL_FIX_TYPES = ("embeddedNodeRL4",)     # MetaHuman DNA: linked by name (review #7)
+
+
+def _flat_name(node):
+    """tuft_002:fieldA:lambert_ground -> tuft_002_fieldA_lambert_ground,
+    made unique if even that is taken."""
+    base = node.split("|")[-1].lstrip(":").replace(":", "_")
+    name, n = base, 2
+    while cmds.ls(name) or cmds.ls("*:" + name, recursive=True):
+        name, n = "%s_%d" % (base, n), n + 1
+    return name
+
+
+def plan_namespace_fix(uuids):
+    """What the Fix button would do to the clashing nodes:
+    {"delete": [...], "rename": [(node, new name)], "manual": [...]}.
+    delete: animation curves driving nothing (left over from an import);
+    they'd never be published. rename: anything in use, shaders on meshes
+    included (those are published): the namespace folds into the name, so
+    it's unique and still readable; the node it clashed with is never
+    touched. manual: MetaHuman DNA nodes, left for the student."""
+    fix = {"delete": [], "rename": [], "manual": []}
+    taken = set()
+    for node in cmds.ls(list(uuids), long=True) or []:
+        if cmds.nodeType(node) in MANUAL_FIX_TYPES:
+            fix["manual"].append(node)
+        elif (cmds.ls(node, type="animCurve")
+              and not cmds.listConnections(node, source=False, destination=True)):
+            fix["delete"].append(node)
+        else:
+            name = _flat_name(node)
+            while name in taken:
+                name += "_2"
+            taken.add(name)
+            fix["rename"].append((node, name))
+    return fix
+
+
+def fix_namespace_clashes(fix):
+    """Do plan_namespace_fix's plan in the working scene (one undo step),
+    then remove namespaces it left empty. Returns the namespaces removed."""
+    before = set(n.split("|")[-1].lstrip(":").rsplit(":", 1)[0]
+                 for n in fix["delete"] + [n for n, _ in fix["rename"]])
+    cmds.undoInfo(openChunk=True, chunkName="pipeFixNamespaceClashes")
+    try:
+        # By UUID: a rename can change another node's path.
+        renames = [(cmds.ls(n, uuid=True)[0], name) for n, name in fix["rename"]
+                   if cmds.objExists(n)]
+        doomed = [n for n in fix["delete"] if cmds.objExists(n)]
+        if doomed:
+            cmds.lockNode(doomed, lock=False)
+            cmds.delete(doomed)
+        for uuid, name in renames:
+            node = cmds.ls(uuid)
+            if node:
+                cmds.rename(node[0], ":" + name, ignoreShape=True)
+        removed = []
+        # Deepest first, so incameraGrass:fieldA goes before incameraGrass.
+        for ns in sorted(before, key=lambda s: -s.count(":")):
+            parts = ns.split(":")
+            for depth in range(len(parts), 0, -1):
+                name = ":".join(parts[:depth])
+                if (cmds.namespace(exists=":" + name)
+                        and not cmds.namespaceInfo(":" + name, listNamespace=True)
+                        and name not in removed):
+                    cmds.namespace(removeNamespace=":" + name)
+                    removed.append(name)
+    finally:
+        cmds.undoInfo(closeChunk=True)
+    return removed
 
 
 # Every rig publish must contain this set, made by hand by the rigger: it
@@ -951,8 +1259,11 @@ def check_cache_set(objects):
 # ---------------------------------------------------------------------------
 
 PUBLISH_SET = "RMIT_publishSet"
+# A character's sets (rig_rules.CHARACTER_CONTROL_SETS); other assets use
+# rig_rules.OTHER_CONTROL_SETS (controls_SET). Names live in rig_rules.
 BODY_CONTROLS_SET = "body_controls_SET"
 FACE_CONTROLS_SET = "face_controls_SET"
+CONTROLS_SET = "controls_SET"
 
 
 def _short(node):
@@ -1013,16 +1324,17 @@ def metahuman_face_controls():
     return sorted(found)
 
 
-def _known_set_hints():
+def _known_set_hints(asset_type=None):
     """'rig1_controllers_grp: mGear's controllers set: ...' for sets other
-    tools made that are in the scene, to say what goes where."""
+    tools made that are in the scene, to say what goes where (in this
+    asset type's set names)."""
     import fnmatch
     import rig_rules
     hints = []
     for s in cmds.ls(type="objectSet") or []:
-        for pattern, text in rig_rules.KNOWN_SETS:
+        for pattern, _role, text in rig_rules.KNOWN_SETS:
             if fnmatch.fnmatchcase(_short(s), pattern):
-                hints.append("%s: %s" % (s, text))
+                hints.append("%s: %s" % (s, rig_rules.known_set_text(text, asset_type)))
                 break
     return ("\n\nFound in this scene:\n  " + "\n  ".join(hints)) if hints else ""
 
@@ -1037,23 +1349,62 @@ def _one_set(name, how):
     return sets[0]
 
 
-def check_control_sets(objects):
-    """A Rigging publish needs the rigger's control sets. Returns
-    {body, face, metahuman_missing, metahuman_count, sets} where
-    metahuman_missing are MetaHuman face controls not yet in the face set
-    (Publish adds them to the published file only) and sets is every set
-    to export with the rig. Raises PublishError explaining what to fix."""
-    how = ("\n\nRig publishes need control sets, made by hand:\n"
-           "  %s   (body controls; required)\n  %s   (face controls; required "
-           "for a MetaHuman, optional otherwise)\n"
-           "Create > Sets > Set for each. Sets can hold sets, so you can put an existing "
-           "set (e.g. mGear's rig_controllers_grp) inside instead of the controls. "
-           "Publish puts them in %s itself."
-           % (BODY_CONTROLS_SET, FACE_CONTROLS_SET, PUBLISH_SET))
-    how += _known_set_hints()
-    body = _one_set(BODY_CONTROLS_SET, how)
+def check_control_sets(objects, asset_type=None):
+    """A Rigging publish needs the rigger's control sets, named by the
+    asset's type folder (rig_rules.control_sets_for): a character has
+    body_controls_SET (+ face_controls_SET), anything else (environment,
+    prop, vehicle...) one controls_SET and no face set (user, 2026-11-11).
+    asset_type None = character. Returns {body, face, metahuman_missing,
+    metahuman_count, sets} where body is the required controls set, face
+    the face set or None, metahuman_missing are MetaHuman face controls not
+    yet in the face set (Publish adds them to the published file only) and
+    sets is every set to export with the rig. Raises PublishError
+    explaining what to fix."""
+    import rig_rules
+    names = rig_rules.control_sets_for(asset_type)
+    character = names["face"] is not None
+    kind = asset_type or "character"
+    a_kind = ("an " if kind[:1].lower() in "aeiou" else "a ") + kind
+    tool = ("The Rig Sets button on the mpRig shelf checks these and can make them "
+            "for you.")
+    if character:
+        how = ("\n\nRig publishes need control sets, made by hand:\n"
+               "  %s   (body controls; required)\n  %s   (face controls; required "
+               "for a MetaHuman, optional otherwise)\n"
+               "Create > Sets > Set for each. Sets can hold sets, so you can put an existing "
+               "set (e.g. mGear's rig_controllers_grp) inside instead of the controls. "
+               "Publish puts them in %s itself. %s"
+               % (names["body"], names["face"], PUBLISH_SET, tool))
+    else:
+        how = ("\n\n%s rig needs one controls set, made by hand:\n"
+               "  %s   (all its controls; required)\n"
+               "No face set and no body_ in the name: those are for characters. "
+               "Create > Sets > Set. Sets can hold sets, so you can put an existing "
+               "set (e.g. mGear's rig_controllers_grp) inside instead of the controls. "
+               "Publish puts it in %s itself. %s"
+               % (a_kind[0].upper() + a_kind[1:], names["body"], PUBLISH_SET, tool))
+    how += _known_set_hints(asset_type)
+    # The other kind's name: say so, rather than just "no controls set".
+    other = rig_rules.OTHER_CONTROL_SETS if character else rig_rules.CHARACTER_CONTROL_SETS
+    if not _own_sets(names["body"]) and _own_sets(other["body"]):
+        raise PublishError(
+            "This rig's controls are in %s, but %s rig uses %s. Rename the set to %s."
+            % (other["body"], a_kind, names["body"], names["body"]) + how)
+    body = _one_set(names["body"], how)
     if not set_controls(body):
         raise PublishError("%s has no controls in it." % body + how)
+    if not character:
+        sets = set_tree(body)
+        if objects:
+            outside = [c for c in set_controls(body) if not _under(c, objects)]
+            if outside:
+                raise PublishError(
+                    "%s holds controls that aren't in this publish: %s\n"
+                    "Publish the whole rig (or include them), or take them out of the set."
+                    % (body, ", ".join(_short(c) for c in outside[:5])))
+        return {"body": body, "face": None, "metahuman_missing": [],
+                "metahuman_count": 0,
+                "sets": [s for i, s in enumerate(sets) if s not in sets[:i]]}
     face = _own_sets(FACE_CONTROLS_SET)
     face = _one_set(FACE_CONTROLS_SET, how) if face else None
     metahuman = metahuman_face_controls()
@@ -1159,6 +1510,74 @@ class _AddedToSet(object):
         return False
 
 
+# A MetaHuman's face board (rig_rules.METAHUMAN face_gui_group) is built from
+# meshes (frames, sliders, text) that render by default; a rig publish turns
+# their render stats off so they never show in a render (user, 2026-11-24).
+# Viewport display is untouched, so animators still see and pick the board.
+NOT_RENDERABLE = ("primaryVisibility", "castsShadows", "receiveShadows",
+                  "visibleInReflections", "visibleInRefractions",
+                  "aiVisibleInDiffuseReflection", "aiVisibleInSpecularReflection",
+                  "aiVisibleInDiffuseTransmission", "aiVisibleInSpecularTransmission",
+                  "aiVisibleInVolume", "aiSelfShadows")
+
+
+def metahuman_face_gui_geo(objects=None):
+    """The renderable shapes (mesh, NURBS surface) under a MetaHuman's face
+    GUI group, long names; only those inside objects when given."""
+    import rig_rules
+    found = set()
+    for group in cmds.ls(type="transform", long=True) or []:
+        if _short(group) != rig_rules.METAHUMAN["face_gui_group"]:
+            continue
+        if objects and not _under(group, objects):
+            continue
+        for kind in ("mesh", "nurbsSurface"):
+            for shape in cmds.listRelatives(group, allDescendents=True, fullPath=True,
+                                            type=kind) or []:
+                if not cmds.getAttr(shape + ".intermediateObject"):
+                    found.add(shape)
+    return sorted(found)
+
+
+class _NotRenderable(object):
+    """Turn the shapes' render stats off for the length of the export, then
+    put every value (and lock) back, so the working scene ends as it was.
+    A stat driven by a connection is left alone and listed in skipped."""
+
+    def __init__(self, shapes):
+        self.shapes, self.before, self.skipped = list(shapes or []), [], []
+
+    def __enter__(self):
+        for shape in self.shapes:
+            for attr in NOT_RENDERABLE:
+                plug = "%s.%s" % (shape, attr)
+                if not cmds.attributeQuery(attr, node=shape, exists=True):
+                    continue
+                if cmds.listConnections(plug, source=True, destination=False):
+                    self.skipped.append(plug)
+                    continue
+                value, locked = cmds.getAttr(plug), cmds.getAttr(plug, lock=True)
+                if not value:
+                    continue
+                self.before.append((plug, value, locked))
+                self._set(plug, False, locked)
+        return self
+
+    @staticmethod
+    def _set(plug, value, locked):
+        if locked:
+            cmds.setAttr(plug, lock=False)
+        cmds.setAttr(plug, value)
+        if locked:              # locked in the published file too
+            cmds.setAttr(plug, lock=True)
+
+    def __exit__(self, *exc):
+        for plug, value, locked in self.before:
+            if cmds.objExists(plug):
+                self._set(plug, value, locked)
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Rig publish group (user, 2026-10-20): like the model and camera, the
 # published rig sits in <asset>_rig_GRP (pipe icon, locked at the origin),
@@ -1247,6 +1666,7 @@ def rig_group_info(plan, scene_path, files):
         ("rigRulesVersion", rig_rules.VERSION),
         ("metahumanFaceControls", sets.get("metahuman_count", 0)),
         ("faceControlsAdded", len(sets.get("metahuman_missing") or [])),
+        ("faceGuiNotRenderable", plan.get("face_gui_not_renderable", 0)),
     ]
 
 
@@ -1263,8 +1683,14 @@ def export_rig_to_h_drive(objects, plan, scene_path, textures=(), dna=(), face_f
     sets = plan.get("control_sets") or {}
     pipe_sets = [plan.get("cache_set"), sets.get("body"), sets.get("face")]
     import publishTool_look as look
-    with _AddedToSet(*face_fill), _PublishSet(plan, pipe_sets), \
+    gui = metahuman_face_gui_geo(objects)
+    with _AddedToSet(*face_fill), _PublishSet(plan, pipe_sets), _NotRenderable(gui) as quiet, \
             tex.PublishedTextures(textures, plan, dna) as files:
+        plan["face_gui_not_renderable"] = len(gui)
+        if quiet.skipped:
+            plan.setdefault("warnings", []).append(
+                "MetaHuman face board: %d render setting(s) are driven by a connection, "
+                "so Publish left them as they are (e.g. %s)." % (len(quiet.skipped), quiet.skipped[0]))
         with _RigGroup(plan, objects, rig_group_info(plan, scene_path, files)) as rig:
             # The look of what the rig caches (its cache_SET), for animation
             # caches (spec "Shaders on caches").
@@ -1379,6 +1805,10 @@ ID_ATTR = PIPE_ATTR_PREFIX + "sgAssetId"
 # normal container icon, nothing breaks. Only shown on a container, hence
 # make_pipe_group.
 PIPE_ICON = "iconPipeOutliner.png"
+# The USD hierarchy's top group (modelTool_usd) is geo_USD, red in the
+# Outliner, in the work scene only (user 2026-11-24): the model publish's
+# copy is named geo, uncoloured, so it doesn't travel down the pipe.
+USD_WORK_TOP, USD_TOP = "geo_USD", "geo"
 GROUP_CHANNELS = ("translateX", "translateY", "translateZ", "rotateX", "rotateY",
                   "rotateZ", "scaleX", "scaleY", "scaleZ", "visibility")
 
@@ -1465,18 +1895,28 @@ def _stamp(group, info):
         cmds.setAttr("%s.%s" % (group, attr), lock=True)
 
 
+def is_shot_camera_group(node):
+    """A <shot>_cam_GRP Build brought in: its pipe stamp says cam."""
+    attr = PIPE_ATTR_PREFIX + "department"
+    return (cmds.attributeQuery(attr, node=node, exists=True)
+            and cmds.getAttr("%s.%s" % (node, attr)) == "cam")
+
+
 def _model_roots(objects):
     """The transforms a model publish takes: the given ones (nothing given
-    = every top-level object except Maya's default cameras), without any
-    that sit below another one, and with an existing pipe group swapped for
-    its contents (republishing a scene built from a publish)."""
+    = every top-level object except Maya's default cameras and shot
+    cameras Build brought in, e.g. to check an environment's layout, user
+    2026-11-12), without any that sit below another one, and with an
+    existing pipe group swapped for its contents (republishing a scene
+    built from a publish)."""
     if objects:
         nodes = cmds.ls(objects, long=True, type="transform") or []
     else:
         nodes = [n for n in cmds.ls(assemblies=True, long=True) or []
                  if not any(cmds.camera(s, query=True, startupCamera=True)
                             for s in cmds.listRelatives(n, shapes=True, fullPath=True,
-                                                        type="camera") or [])]
+                                                        type="camera") or [])
+                 and not is_shot_camera_group(n)]
     roots = []
     for node in nodes:
         if is_pipe_group(node):
@@ -1597,6 +2037,10 @@ def _export_model(objects, plan, info):
                 left_out = [r.split("|")[-1] for r in hidden_roots]
                 hidden = dict((u, hidden_inside(cmds.ls(u, long=True)[0])) for u in roots)
                 copies, twins = [], []      # twins: (original, copy) for _CopiesDriveShaders
+                if any(cmds.ls(u, long=True)[0] == "|" + USD_WORK_TOP for u in roots):
+                    for node in cmds.ls("|" + USD_TOP, long=True) or []:
+                        moved.append((cmds.ls(node, uuid=True)[0], USD_TOP))
+                        cmds.rename(node, "pipeTmp_" + USD_TOP)
                 for uuid in roots:
                     root = cmds.ls(uuid, long=True)[0]
                     short = root.split("|")[-1]
@@ -1604,7 +2048,10 @@ def _export_model(objects, plan, info):
                     made.append(cmds.ls(copy, uuid=True)[0])
                     moved.append((uuid, short))
                     cmds.rename(cmds.ls(uuid)[0], "pipeTmp_" + short)
-                    copy = cmds.rename(copy, short)
+                    work_top = root == "|" + USD_WORK_TOP
+                    copy = cmds.rename(copy, USD_TOP if work_top else short)
+                    if work_top:        # the scene's cue stays in the scene
+                        cmds.setAttr(copy + ".useOutlinerColor", False)
                     if cmds.listRelatives(copy, parent=True):
                         copy = cmds.parent(copy, world=True)[0]
                     copy = cmds.ls(copy, long=True)[0]
@@ -1695,6 +2142,144 @@ def _lock(path):
 
 
 # ---------------------------------------------------------------------------
+# Publish on scratch, then send to H (PIPE_RULES rule 14, 2026-11-30: "we
+# don't want any work done on H drive. All work gets done on the scratch").
+# The exporters write into a staging folder on scratch laid out like H;
+# only when everything has been written are the finished files copied to
+# H (added, never replacing anything) and locked. A failed publish leaves
+# nothing on H, and the staging folder is removed either way, because
+# scratch is small.
+# ---------------------------------------------------------------------------
+
+STAGING_FOLDER = "_pipePublishing"      # in the scratch root, beside the films
+_STAGES = []                            # [(staging root, H root)] while staged
+
+
+def _norm(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+def _reroot_value(value, old, new):
+    if isinstance(value, str):
+        n = _norm(value)
+        if n == old or n.startswith(old + os.sep):
+            return os.path.join(new, os.path.normpath(value)[len(old):].lstrip("\\/"))
+        return value
+    if isinstance(value, dict):
+        for k in list(value):
+            value[k] = _reroot_value(value[k], old, new)
+        return value
+    if isinstance(value, list):
+        value[:] = [_reroot_value(v, old, new) for v in value]
+        return value
+    if isinstance(value, tuple):
+        return tuple(_reroot_value(v, old, new) for v in value)
+    return value
+
+
+def reroot(plan, old_root, new_root):
+    """Every path in plan (nested dicts and lists included, changed in
+    place) under old_root moved to the same place under new_root."""
+    return _reroot_value(plan, _norm(old_root), os.path.normpath(new_root))
+
+
+def on_h(path):
+    """The H-drive path of a path inside an active staging folder (or the
+    path itself): for reading things that are on H, not in this publish,
+    e.g. another asset's published textures."""
+    for stage, h_root in reversed(_STAGES):
+        n = _norm(path)
+        if n == _norm(stage) or n.startswith(_norm(stage) + os.sep):
+            return os.path.join(h_root, os.path.normpath(path)[len(os.path.normpath(stage)):]
+                                .lstrip("\\/"))
+    return path
+
+
+def _discard(folder):
+    if not os.path.isdir(folder):
+        return
+    for dirpath, _, names in os.walk(folder):
+        for name in names:
+            try:
+                os.chmod(os.path.join(dirpath, name), stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+    shutil.rmtree(folder, ignore_errors=True)
+    parent = os.path.dirname(folder)
+    try:
+        os.rmdir(parent)            # the _pipePublishing folder, once it's empty
+    except OSError:
+        pass
+
+
+def send_to_h(stage, h_root, last=(), about=None):
+    """Copy every file in stage to the same place under h_root and lock it.
+    Adds only: if anything is already on H (someone published the same
+    version at the same moment), nothing is copied. Files in last (H paths,
+    e.g. the published scene) go last, so a version only shows up on H once
+    its other files are there. Returns the H paths written. about: what
+    the publish is, for its pipe stats record (hfs.Record)."""
+    pairs = []
+    for dirpath, _, names in os.walk(stage):
+        for name in names:
+            src = os.path.join(dirpath, name)
+            pairs.append((src, os.path.join(h_root, os.path.relpath(src, stage))))
+    final = set(_norm(p) for p in last)
+    pairs.sort(key=lambda p: _norm(p[1]) in final)
+    # Plain files or Google Drive (hfs): added only, each confirmed (on
+    # Drive, Google's checksum) and locked; a half-sent publish is taken
+    # back, never left on H.
+    try:
+        return hfs.send(pairs, stats=dict(about or {}, root=h_root, kind="publish"))
+    except hfs.HError as e:
+        raise PublishError(str(e))
+
+
+class Staged(object):
+    """with Staged(plan, h_root, scratch_root, last=[plan["dest"]]): the
+    exporters inside write to a staging folder on scratch (plan's H paths
+    point there while inside); on a clean exit the files go to H and the
+    plan points at H again. plan['sent']: the H paths written."""
+
+    def __init__(self, plan, h_root, scratch_root, last=()):
+        self.plan, self.last = plan, list(last)
+        self.h_root = os.path.normpath(resolve_root(h_root))
+        self.scratch_root = resolve_root(scratch_root)
+        self.stage = None
+
+    def __enter__(self):
+        parent = os.path.join(self.scratch_root, STAGING_FOLDER)
+        if not os.path.isdir(parent):
+            os.makedirs(parent)
+        self.stage = tempfile.mkdtemp(prefix="publish-", dir=parent)
+        reroot(self.plan, self.h_root, self.stage)
+        _STAGES.append((self.stage, self.h_root))
+        return self
+
+    def __exit__(self, kind, value, tb):
+        _STAGES.remove((self.stage, self.h_root))
+        if kind is None and handoff.is_enabled():
+            # Sent later, by handoff.finish (in the background, after the
+            # ShotGrid details are worked out): the stage stays until then.
+            # Rerooted first, so the stage's own path isn't rewritten.
+            reroot(self.plan, self.stage, self.h_root)
+            self.plan["_staged"] = {
+                "stage": self.stage, "h_root": self.h_root, "last": self.last,
+                "about": {k: self.plan[k] for k in ("login", "code", "version")
+                          if k in self.plan}}
+            return False
+        try:
+            if kind is None:
+                self.plan["sent"] = send_to_h(
+                    self.stage, self.h_root, self.last,
+                    {k: self.plan[k] for k in ("login", "code", "version") if k in self.plan})
+        finally:
+            reroot(self.plan, self.stage, self.h_root)
+            _discard(self.stage)
+        return False
+
+
+# ---------------------------------------------------------------------------
 # ShotGrid — film folder -> Project (pipeline.json), asset folder -> Asset
 # ---------------------------------------------------------------------------
 
@@ -1708,9 +2293,8 @@ def _match_key(name):
 def load_film_config(h_root, film):
     path = os.path.join(h_root, film, FILM_CONFIG_NAME)
     try:
-        with open(path, "r") as f:
-            return json.load(f)
-    except (IOError, OSError, ValueError):
+        return hfs.read_json(path)
+    except (IOError, OSError, ValueError, hfs.HError):
         raise PublishError(
             "No %s found in the film folder on the H drive:\n%s\n"
             "It says which ShotGrid project this film belongs to."
@@ -1722,10 +2306,20 @@ def _shotgrid():
         import shotgridConnect
     except ImportError:
         raise PublishError("shotgridConnect isn't installed (it comes with shotSub).")
+    # Signed in as yourself through pipingHot (user 2026-12-07), or the
+    # pipe refuses: no tool works unless ShotGrid knows who you are.
+    signed_in()
     if not shotgridConnect.has_known_identity():
+        # Who you are is the pipe's login matched on ShotGrid (sg_rmit_id),
+        # not typed into shotSub (user, 2026-12-01).
+        try:
+            login = who()
+        except PublishError:
+            login = "?"
         raise PublishError(
-            "ShotGrid doesn't know who you are yet.\n"
-            "Open shotSub once and enter your student ID, then publish again.")
+            "ShotGrid has no person with your RMIT ID (%s), so it doesn't know who you "
+            "are.\nAsk your teacher to put %s in your ShotGrid user's RMIT ID field."
+            % (login, login))
     return shotgridConnect
 
 
@@ -1829,6 +2423,8 @@ def playblast_frames(plan, frame_count, objects=None, camera=None):
         elif isolated:
             cmds.isolateSelect(panel, state=False)
         cmds.select(selection, replace=True) if selection else cmds.select(clear=True)
+    # The movie's frames, for its ShotGrid Version (record_movie_frames).
+    plan["movie_range"] = [start, start + len(files) - 1]
     return folder, files
 
 
@@ -2000,6 +2596,17 @@ def newest_approved(sg_entity, task):
 # Final task). desktopDev/asset_tasks.py makes them.
 ASSET_TASKS = {"model": "Model", "rig": "Rig", "creature": "Creature",
                "lookDev": "LookDev", "env": "Environment"}
+# A shot's Task for each department (the Animation Template's shot tasks;
+# Animation's is Final, as Publish uses). shotSub sends to these too
+# (user, 2026-12-01: "we just need to know which department the sub
+# belongs too").
+SHOT_TASKS = {"layout": "Layout", "anim": "Final", "lighting": "Lighting", "fx": "VFX"}
+
+
+def department_task(kind, department):
+    """The ShotGrid Task name a department's work goes on, for a "shot" or
+    an "asset", or None when that department has none there."""
+    return (SHOT_TASKS if kind == "shot" else ASSET_TASKS).get(department)
 
 
 def link_version_to_task(plan, task):
@@ -2034,16 +2641,74 @@ def upload_with_audio(sg, plan, audio_path, audio_offset, *args, **kwargs):
     if plan.get("movie_path") and "movie_path" in inspect.signature(sg.upload_playblast).parameters:
         kwargs["movie_path"] = plan["movie_path"]
     version = sg.upload_playblast(*args, **kwargs)
+    if plan.get("movie_range"):
+        problem = record_movie_frames(sg, version, *plan["movie_range"])
+        if problem:
+            plan.setdefault("warnings", []).append(problem)
     upload_bordered_thumbnail(sg, plan, version, args[0], args[1], kwargs.get("files"))
     return version
+
+
+# A movie's frames on its ShotGrid Version (user, 2026-12-14: "We aim to
+# have every shot start at 1001 but not every shot will"). An EDL only
+# says which frames of a movie the edit uses (frames 74-139 of it); the
+# movie's first frame turns that into the shot's own frames (1075-1140),
+# which renderSub, Set Range and the caches then use (pipingHot's edit
+# publish, sg_edit.place_cuts).
+def record_movie_frames(sgc, version, first, last):
+    """Put a movie's first/last frame on its Version. Best effort: returns
+    an error text or None."""
+    if not (version and version.get("id")) or first is None or last is None:
+        return None
+    try:
+        sg = sgc.get_connection() if hasattr(sgc, "get_connection") else sgc
+        sg.update("Version", version["id"], movie_frame_fields(first, last))
+    except Exception as e:      # noqa: BLE001 (the publish doesn't depend on it)
+        return "The movie's frame range wasn't recorded on ShotGrid: %s" % e
+    return None
+
+
+def movie_frame_fields(first, last):
+    first, last = int(first), int(last)
+    return {"sg_first_frame": first, "sg_last_frame": last,
+            "frame_count": last - first + 1, "frame_range": "%d-%d" % (first, last)}
 
 
 # Publish thumbnail borders (user, 2026-10-28): a pipe publish's ShotGrid
 # thumbnail gets a dark blue border when it's iterative and a bright green
 # one when it's Final, so they stand out from plain shotSub Versions (no
-# border). Only the thumbnail: the movie stays as it is.
+# border). Only the thumbnail: the movie stays as it is (2026-12-13: a
+# bordered movie would end up in the edits).
+#
+# ShotGrid replaces the thumbnail with a frame of the movie once it has
+# processed it, about 40 s after the upload (event log, 2026-12-13: no
+# border had ever stayed). So a background worker waits for that, then
+# puts the bordered one back; nothing changes the thumbnail after it.
 BORDER_ITERATIVE = (25, 45, 120)
 BORDER_FINAL = (40, 230, 70)
+MOVIE_WAIT_S = 600          # give up waiting for ShotGrid's movie after this
+MOVIE_POLL_S = 5
+
+
+def wait_for_movie(sg, version_id, wait=MOVIE_WAIT_S, step=MOVIE_POLL_S, sleep=time.sleep):
+    """Wait until ShotGrid has processed the Version's movie (its status
+    is no longer 0, "processing": 1 is done, below 0 failed). True when it
+    has, or there's no movie or no telling; False if it took longer than
+    wait seconds. A status not set yet gets 30 s to appear."""
+    started = time.time()
+    while True:
+        try:
+            v = sg.find_one("Version", [["id", "is", version_id]],
+                            ["sg_uploaded_movie", "sg_uploaded_movie_transcoding_status"])
+        except Exception:       # noqa: BLE001 (can't tell: don't wait)
+            return True
+        status = (v or {}).get("sg_uploaded_movie_transcoding_status")
+        if not (v and v.get("sg_uploaded_movie")) or status not in (0, None) \
+                or (status is None and time.time() - started >= 30):
+            return True
+        if time.time() - started >= wait:
+            return False
+        sleep(step)
 
 
 def bordered_thumbnail(path, final):
@@ -2069,16 +2734,22 @@ def bordered_thumbnail(path, final):
 
 def upload_bordered_thumbnail(sgc, plan, version, entity_type, entity_id, files):
     """Replace the thumbnail upload_playblast just set (its middle frame, on
-    the Version and its Shot/Asset) with the same frame bordered. Uploaded
-    after the movie, so ShotGrid's own thumbnail from the movie doesn't come
-    later. Publishes without plan['final'] (shotSub never has one) are left
-    alone; a failure is a warning, never a failed publish."""
+    the Version and its Shot/Asset) with the same frame bordered. In a
+    background worker it first waits for ShotGrid to process the movie,
+    which would otherwise put its own thumbnail back over the border
+    (wait_for_movie); in Maya it doesn't wait. Publishes without
+    plan['final'] (shotSub never has one) are left alone; a failure is a
+    warning, never a failed publish."""
     if "final" not in plan or not (version and files):
         return
     try:
         thumb = bordered_thumbnail(files[len(files) // 2], plan["final"])
         try:
             sg = sgc.get_connection()
+            if handoff.in_worker() and not wait_for_movie(sg, version["id"]):
+                plan.setdefault("warnings", []).append(
+                    "ShotGrid hadn't finished the movie after %d minutes, so it may still "
+                    "replace the bordered thumbnail." % (MOVIE_WAIT_S // 60))
             sg.upload_thumbnail("Version", version["id"], thumb)
             sg.upload_thumbnail(entity_type, entity_id, thumb)
         finally:
@@ -2123,7 +2794,7 @@ def find_rv():
 
 
 def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
-            objects=None, target=None, review=None, outputs=None):
+            objects=None, target=None, review=None, outputs=None, label=""):
     """Playblast -> watch the movie -> H drive -> ShotGrid Version on the Asset.
 
     objects: publish only these (exported); empty/None = the whole scene
@@ -2172,7 +2843,7 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
         import publishTool_textures as tex
         check_rig_selection(plan["objects"])
         plan["cache_set"] = check_cache_set(plan["objects"])
-        plan["control_sets"] = check_control_sets(plan["objects"])
+        plan["control_sets"] = check_control_sets(plan["objects"], plan.get("asset_type"))
         plan["set_uuids"] = cmds.ls([plan["cache_set"]] + plan["control_sets"]["sets"], uuid=True)
         face_fill = (plan["control_sets"]["face"], plan["control_sets"]["metahuman_missing"])
         # The rig's textures and MetaHuman DNA travel with it (spec §4
@@ -2191,22 +2862,25 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
 
     plan["namespaces_removed"] = []
     try:
-        if environment:
-            env.export_environment_to_h_drive(plan, scene_path, environment,
-                                              plan.setdefault("warnings", []))
-        elif code == MODEL_CODE:
-            # Always a clean copy in its pipe group (spec §4 item 6a).
-            export_model_to_h_drive(plan["objects"], plan, scene_path, textures)
-        elif code == RIG_CODE:
-            # Always exported: in its pipe group, with textures and DNA.
-            export_rig_to_h_drive(plan["objects"], plan, scene_path, textures, dna, face_fill)
-        elif plan["objects"] or namespaced_nodes() or unused_shading_nodes():
-            # Selected objects, or a whole scene that needs its namespaces
-            # or unassigned shaders taken off: export. A clean whole scene
-            # is copied as it is.
-            export_to_h_drive(plan["objects"], plan)
-        else:
-            copy_to_h_drive(scene_path, plan)
+        # Made on scratch, then sent to H (PIPE_RULES rule 14).
+        with Staged(plan, h_root, scratch_root, last=[plan["dest"]]):
+            if environment:
+                env.export_environment_to_h_drive(plan, scene_path, environment,
+                                                  plan.setdefault("warnings", []))
+            elif code == MODEL_CODE:
+                # Always a clean copy in its pipe group (spec §4 item 6a).
+                export_model_to_h_drive(plan["objects"], plan, scene_path, textures)
+            elif code == RIG_CODE:
+                # Always exported: in its pipe group, with textures and DNA.
+                export_rig_to_h_drive(plan["objects"], plan, scene_path, textures, dna,
+                                      face_fill)
+            elif plan["objects"] or namespaced_nodes() or unused_shading_nodes():
+                # Selected objects, or a whole scene that needs its namespaces
+                # or unassigned shaders taken off: export. A clean whole scene
+                # is copied as it is.
+                export_to_h_drive(plan["objects"], plan)
+            else:
+                copy_to_h_drive(scene_path, plan)
     except Exception:
         # Nothing was published, so this attempt's frames are no use:
         # don't leave them on scratch.
@@ -2244,6 +2918,9 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
     if plan.get("textures"):
         note += "\nTextures: %d file(s), MetaHuman DNA: %d, in %s" % (
             plan["textures"]["files"], plan["textures"].get("dna", 0), plan["textures"]["folder"])
+    if plan.get("face_gui_not_renderable"):
+        note += "\nMetaHuman face board: %d mesh(es) set not to render (published file only)" % (
+            plan["face_gui_not_renderable"])
     if plan.get("look"):
         note += "\nLook (for animation caches): %d shading group(s), %s" % (
             plan["look"]["shading_groups"], os.path.basename(plan["look"]["file"]))
@@ -2276,28 +2953,15 @@ def publish(scene_path, h_root, scratch_root, code, frame_count=2, notes="",
     except Exception as e:
         plan.setdefault("warnings", []).append(
             "Couldn't check ShotGrid for a Final approval (published as iterative): %s" % e)
-    try:
-        plan["sg_version"] = upload_with_audio(
-            _shotgrid(), plan, plan["audio"], audio_offset,
-            "Asset", plan["sg_asset"]["id"], plan["frames_folder"],
-            files=files, notes=note, fps=_scene_fps(), rvio_path=rvio,
-            machine_diagnostic=plan["movie_warning"])
-    except Exception as e:     # H-drive copy already done; report, don't lose it
-        plan["sg_error"] = str(e)
-    else:
-        if plan["sg_task"]:
-            link_version_to_task(plan, plan["sg_task"])
-        else:
-            plan.setdefault("warnings", []).append(
-                "The ShotGrid Asset has no %s task, so this publish can't be approved "
-                "for Final yet (staff: run desktopDev/asset_tasks.py)."
-                % ASSET_TASKS.get(code, code))
-        if not note_no_movie(plan):
-            # ShotGrid has the frames/movie now, so the local copies on
-            # scratch are no longer needed. Kept if the upload failed or
-            # the movie couldn't be made.
-            remove_frames(plan["frames_folder"], plan["asset_project"])
-    return plan
+    # To H, then the ShotGrid Version: in the background from the Publish
+    # window (handoff), here otherwise.
+    return handoff.finish(plan, {
+        "label": label, "entity_type": "Asset", "entity_id": plan["sg_asset"]["id"],
+        "files": files, "notes": note, "fps": _scene_fps(), "audio_offset": audio_offset,
+        "rvio": rvio, "project": plan["asset_project"],
+        "task_warning": "The ShotGrid Asset has no %s task, so this publish can't be "
+                        "approved for Final yet (staff: run desktopDev/asset_tasks.py)."
+                        % ASSET_TASKS.get(code, code)})
 
 
 def check_rv():

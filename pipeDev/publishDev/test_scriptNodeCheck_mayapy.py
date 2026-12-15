@@ -39,8 +39,12 @@ def refused():
 real = sorted(glob.glob(os.path.join(REPO, "rigDev", "**", "*.ma"), recursive=True))
 real += sorted(glob.glob(os.path.join(REPO, "mpToolSet", "studioLibrary", "mutils", "tests",
                                       "data", "*.ma")))
+# The film folders' newest scenes only: all of them (420 by 2026-12-01, each
+# opened with its references) took over 15 minutes and timed the test out.
+film = []
 for root in (r"G:\scratch\NWF_SHF", r"G:\H\NWF_SHF", r"D:\NWF_SHF"):
-    real += sorted(glob.glob(os.path.join(root, "maya", "**", "*.ma"), recursive=True))
+    film += glob.glob(os.path.join(root, "maya", "**", "*.ma"), recursive=True)
+real += sorted(film, key=os.path.getmtime)[-25:]
 standard_seen = 0
 for path in real:
     try:

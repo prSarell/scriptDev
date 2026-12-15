@@ -53,15 +53,12 @@ proj, scene_dir = project("film", ["seq010", "sh010"])
 want = os.path.join(proj, "data", "shotgrid", "seq010", "sh010")
 check("shotSub: data\\shotgrid\\<seq>\\<shot>",
       os.path.normcase(tool.get_shot_data_folder()) == os.path.normcase(want))
-link = tool.write_shotgrid_link(1, "Film", "Shot", 42, "sh010")
-check("shotSub: link written to the data folder",
-      os.path.isfile(os.path.join(want, "shotgrid_link.json")))
-check("shotSub: nothing beside the scenes",
-      not os.path.exists(os.path.join(scene_dir, "shotgrid_link.json")))
-check("shotSub: link reads back", tool.read_shotgrid_link()["sg_entity_id"] == 42)
+# (shotSub's ShotGrid link file went 2026-12-01: the pipe finds the shot.)
 tool.mark_version_published("v001", 7)
 check("shotSub: publish log in the data folder", tool.is_version_published("v001")
       and os.path.isfile(os.path.join(want, "shotgrid_publish_log.json")))
+check("shotSub: nothing beside the scenes",
+      not os.path.exists(os.path.join(scene_dir, "shotgrid_publish_log.json")))
 check("Jiffy SG maps a picked scene folder to the same place",
       os.path.normcase(jiffySG._shotgrid_data_folder(scene_dir)) == os.path.normcase(want))
 check("Jiffy SG: a folder outside scenes\\ keeps the link in place",
@@ -72,12 +69,10 @@ proj, scene_dir = project("oldfilm", ["seq010", "sh020"])
 old_link = os.path.join(scene_dir, "shotgrid_link.json")
 json.dump({"schema_version": 2, "sg_entity_type": "Shot", "sg_entity_id": 99}, open(old_link, "w"))
 json.dump({"v003": {"sg_version_id": 5}}, open(os.path.join(scene_dir, "shotgrid_publish_log.json"), "w"))
-check("old link still found", (tool.read_shotgrid_link() or {}).get("sg_entity_id") == 99)
 check("old publish log still found", tool.is_version_published("v003"))
 new_dir = os.path.join(proj, "data", "shotgrid", "seq010", "sh020")
-check("both copied to the data folder, old ones left",
-      os.path.isfile(os.path.join(new_dir, "shotgrid_link.json"))
-      and os.path.isfile(os.path.join(new_dir, "shotgrid_publish_log.json"))
+check("the publish log copied to the data folder, the old one left",
+      os.path.isfile(os.path.join(new_dir, "shotgrid_publish_log.json"))
       and os.path.isfile(old_link))
 
 # --- the pipe: the project is the shot, scenes\anim\<login>
@@ -105,6 +100,29 @@ check("JiffyPomo: a scene outside scenes\\ keeps the old place",
 check("JiffyPomo: show data stays in ~\\jiffyData",
       os.path.dirname(jiffyUtils.DEFAULT_PROMPTS_FILE) == jiffyUtils.DEFAULT_LOCAL_DATA_DIR
       and os.path.dirname(jiffyUtils.DEFAULT_NOTES_FILE) == jiffyUtils.DEFAULT_LOCAL_DATA_DIR)
+
+# --- shotSub through the pipe (2026-12-01): department -> Task, the Version name
+sys.path.insert(0, os.path.join(ROOT, "pipeDev", "publishDev"))
+import publishTool_api as api
+check("department -> Task, as Publish: Animation Final, Lighting, FX VFX, Modeling Model",
+      [api.department_task("shot", d) for d in ("anim", "lighting", "fx", "layout")]
+      == ["Final", "Lighting", "VFX", "Layout"]
+      and api.department_task("asset", "model") == "Model"
+      and api.department_task("shot", "creature") is None)
+api.who = lambda: "e131988"
+tool.get_department = lambda: "lighting"
+check("a sub's Version name: <shot>_<login>_<dept>_sub_v###",
+      tool.version_code({"code": "SEQ010_120"}, os.path.join(base, "v003"))
+      == "SEQ010_120_e131988_lighting_sub_v003")
+_scene = os.path.join(base, "NWF_SHF", "maya", "sequences", "SEQ010", "SEQ010_120", "scenes",
+                      "lighting", "e131988")
+os.makedirs(_scene)
+cmds.file(new=True, force=True)
+cmds.file(rename=os.path.join(_scene, "light_001.ma"))
+cmds.file(save=True, type="mayaAscii")
+check("the shot from where the scene is saved; department from its folder",
+      (tool.get_place() or {}).get("name") == "SEQ010_120"
+      and tool.scene_department() == "lighting")
 
 print("\n%d/%d passed" % (sum(results), len(results)))
 shutil.rmtree(base, ignore_errors=True)

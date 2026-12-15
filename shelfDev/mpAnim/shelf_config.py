@@ -86,18 +86,6 @@ BUTTONS = [
         ),
     },
     {
-        "label": "Playblast",
-        "tooltip": "Open the Playblast Manager — creates versioned JPEG sequences with burn-ins",
-        "icon": "playblast.png",
-        "script": "pbTool.py",
-        "command": (
-            "import importlib\n"
-            "import pbTool\n"
-            "importlib.reload(pbTool)\n"
-            "pbTool.show_pbTool()"
-        ),
-    },
-    {
         "label": "Shot Submit",
         "tooltip": "Open shotSub — playblast + publish to ShotGrid for review",
         "icon": "playblast.png",
@@ -107,6 +95,28 @@ BUTTONS = [
             "import shotSub\n"
             "importlib.reload(shotSub)\n"
             "shotSub.show_shotSub()"
+        ),
+    },
+    {
+        # A pipe tool (pipeDev/buildDev/shotRange.py, installed by the mpPipe
+        # installer, not copied from here): without the pipe it says so.
+        "label": "Set Range",
+        "tooltip": "Set Range: set the timeline and Render Settings' start/end frame to this "
+                   "shot's frame range on ShotGrid (its length in the edit, from 1001). Needs "
+                   "the pipe tools and a shot scene from the pipe.",
+        "icon": "iconSetRange.png",
+        "command": (
+            "import importlib\n"
+            "try:\n"
+            "    import shotRange\n"
+            "except ImportError:\n"
+            "    import maya.cmds as cmds\n"
+            "    cmds.confirmDialog(title='Set Range', button=['OK'], message="
+            "'Set Range needs the pipe tools (mpPipe) installed.')\n"
+            "else:\n"
+            "    for _n in ('publishTool_api', 'publishTool_camera', 'publishTool_anim', 'shotRange'):\n"
+            "        importlib.reload(importlib.import_module(_n))\n"
+            "    shotRange.run()"
         ),
     },
     {

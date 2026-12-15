@@ -11,12 +11,14 @@ SHELF_NAME = "mpPipe"
 # PublishError, which the reloaded UI's "except" no longer catches
 # (2026-10-22: a shed environment publish failed that way).
 RELOAD_ORDER = (
-    "rig_rules", "pipeStudioLibrary", "pipePicker",
+    "rig_rules", "pipeStudioLibrary", "pipePicker", "publishTool_handoff",
     "publishTool_api", "publishTool_textures", "publishTool_outputs", "publishTool_env",
     "publishTool_camera", "publishTool_anim",
     "pipeEnv", "buildTool_api", "projectTool_api",
     "publishTool_ui", "buildTool_ui", "projectTool_ui",
 )
+# renderSub is on the mpLighting shelf only (user, 2026-11-18), though
+# every department can still use it for test renders.
 
 
 def _command(ui_module):
