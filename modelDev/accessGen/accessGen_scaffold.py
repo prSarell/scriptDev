@@ -199,6 +199,9 @@ class Scaffold(object):
         if self.grow:
             self.grow.openings()
             self.grow.plan_all()
+        if self.p['wear'] > 0:
+            import accessGen_wear
+            self.kit.wear = accessGen_wear.Wear(self.j, accessGen_wear.along_levels(self), 0.45, accessGen_wear.Joints(self))
         self.uprights()
         self.joints = []
         for chain, closed in self.chains:

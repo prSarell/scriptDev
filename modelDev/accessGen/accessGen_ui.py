@@ -42,6 +42,9 @@ class AccessGenUI(kit.KitWindow):
         self.add(form, 'flip', '', Check('Flip', 'Climb the other way'))
         self.add(form, 'heft', 'Thickness', Number(0.4, 3, 2, suffix=' x', curve=1.4, limit=8, tip='How chunky all the parts are'))
 
+        self.add(form, 'wear', 'Wear and tear', Percent('New', 'Battered', tip=(
+            'Leans, settles, sags and bends it. Change Seed on the Finish tab for different damage')))
+
         form = self.tab('Ladder')
         self.ladder_tab = self.tabs.count() - 1
         self.add(form, 'ladder', 'Type', Choice(list(core.LADDERS.items())))
@@ -87,7 +90,6 @@ class AccessGenUI(kit.KitWindow):
         self.add(form, 'deck', 'Floors and steps', Choice(list(core.DECKS.items())))
         self.add(form, 'couplers', '', Check('Bolts, clamps and ropes'))
         self.add(form, 'lights', '', Check('Light strips'))
-        self.add(form, 'wear', 'Wear and tear', Percent('New', 'Worn', tip='Sags and narrows timber boards'))
         self.add(form, 'messy', 'Tidiness', Percent('Neat', 'Messy', tip='Boards and posts sit a little out of line'))
         self.add(form, 'missing', 'Missing boards', Number(0, 60, 0, suffix=' %', limit=100))
         self.add_seed(form)
@@ -108,7 +110,7 @@ class AccessGenUI(kit.KitWindow):
                     stairs=not points, flight=not spiral, topDeck=not spiral, closed=not spiral, stairGap=against and not points,
                     piped=v['grown'] > 0,
                     follow=v['fit'] and not v['levels'],
-                    lights=v['style'] == 'scifi', wear=boards, messy=boards or kind == 'scaffold', missing=kind == 'scaffold')
+                    lights=v['style'] == 'scifi', messy=boards or kind == 'scaffold', missing=kind == 'scaffold')
 
     def _selection_changed(self):
         groups = api.selected_groups()

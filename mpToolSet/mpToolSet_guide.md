@@ -77,6 +77,7 @@ Adds ladders, stairs or scaffolding to any object, in building site, oil refiner
 
 **Tips**
 - Scaffolding follows the outline and height of the object, with square corners and its own way up
+- **Wear and tear** (Main tab) makes ladders, stairs and scaffolding lean, settle and sag, with knocked rails and posts. Slide it to **New** for perfectly straight. Every style but sci-fi starts with some. Change **Seed** for different damage
 - **Grown over time** adds years of extras to scaffolding: platforms at odd heights, caged ladders, pipes, braces, lamps and hoists, with some parts built higher and some never finished. Oil refinery starts with it on. Slide it to **As built** for tidy scaffolding, or use it with any other style
 - Change **Seed** for a different history. Untick **Pipes running through it** to leave the pipes out
 - Sizes follow common practice so it looks right, but it isn't real engineering

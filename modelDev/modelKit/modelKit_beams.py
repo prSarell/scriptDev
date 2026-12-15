@@ -53,6 +53,7 @@ class Kit(object):
         self.k, self.detail, self.seed = scale, detail, seed
         self.parts, self.spots = {}, {}
         self.beams = self.bolts = 0
+        self.wear = None                                   # adds points where a piece will be bent later
 
     def dice(self, *key):
         """Dice of their own for one job, so using them never changes anything else."""
@@ -91,6 +92,9 @@ class Kit(object):
             return False
         n = 1 if bow is None else (4, 6, 10)[self.detail]
         f = np.linspace(0, 1, n + 1)
+        if self.wear is not None:
+            f, bow = self.wear.rings(part, a, b, f, bow)
+            n = len(f) - 1
         along = ends[0][None] * (1 - f[:, None]) + ends[1][None] * f[:, None]
         v = a + flat[None] + along[..., None] * d
         if bow is not None:
@@ -126,6 +130,8 @@ class Kit(object):
         p = p[keep]
         if closed and np.linalg.norm(p[0] - p[-1]) < 1e-4 * self.k:
             p, ups = p[:-1], None if ups is None else ups[:-1]
+        if self.wear is not None and len(p) > 1:
+            p, ups = self.wear.split(part, p, ups, closed)
         n, m = len(p), len(section)
         if n < (3 if closed else 2):
             return False

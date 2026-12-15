@@ -41,11 +41,12 @@ def inside(plan, v, near=2):
 
 SETS = dict(
     ladder=[dict(), dict(ladder='lean'), dict(ladder='ship'), dict(cage='always', ladderWidth=60, detail=2), dict(fit=False, height=220, over=False),
-            dict(position=3, heft=1.8), dict(ladder='ship', rails='none', flip=True)],
-    stairs=[dict(stairs=s, **o) for s in core.STAIRS for o in (dict(), dict(flip=True, position=10, flight=8), dict(closed=True, rails='one', stairWidth=140, detail=2))],
+            dict(position=3, heft=1.8), dict(ladder='ship', rails='none', flip=True),
+            dict(wear=1), dict(wear=1, ladder='lean', seed=5)],
+    stairs=[dict(stairs=s, **o) for s in core.STAIRS for o in (dict(), dict(flip=True, position=10, flight=8), dict(closed=True, rails='one', stairWidth=140, detail=2), dict(wear=1, seed=3))],
     scaffold=[dict(), dict(access='stairs', position=20), dict(access='none', decked='top', brace='every'), dict(wear=1, messy=1, missing=30, netting=True),
               dict(follow=False, heft=1.5), dict(levels=2, guards=False, couplers=False, wallGap=60, detail=0),
-              dict(grown=1), dict(grown=1, seed=7, deckWidth=160, lift=260, bay=300), dict(grown=0.4, seed=3, access='ladder', piped=False, detail=2),
+              dict(grown=1, wear=1), dict(grown=1, seed=7, wear=1, deckWidth=160, lift=260, bay=300), dict(grown=0.4, seed=3, access='ladder', piped=False, detail=2),
               dict(grown=0.7, seed=4, decked='top', access='stairs', brace='every', bay=120)])
 
 
@@ -76,7 +77,7 @@ def test_shapes():
                             bad.append('%s: %s inside the object (%d)' % (tag, part, inside(plan, m.verts, deep)))
                         if part not in ('netting', 'fixings') and (open_edges(m) or volume(m) <= 0):
                             bad.append('%s: %s not solid (%d, %.0f)' % (tag, part, open_edges(m), volume(m)))
-            check('%s, %s' % (name, kind), not bad, '%d builds, %d bad %s' % (n, len(bad), bad[:4]))
+            check('%s, %s' % (name, kind), not bad, '%d builds, %d bad %s' % (n, len(bad), bad[:6]))
 
 
 def test_sense():
@@ -85,19 +86,24 @@ def test_sense():
     box = cmds.polyCube(w=500, h=600, d=300)[0]
     cmds.move(0, 300, 0, box)
     s = api.read(api.pick([box]))
-    parts, info = core.build(api.clean(dict(kind='ladder')), *s)
+    parts, info = core.build(api.clean(dict(kind='ladder', wear=0)), *s)
     check('ladder reaches the top', info['height'] == 600 and info['rungs'] == 20, info)
     top = parts['rungs'].verts[:, 1].max()
     check('top rung is level with the roof', abs(top - 601) < 1.5, top)
     for shape in core.STAIRS:
-        parts, info = core.build(api.clean(dict(kind='stairs', stairs=shape)), *s)
+        parts, info = core.build(api.clean(dict(kind='stairs', stairs=shape, wear=0)), *s)
         top = parts['decks'].verts[:, 1].max()
         check('%s stairs land on the roof line' % shape, abs(top - 600) < 1 and info['steps'] == 33, '%s %s' % (top, info['steps']))
     parts, info = core.build(api.clean(dict(kind='scaffold', style='building')), *s)
     check('scaffold is high enough to work on the top', 600 - 200 <= info['height'] <= 600, info)
-    a = core.build(api.clean(dict(kind='scaffold', style='building')), *s)[0]
-    b = core.build(api.clean(dict(kind='scaffold', style='building', wear=1.0)), *s)[0]
-    check('wear leaves the frame alone', np.allclose(a['standards'].verts, b['standards'].verts) and a['decks'].piece.max() == b['decks'].piece.max())
+    for kind in core.KINDS:
+        new, some, more = [core.build(api.clean(dict(kind=kind, style='refinery', grown=0, wear=q)), *s)[0] for q in (0, 0.5, 1)]
+        far = [max(np.abs(m.verts - new['rungs' if 'rungs' in new else 'treads'].verts).max() for m in [q['rungs' if 'rungs' in q else 'treads']]) for q in (some, more)]
+        check('wear bends the %s, more and more' % kind, 1 < far[0] < far[1] < 40, np.round(far, 1))
+        check('and loses nothing', all(some[q].piece.max() == new[q].piece.max() for q in new))
+    top = core.build(api.clean(dict(kind='stairs', wear=1)), *s)[0]['decks'].verts
+    edge = top[(np.abs(top[:, 2]) < 162) & (top[:, 1] > 590)]
+    check('worn stairs still meet the roof', len(edge) and abs(edge[:, 1].max() - 600) < 5, edge[:, 1].max() if len(edge) else None)
     for style in core.STYLE_ORDER:
         for kind in core.KINDS:
             parts, _ = core.build(api.clean(dict(kind=kind, style=style, detail=0)), *s)
@@ -131,7 +137,7 @@ def test_scene():
     check('undo the lot', set(cmds.ls(dag=True)) == before)
     # only some walls: which face points along +z?
     front = next(f for f in cmds.ls(box + '.f[*]', flatten=True, long=True) if float(cmds.polyInfo(f, faceNormals=True)[0].split()[-1]) > 0.9)
-    grp, info = api.create([front], kind='scaffold', style='building')
+    grp, info = api.create([front], kind='scaffold', style='building', wear=0)
     b = cmds.exactWorldBoundingBox(grp)
     check('only along the picked wall', b[2] > 199 and info['bays'] == 3, '%s %s' % (np.round(b), info['bays']))
     grp, info = api.create([front], kind='ladder', position=0)
@@ -146,7 +152,7 @@ def test_scene():
     a, b_ = cmds.spaceLocator(name='foot')[0], cmds.spaceLocator(name='head')[0]
     cmds.move(1000, 0, 0, a)
     cmds.move(1000, 300, 450, b_)
-    grp, info = api.create([a, b_], kind='stairs')
+    grp, info = api.create([a, b_], kind='stairs', wear=0)
     box_ = cmds.exactWorldBoundingBox(api.children(grp)['treads'])
     check('stairs between two locators', info['steps'] == 17 and abs(box_[2]) < 4 and 400 < box_[5] < 456 and abs((box_[0] + box_[3]) / 2 - 1000) < 2, np.round(box_))
     grp, info = api.create([a, b_], kind='ladder')

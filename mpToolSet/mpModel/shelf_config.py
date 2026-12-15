@@ -61,7 +61,7 @@ BUTTONS = [
         "command": (
             "import importlib\n"
             "for _n in ('panelGen_surface', 'panelGen_core', 'panelGen_api', 'panelGen_ui', 'modelKit_beams',\n"
-            "           'modelKit_plan', 'modelKit_scene', 'modelKit_ui', 'accessGen_core', 'accessGen_grow', 'accessGen_scaffold',\n"
+            "           'modelKit_plan', 'modelKit_scene', 'modelKit_ui', 'accessGen_core', 'accessGen_wear', 'accessGen_grow', 'accessGen_scaffold',\n"
             "           'accessGen_api', 'accessGen_ui'):\n"
             "    importlib.reload(importlib.import_module(_n))\n"
             "import accessGen_ui\n"

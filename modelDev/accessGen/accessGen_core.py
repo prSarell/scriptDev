@@ -26,14 +26,14 @@ class AccessGenError(PanelGenError):
 
 KINDS = {'ladder': 'Ladder', 'stairs': 'Stairs', 'scaffold': 'Scaffolding'}
 STYLES = {
-    'building': dict(label='Building site: tube and boards', deck='planks', bay=240, lift=200, brace='some', access='ladder', grown=0.0),
-    'refinery': dict(label='Oil refinery: steel and grating', deck='grating', bay=250, lift=220, brace='some', access='stairs', grown=0.65),
-    'iron': dict(label='Industrial revolution: iron, poles and rope', deck='planks', bay=280, lift=180, brace='some', access='ladder', grown=0.0),
-    'timber': dict(label='Timber', deck='planks', bay=240, lift=200, brace='every', access='ladder', grown=0.0),
-    'scifi': dict(label='Sci-fi', deck='panel', bay=260, lift=240, brace='every', access='stairs', grown=0.0),
+    'building': dict(label='Building site: tube and boards', deck='planks', bay=240, lift=200, brace='some', access='ladder', grown=0.0, wear=0.3),
+    'refinery': dict(label='Oil refinery: steel and grating', deck='grating', bay=250, lift=220, brace='some', access='stairs', grown=0.65, wear=0.5),
+    'iron': dict(label='Industrial revolution: iron, poles and rope', deck='planks', bay=280, lift=180, brace='some', access='ladder', grown=0.0, wear=0.5),
+    'timber': dict(label='Timber', deck='planks', bay=240, lift=200, brace='every', access='ladder', grown=0.0, wear=0.5),
+    'scifi': dict(label='Sci-fi', deck='panel', bay=260, lift=240, brace='every', access='stairs', grown=0.0, wear=0.0),
 }
 STYLE_ORDER = ['building', 'refinery', 'iron', 'timber', 'scifi']
-STYLE_KEYS = ('deck', 'bay', 'lift', 'brace', 'access', 'grown')
+STYLE_KEYS = ('deck', 'bay', 'lift', 'brace', 'access', 'grown', 'wear')
 LADDERS = {'fixed': 'Fixed to the wall', 'ship': 'Ship\'s ladder: steep, with treads', 'lean': 'Leaning'}
 STAIRS = {'straight': 'Straight', 'switch': 'Switchback', 'corner': 'Turns a corner', 'spiral': 'Spiral'}
 CAGES = {'auto': 'When it\'s tall', 'always': 'Always', 'never': 'Never'}
@@ -49,7 +49,7 @@ DEFAULTS = dict(
     ladder='fixed', ladderWidth=45.0, ladderGap=18.0, rungGap=30.0, cage='auto', cageFrom=230.0, over=True, pitch=68.0,
     stairs='straight', stairWidth=90.0, stairGap=8.0, riser=18.0, going=26.0, flight=14, topDeck=120.0, rails='both', closed=False,
     deckWidth=110.0, wallGap=25.0, levels=0, follow=True, decked='all', guards=True, ties=True, netting=False, piped=True,
-    couplers=True, lights=True, wear=0.0, messy=0.0, missing=0.0, seed=1, detail=1, uvMode='spread', separate=False)
+    couplers=True, lights=True, messy=0.0, missing=0.0, seed=1, detail=1, uvMode='spread', separate=False)
 
 MAX_MEMBERS = 40000
 
@@ -884,9 +884,19 @@ class _Build(object):
             import accessGen_scaffold
             accessGen_scaffold.Scaffold(self).run()
         else:
+            if self.p['wear'] > 0:                         # made new first, to see where it could be knocked
+                import accessGen_wear
+                new = _Build(dict(self.p, wear=0.0, uvMode='tile'), None, self.picked, self.points)
+                new.plan = self.plan
+                new = new.run()[0]
+                spots = np.concatenate([new[q].verts for q in ('handrails', 'rails', 'cage', 'stringers', 'rungs', 'treads') if q in new])
+                pick = self.kit.dice(64).integers(0, len(spots), 4 + int(np.ptp(spots, axis=0).sum() / (110 * self.k)))
+                self.kit.wear = accessGen_wear.Wear(self, spots[pick], 0.8)
             {'ladder': self.ladder, 'stairs': self.stair}[kind]()
         self.count()
         parts = self.kit.finish(self.p['uvMode'])
+        if self.kit.wear is not None:
+            self.kit.wear.bend(parts)
         info = dict(kind=kind, rungs=self.rungs, steps=self.steps, levels=self.levels, bays=self.bays, lost=self.lost,
                     height=round(self.tall / self.k, 2), pieces=self.kit.beams, fixings=self.kit.bolts, faces=sum(m.faces for m in parts.values()))
         return parts, info
