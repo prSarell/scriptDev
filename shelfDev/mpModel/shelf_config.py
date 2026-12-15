@@ -20,6 +20,9 @@ PANEL_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_u
 FRAME_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
                 "modelKit_beams", "modelKit_scene", "modelKit_ui",
                 "frameGen_core", "frameGen_api", "frameGen_ui")
+ACCESS_RELOAD = ("panelGen_surface", "panelGen_core", "panelGen_api", "panelGen_ui",
+                 "modelKit_beams", "modelKit_plan", "modelKit_scene", "modelKit_ui",
+                 "accessGen_core", "accessGen_scaffold", "accessGen_api", "accessGen_ui")
 
 
 def _command(module, call, order=RELOAD_ORDER):
@@ -113,4 +116,15 @@ BUTTONS.append({
                "earlier to change it.",
     "icon": "iconModelFrame.png",
     "command": _command("frameGen_ui", "show", FRAME_RELOAD),
+})
+
+# Source: modelDev/accessGen/ and modelDev/modelKit/ (user 2026-12-15).
+BUTTONS.append({
+    "label": "Ladders",
+    "tooltip": "Ladders, Stairs and Scaffolding: select an object or some of its walls and add a ladder, "
+               "stairs or scaffolding that fits its height. Building site, refinery, industrial "
+               "revolution, timber or sci-fi. Select two points to join them. Select one made earlier "
+               "to change it.",
+    "icon": "iconModelLadders.png",
+    "command": _command("accessGen_ui", "show", ACCESS_RELOAD),
 })

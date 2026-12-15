@@ -78,6 +78,9 @@ class SceneTool(object):
             if look == 'glass':
                 cmds.setAttr(name + '.transmission', 0.85)
                 cmds.setAttr(name + '.thinWalled', True)
+            if look == 'lights':
+                cmds.setAttr(name + '.emission', 1.5)
+                cmds.setAttr(name + '.emissionColor', *colour, type='double3')
         if not cmds.objExists(sg):
             cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=sg)
             cmds.connectAttr(name + '.outColor', sg + '.surfaceShader', force=True)

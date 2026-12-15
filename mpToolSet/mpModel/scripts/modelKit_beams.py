@@ -116,6 +116,98 @@ class Kit(object):
         self.beams += 1
         return True
 
+    def sweep(self, part, section, points, ups=None, closed=False):
+        """Run a section along a bent path, mitred at each point. ups (one, or one per
+        point) says which way the section's depth goes; without it, it just doesn't twist."""
+        p = np.asarray(points, float)
+        keep = np.concatenate([[True], np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-4 * self.k])
+        if ups is not None:
+            ups = np.broadcast_to(np.asarray(ups, float), p.shape)[keep]
+        p = p[keep]
+        if closed and np.linalg.norm(p[0] - p[-1]) < 1e-4 * self.k:
+            p, ups = p[:-1], None if ups is None else ups[:-1]
+        n, m = len(p), len(section)
+        if n < (3 if closed else 2):
+            return False
+        ahead = np.roll(p, -1, 0) - p
+        long_ = np.linalg.norm(ahead, axis=1)
+        ahead = unit(ahead)
+        back = np.roll(ahead, 1, 0)
+        if not closed:
+            ahead[-1], back[0] = back[-1], ahead[0]
+        t = unit(ahead + back + 1e-12)
+        if ups is None:
+            y = np.zeros_like(p)
+            first = UP - (UP @ t[0]) * t[0]
+            if np.linalg.norm(first) < 0.1:
+                first = np.array([1.0, 0, 0]) - t[0][0] * t[0]
+            y[0] = unit(first)
+            for i in range(1, n):
+                y[i] = unit(y[i - 1] - (y[i - 1] @ t[i]) * t[i])
+        else:
+            y = unit(ups - (ups * t).sum(1)[:, None] * t + 1e-12)
+        x = np.cross(y, t)
+        ring = section[None, :, :1] * x[:, None] + section[None, :, 1:] * y[:, None]
+        turn = ahead - back
+        size = np.linalg.norm(turn, axis=1)
+        turn = turn / np.maximum(size, 1e-12)[:, None]
+        open_ = 1 / np.maximum((ahead * t).sum(1), 0.35) - 1
+        ring = ring + turn[:, None] * ((ring * turn[:, None]).sum(-1) * open_[:, None])[..., None]
+        v = p[:, None] + ring
+        rows = n if closed else n - 1
+        side = np.linalg.norm(np.roll(section, -1, 0) - section, axis=1)
+        round_ = np.concatenate([[0], np.cumsum(side)])
+        run = np.concatenate([[0], np.cumsum(long_[:rows])])
+        tex = np.stack([np.tile(round_, (rows + 1, 1)), np.tile(run[:, None], (1, m + 1))], -1).reshape(-1, 2)
+        i, j = np.arange(rows)[:, None], np.arange(m)[None]
+        q = lambda r, c: (r % n) * m + c % m
+        g = lambda r, c: r * (m + 1) + c
+        conn = np.stack(np.broadcast_arrays(q(i, j), q(i, j + 1), q(i + 1, j + 1), q(i + 1, j)), -1).reshape(-1)
+        tc = np.stack(np.broadcast_arrays(g(i, j), g(i, j + 1), g(i + 1, j + 1), g(i + 1, j)), -1).reshape(-1)
+        counts = np.full(rows * m, 4)
+        if not closed:
+            e = len(tex)
+            wide = np.ptp(section, axis=0)
+            mid = (section.max(0) + section.min(0)) / 2
+            at = round_[-1] + wide[0]
+            tex = np.concatenate([tex, (section - mid) * [-1, 1] + [at, wide[1]], (section - mid) + [at, 2.3 * wide[1]]])
+            conn = np.concatenate([conn, np.arange(m)[::-1], (n - 1) * m + np.arange(m)])
+            tc = np.concatenate([tc, e + np.arange(m)[::-1], e + m + np.arange(m)])
+            counts = np.concatenate([counts, [m, m]])
+        self.parts.setdefault(part, panels._Bucket()).add(v.reshape(-1, 3), tex / (100.0 * self.k), counts, conn, tc)
+        self.beams += 1
+        return True
+
+    def stamp(self, draw, at, x, y):
+        """Draw something once at the origin, then copy it to many places.
+
+        draw(kit) draws it in its own x, y, z. x and y are where those two point, one
+        for all or one each. Each copy counts as one piece.
+        """
+        at = np.asarray(at, float).reshape(-1, 3)
+        if not len(at):
+            return
+        one = Kit(self.k, self.detail, self.seed)
+        draw(one)
+        x, y = (unit(np.broadcast_to(np.asarray(q, float), at.shape)) for q in (x, y))
+        axes = np.stack([x, y, np.cross(x, y)], 1)
+        n = len(at)
+        for part, b in one.parts.items():
+            m = b.mesh()
+            v = np.einsum('pi,nij->npj', m.verts, axes) + at[:, None]
+            copy = np.arange(n)[:, None]
+            bucket = self.parts.setdefault(part, panels._Bucket())
+            bucket.add(v.reshape(-1, 3), np.tile(m.uvs, (n, 1)), np.tile(m.counts, n),
+                       (m.conn + copy * len(m.verts)).reshape(-1), (m.uv_conn + copy * len(m.uvs)).reshape(-1))
+            bucket.piece[-1] = bucket.piece[-1] + np.repeat(np.arange(n), m.faces)
+            bucket.np += n - 1
+        for kind, spots in one.spots.items():
+            for p, nor, along, size in spots:
+                turn = lambda q: np.einsum('pi,nij->npj', q, axes).reshape(-1, 3)
+                self.spots.setdefault(kind, []).append((turn(p) + np.repeat(at, len(p), 0), turn(nor), turn(along), np.tile(size, n)))
+        self.beams += one.beams * n
+        self.bolts += one.bolts * n
+
     def plate(self, part, at, x, y, outline, thick):
         """A flat plate of any outline (anticlockwise, in x and y) centred on at."""
         x, y = unit(np.asarray(x, float)), unit(np.asarray(y, float))
@@ -190,6 +282,55 @@ class Kit(object):
             for m in out.values():
                 m.uvs, at = tex[at:at + len(m.uvs)], at + len(m.uvs)
         return out
+
+
+# ── paths ────────────────────────────────────────────────────────────────────
+
+def rounded(points, radius, steps, closed=False):
+    """Round off the corners of a path. radius can be one per point. Returns (points,
+    where each came from: 1.5 is halfway between the original points 1 and 2)."""
+    radius = np.broadcast_to(np.asarray(radius, float), (len(points),))
+    p = np.asarray(points, float)
+    n = len(p)
+    out, src = [], []
+    for i in range(n):
+        if not closed and i in (0, n - 1):
+            out.append(p[i])
+            src.append(float(i))
+            continue
+        a, b, c = p[i - 1], p[i], p[(i + 1) % n]
+        la, lc = np.linalg.norm(a - b), np.linalg.norm(c - b)
+        if la < 1e-9 or lc < 1e-9:
+            continue
+        u, v = (a - b) / la, (c - b) / lc
+        cos = float(np.clip(u @ v, -1, 1))
+        half = math.acos(cos) / 2                          # half the angle inside the corner
+        if half > math.radians(88.5) or half < 0.02:
+            out.append(b)
+            src.append(float(i))
+            continue
+        if radius[i] <= 0:
+            out.append(b)
+            src.append(float(i))
+            continue
+        # the first and last corners may use up the whole of an end piece
+        back = min(radius[i] / math.tan(half), (0.98 if not closed and i == 1 else 0.49) * la,
+                   (0.98 if not closed and i == n - 2 else 0.49) * lc)
+        r = back * math.tan(half)
+        mid = b + unit(u + v) * r / math.sin(half)
+        f, g = b + u * back - mid, b + v * back - mid
+        sweep = math.pi - 2 * half
+        k = max(int(math.ceil(sweep / (math.pi / 2) * steps)), 1)
+        for j in range(k + 1):
+            x = j / k
+            out.append(mid + (f * math.sin((1 - x) * sweep) + g * math.sin(x * sweep)) / math.sin(sweep) if sweep > 1e-6 else b)
+            src.append(i - back / la * max(1 - 2 * x, 0) + back / lc * max(2 * x - 1, 0))
+    return np.array(out), np.array(src)
+
+
+def arc(mid, x, y, radius, a0, a1, steps):
+    a = np.linspace(a0, a1, steps + 1)
+    return mid + (np.cos(a)[:, None] * x + np.sin(a)[:, None] * y) * radius
 
 
 # ── small geometry helpers ───────────────────────────────────────────────────

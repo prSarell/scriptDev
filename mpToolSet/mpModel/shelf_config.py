@@ -51,4 +51,21 @@ BUTTONS = [
             "frameGen_ui.show()"
         ),
     },
+    {
+        "label": "Ladders",
+        "tooltip": "Ladders, Stairs and Scaffolding: select an object or some of its walls and add a ladder, "
+                   "stairs or scaffolding that fits its height. Building site, refinery, industrial "
+                   "revolution, timber or sci-fi. Select two points to join them. Select one made earlier "
+                   "to change it.",
+        "icon": "iconModelLadders.png",
+        "command": (
+            "import importlib\n"
+            "for _n in ('panelGen_surface', 'panelGen_core', 'panelGen_api', 'panelGen_ui', 'modelKit_beams',\n"
+            "           'modelKit_plan', 'modelKit_scene', 'modelKit_ui', 'accessGen_core', 'accessGen_scaffold',\n"
+            "           'accessGen_api', 'accessGen_ui'):\n"
+            "    importlib.reload(importlib.import_module(_n))\n"
+            "import accessGen_ui\n"
+            "accessGen_ui.show()"
+        ),
+    },
 ]

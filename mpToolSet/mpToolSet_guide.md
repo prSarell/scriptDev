@@ -64,6 +64,22 @@ Builds the structure inside (or outside) a simple low-poly building: steel I-bea
 - Sizes follow common building practice so it looks right, but it isn't real engineering
 - Works best on gabled, sloping, flat, arched and hipped roofs. Very irregular buildings may need some faces set to **Ignore**
 
+### Ladders, Stairs and Scaffolding (WIP Testing)
+
+Adds ladders, stairs or scaffolding to any object, in building site, oil refinery, industrial revolution, timber or sci-fi style. **1 Maya unit = 1 cm**, and objects modelled in metres are noticed and scaled.
+
+1. Select an object, or only the walls you want it on, then click **Create**. Your object is never changed
+2. Choose **Ladder**, **Stairs** or **Scaffolding**, and a **Style**. It fits the height of what's behind it
+3. **Position** slides a ladder or stairs around the object. **Create** again adds another one
+4. To join two places, select two points (one higher than the other) and click **Create**
+5. The **Ladder**, **Stairs** or **Scaffolding** tab has the rest: safety cages, spiral and switchback stairs, rails, netting, how many levels
+6. To change one you made earlier, select it in the scene or choose it in the **Editing** list
+
+**Tips**
+- Scaffolding follows the outline and height of the object, with square corners and its own way up
+- Sizes follow common practice so it looks right, but it isn't real engineering
+- It only keeps clear of the object you selected, not others nearby. Use **Position**, or pick fewer walls, to avoid them
+
 ---
 
 ## mpRig Shelf

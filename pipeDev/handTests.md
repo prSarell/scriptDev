@@ -146,6 +146,13 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
       - Select a wall face and click Ignore: that wall loses its rails.
       - Panels on the same shed sit outside the frame.
 
+- [ ] **H6 Ladders, Stairs and Scaffolding.** Select the H5 shed, click Ladders on the mpModel shelf and click Create. Try Ladder, Stairs and Scaffolding in each Style.
+      Check:
+      - Each one reaches the roof edge and stands on the ground.
+      - Position slides it round the building. Create again adds a second one and leaves the first alone.
+      - Select one wall face and make scaffolding: only that wall gets it.
+      - Select two vertices at different heights and click Create: the ladder joins them.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.
