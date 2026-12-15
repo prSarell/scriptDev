@@ -3,9 +3,102 @@
 ## Installation
 
 1. Drag `install.py` onto the Maya viewport
-2. All three shelves (mpRig, mpAnim, mpFX) are built automatically
+2. All four shelves (mpModel, mpRig, mpAnim, mpFX) are built automatically
 3. To uninstall, drag `uninstall.py` onto the viewport
 4. If you need ngSkinTools (see below), separately drag `ngSkinTools2/install.py` onto the viewport — it's not installed by step 1
+
+---
+
+## mpModel Shelf
+
+### Rope (WIP Testing)
+
+Builds ropes, cables and chains. **1 Maya unit = 1 cm**, so a length of 1000 is ten metres.
+
+1. Pick a **Type**, then set the **Length** and **Thickness**. Ropes also let you set the strands, twist and weave
+2. Pick a **Pattern**: straight, coiled, figure-eight, hanging from a hook, or along a curve you've selected
+3. Click **Create**, then move any slider and the model updates. **Tidiness** goes from neat to messy, and **Try another** gives a different tangle
+4. **Knots and joiners** adds knots to a rope, or joiners to a cable or chain. Turn off **Evenly spaced** to choose and place each one
+5. Make as many as you like. To change one you made earlier, select it in the scene or choose it in the **Editing** list, and the sliders switch to it
+
+**Tips**
+- **UVs:** use Tiling for repeating textures, and Unique for painting or baking
+- Fine braids get heavy: use Low detail for anything in the background
+- If something looks tangled into itself, click **Try another** or make the coil wider
+
+### Panels (WIP Testing)
+
+Covers any surface in panels: sci-fi plating, riveted steel plates, shipping container sides, corrugated iron or flat panels. It can also cut in rows of windows. **1 Maya unit = 1 cm**.
+
+1. Select an object, a NURBS surface or just some faces, then click **Create**
+2. Pick a **Style**, then move any slider and the model updates. For corrugated iron, **Side overlap** and **End overlap** set how far the sheets lap. Sci-fi plating has a **Vents** slider for how many you want, down to none. **Bevel roundness** rounds off the panel edges
+3. **Bolts & trims** adds rivets, bolts or screws, corner trims and steel beams
+4. **Wear** adds dents, bends and lifted corners, and makes the panels messy or drops some out. The layout stays the same
+5. **Windows** adds factory, arched, porthole, sci-fi or sawtooth roof windows. For windows without panels, set **Style** to **No panels (windows only)**
+6. To panel something else, select it and click **Create** again
+7. To change panels you made earlier, select them in the scene or choose them in the **Editing** list. To move the ones you were just editing on to another surface, select it and click **Move to selection**
+
+**Tips**
+- The panels take the place of your original object, so thicker panels don't make it bigger. The original is hidden, never deleted. To build outwards from it instead, change **Original surface** on the Model tab
+- **UVs:** nothing overlaps, and everything is at real size (1 UV = 1 metre), so the layout runs outside 0-1. Pack it yourself, or choose the 0-1 option on the Model tab
+- If you edit or move the original object, nudge a slider and the panels follow it. Don't delete it while you still want to make changes
+- If the panels appear on the inside, tick **Other side of the surface** on the Panels tab
+- Small props get a small **Scale** automatically. Raise or lower it to resize everything together
+- Panels stop at sharp corners. Change **Corner angle** on the Model tab if they break in the wrong places
+- Simple shapes with clean quads work best. Very lumpy sculpted shapes get split into pieces
+
+### Building Frame (WIP Testing)
+
+Builds the structure inside (or outside) a simple low-poly building: steel I-beams, riveted lattice iron, timber, or sci-fi box steel. **1 Maya unit = 1 cm**, and buildings modelled in metres are noticed and scaled.
+
+1. Model the building simply: walls, roof and ideally a floor. Doors and windows should be separate objects
+2. Select the building together with its doors and windows, then click **Create**. Your building is hidden, never changed
+3. Pick a **Style**, rafters or trusses, and whether the frame is seen from inside, outside or both
+4. If it mistook a face, select that face and click **Roof**, **Wall**, **Floor** or **Ignore** (set **The building** to **Show it** on the Model tab first). To add a door later, select it and click **Add as doors or windows**
+5. **Parts** turns pieces on and off and sets their spacing. **Windows** adds rows of windows between the posts
+6. To change a frame you made earlier, select it in the scene or choose it in the **Editing** list
+
+**Tips**
+- Frames shift a little along the building to stay out of doorways
+- To clad it, use **Panels** on the same building. **Room for cladding** sets the space left for them
+- Sizes follow common building practice so it looks right, but it isn't real engineering
+- Works best on gabled, sloping, flat, arched and hipped roofs. Very irregular buildings may need some faces set to **Ignore**
+
+### Ladders, Stairs and Scaffolding (WIP Testing)
+
+Adds ladders, stairs or scaffolding to any object, in building site, oil refinery, industrial revolution, timber or sci-fi style. **1 Maya unit = 1 cm**, and objects modelled in metres are noticed and scaled.
+
+1. Select an object, or only the walls you want it on, then click **Create**. Your object is never changed
+2. Choose **Ladder**, **Stairs** or **Scaffolding**, and a **Style**. It fits the height of what's behind it
+3. **Position** slides a ladder or stairs around the object. **Create** again adds another one
+4. To join two places, select two points (one higher than the other) and click **Create**
+5. The **Ladder**, **Stairs** or **Scaffolding** tab has the rest: safety cages, spiral and switchback stairs, rails, netting, how many levels
+6. To change one you made earlier, select it in the scene or choose it in the **Editing** list
+
+**Tips**
+- Scaffolding follows the outline and height of the object, with square corners and its own way up
+- **Wear and tear** (Main tab) makes ladders, stairs and scaffolding lean, settle and sag, with knocked rails and posts. Slide it to **New** for perfectly straight. Every style but sci-fi starts with some. Change **Seed** for different damage
+- **Grown over time** adds years of extras to scaffolding: platforms at odd heights, caged ladders, pipes, braces, lamps and hoists, with some parts built higher and some never finished. Oil refinery starts with it on. Slide it to **As built** for tidy scaffolding, or use it with any other style
+- Change **Seed** for a different history. Untick **Pipes running through it** to leave the pipes out
+- Sizes follow common practice so it looks right, but it isn't real engineering
+- It only keeps clear of the object you selected, not others nearby. Use **Position**, or pick fewer walls, to avoid them
+
+### Pipes and Ducts (WIP Testing)
+
+Runs pipes or air conditioning ducts over any surface: refinery pipes, cast iron, copper plumbing, electrical conduit, square or round ducts, and sci-fi. **1 Maya unit = 1 cm**, and objects modelled in metres are noticed and scaled.
+
+1. Select an object, or only the faces you want covered, then click **Create**. Your object is never changed
+2. Select its doors and windows (separate objects) at the same time and the pipes go round them
+3. Pick a **Style**. **Where** chooses walls, roofs and floors, or ceilings. **Runs** and **Side by side** set how many
+4. To decide the route yourself, draw a curve near the surface and select both, or select the curve later and click **Add selected curve, or objects to go round**
+5. **Size** sets the thickness, spacing and bends. **Parts** has joints, clamps, valves, vents and branches. For ducts, **Start at an air con unit** adds the unit on the roof
+6. To change some you made earlier, select them in the scene or choose them in the **Editing** list
+
+**Tips**
+- Don't like the layout? Change **Seed**
+- Pipes carry on round the corners of a building, but not from a wall onto a roof
+- If it says some runs had no room, use a smaller **Size**, fewer **Runs**, or less **Keep from edges**
+- Two sets made separately don't know about each other, so check where they cross
 
 ---
 

@@ -120,6 +120,46 @@ Your login folder below is `e131988`. Test shot: **SEQ010_140**.
 - [ ] **H2 Refused.** Try Convert in a shot scene, then in a scene that already has `props_grp`.
       Check: both are refused.
 
+- [ ] **H3 Rope.** In a new scene, click Rope on the mpModel shelf and click Create. Move the neat to messy slider, try each Pattern and a chain, then undo a few times.
+      Check:
+      - The model updates in place as sliders move, and undo steps back cleanly.
+      - Coils don't cut through themselves.
+      - After saving and reopening, selecting it picks its settings up again.
+      - Make a second one. Selecting either in the scene, or in the Editing list, switches the sliders to it and leaves the other alone.
+      - Add knots to a rope and joiners to a cable. Each is its own object; turn off Evenly spaced and slide one along.
+      - Clicking the shelf button again leaves only one window open.
+
+- [ ] **H4 Panels.** In a new scene, select a cube about 600 wide, click Panels on the mpModel shelf and click Create. Try each Style, then Wear, then each kind of window. Repeat on a cylinder and on a few picked faces.
+      Check:
+      - The model updates in place as sliders move, and undo steps back cleanly.
+      - The original is hidden, and thicker panels don't make the object bigger. With windows on, you can see through the openings.
+      - Moving Wear keeps the same panels in the same places. Vents at 0 removes them all.
+      - In the UV Editor, nothing overlaps.
+      - Move or edit the original, then nudge a slider: the panels follow it.
+      - After saving and reopening, selecting them picks their settings up again.
+      - Panel a second object. Selecting either set switches the sliders to it and leaves the other alone.
+
+- [ ] **H5 Building Frame.** Model a simple gabled shed about 1200 x 2400 with a separate door, select both, click Frame on the mpModel shelf and click Create. Try each Style, Seen from, and Windows.
+      Check:
+      - The frame fits inside the walls and nothing crosses the doorway.
+      - Clicking another building, then back, switches the sliders. Undo steps back cleanly.
+      - Select a wall face and click Ignore: that wall loses its rails.
+      - Panels on the same shed sit outside the frame.
+
+- [ ] **H6 Ladders, Stairs and Scaffolding.** Select the H5 shed, click Ladders on the mpModel shelf and click Create. Try Ladder, Stairs and Scaffolding in each Style. On refinery Scaffolding, slide Grown over time from As built to Chaos and change Seed. Slide Wear and tear from New to Battered on each.
+      Check:
+      - Each one reaches the roof edge and stands on the ground.
+      - Position slides it round the building. Create again adds a second one and leaves the first alone.
+      - Select one wall face and make scaffolding: only that wall gets it.
+      - Select two vertices at different heights and click Create: the ladder joins them.
+
+- [ ] **H7 Pipes and Ducts.** Select the H5 shed with its door, click Pipes on the mpModel shelf and click Create. Try each Style.
+      Check:
+      - Pipes go round the corners of the shed and never cross the door.
+      - Set Where to Roofs and floors, Style to square duct, and turn on Start at an air con unit.
+      - Draw a curve along a wall, select it and click "Add selected curve": the pipes follow it.
+      - Clicking another set, then back, switches the sliders. Undo steps back cleanly.
+
 ## I. shotSub and Jiffy data
 
 - [ ] **I1** Open a shot that's linked to ShotGrid and publish in shotSub.
